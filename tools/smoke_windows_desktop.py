@@ -1686,10 +1686,10 @@ def assert_no_steam():
             raise RuntimeError("Desktop smoke requires a clean runner without Steam")
 
 
-def packaged_native_host(installed, local):
+def packaged_native_host(installed, local, *, directory="BlockHarbor"):
     """Resolve the helper extracted from this exact installed portable payload."""
     payload_hash = read_payload(installed).digest.hex()
-    app_cache = local / "BlockHarbor" / "app" / ("2.0-" + payload_hash[:16])
+    app_cache = local / directory / "app" / ("2.0-" + payload_hash[:16])
     generation = (app_cache / "current").read_text(encoding="utf-8")
     if not re.fullmatch(r"files-[A-Za-z0-9_-]+", generation):
         raise RuntimeError("Installed runtime generation has an invalid name")

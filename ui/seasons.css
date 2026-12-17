@@ -122,3 +122,25 @@
   .season-air { display: none; }
   .season-auto, .season-choice { transition: none; }
 }
+
+/* Match the wizard and the large/small Windows icon resources. Keep the
+   control strip readable even on a manually recolored sidebar. */
+:root[data-season="winter"] #windowBar { --cube-top: #d6f5ff; --cube-left: #6cb9e4; --cube-right: #4269a5; }
+:root[data-season="spring"] #windowBar { --cube-top: #ffd5e1; --cube-left: #ef8db2; --cube-right: #ac588d; }
+:root[data-season="autumn"] #windowBar { --cube-top: #ffd893; --cube-left: #f29449; --cube-right: #ab4330; }
+:root[data-season] #windowBar {
+  background: linear-gradient(104deg, color-mix(in srgb, var(--cube-left) 8%, var(--sidebar-fill)), var(--sidebar-fill) 36%);
+  border-bottom-color: color-mix(in srgb, var(--cube-left) 20%, var(--line));
+}
+:root[data-season] #windowBar .window-name {
+  font-weight: 600;
+  letter-spacing: .015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-season] #windowBar .window-caption { min-width: 0; }
+:root[data-season] #windowBar .window-caption svg { flex: none; filter: var(--brand-filter, none); }
+:root[data-season] #windowBar button:not([data-native-window="close"]):hover {
+  background: color-mix(in srgb, var(--sidebar-text) 11%, transparent);
+}

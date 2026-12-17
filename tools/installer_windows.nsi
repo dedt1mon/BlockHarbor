@@ -68,6 +68,7 @@ Var UninstallSummary
 Var UninstallFinishText
 !ifdef BH_SEASONAL_SETUP
 Var ThemeSeason
+Var ShortcutIconIndex
 !endif
 Var ThemeModule
 Var ThemeInitProc
@@ -178,9 +179,32 @@ UninstPage custom un.RemoveDataPage un.RemoveDataLeave
     !endif
 !macroend
 
+; Each shortcut references the installed EXE's immutable RT_GROUP_ICON
+; resources. NSIS requires literal indices at compile time.
+!macro BHCreateShortcut LINK TARGET
+    !ifdef BH_SEASONAL_SETUP
+        ${If} $ShortcutIconIndex == 1
+            CreateShortcut "${LINK}" "$INSTDIR\${TARGET}" "" "$INSTDIR\BlockHarbor.exe" 1
+        ${ElseIf} $ShortcutIconIndex == 2
+            CreateShortcut "${LINK}" "$INSTDIR\${TARGET}" "" "$INSTDIR\BlockHarbor.exe" 2
+        ${ElseIf} $ShortcutIconIndex == 3
+            CreateShortcut "${LINK}" "$INSTDIR\${TARGET}" "" "$INSTDIR\BlockHarbor.exe" 3
+        ${ElseIf} $ShortcutIconIndex == 4
+            CreateShortcut "${LINK}" "$INSTDIR\${TARGET}" "" "$INSTDIR\BlockHarbor.exe" 4
+        ${Else}
+            CreateShortcut "${LINK}" "$INSTDIR\${TARGET}" "" "$INSTDIR\${TARGET}" 0
+        ${EndIf}
+    !else
+        CreateShortcut "${LINK}" "$INSTDIR\${TARGET}" "" "$INSTDIR\${TARGET}" 0
+    !endif
+!macroend
+
 !macro BrandTheme PREFIX
 Function ${PREFIX}LoadTheme
     Push $0
+    !ifdef BH_SEASONAL_SETUP
+        StrCpy $ShortcutIconIndex 0
+    !endif
     InitPluginsDir
     File "/oname=$PLUGINSDIR\BlockHarborTheme.dll" "${THEME_DLL}"
     ; Keep a reference for the lifetime of subclass callbacks. Restrict any DLL
@@ -209,37 +233,59 @@ Function ${PREFIX}LoadTheme
             System::Call 'kernel32::FreeLibrary(p $ThemeModule)'
             StrCpy $ThemeModule 0
         ${Else}
-            ${IfNot} ${Silent}
-                !ifdef BH_SEASONAL_SETUP
-                    ; Read only uiSeason from this product's standard database.
-                    ; A missing/busy database uses today's local calendar.
-                    StrCpy $ThemeSeason 0
-                    ${If} ${FileExists} "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\settings.sqlite3"
-                        ClearErrors
-                        File "/oname=$PLUGINSDIR\BlockHarborDataCleanup.exe" "${CLEANUP_EXE}"
-                        ${IfNot} ${Errors}
-                            ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --read-season' $ThemeSeason
-                        ${EndIf}
-                        ClearErrors
+            !ifdef BH_SEASONAL_SETUP
+                ; Silent installation needs the same shortcut index, without
+                ; extracting wizard art or opening any dialogs.
+                StrCpy $ThemeSeason 0
+                ${If} ${FileExists} "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\settings.sqlite3"
+                    ClearErrors
+                    File "/oname=$PLUGINSDIR\BlockHarborDataCleanup.exe" "${CLEANUP_EXE}"
+                    ${IfNot} ${Errors}
+                        ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --read-season' $ThemeSeason
                     ${EndIf}
-                    System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeSeason") p .r0'
-                    ${If} $0 != 0
-                        System::Call '::$0(i $ThemeSeason) i .r0'
-                        StrCpy $ThemeSeason $0
-                    ${EndIf}
-                    ${If} $ThemeSeason == 81
+                    ClearErrors
+                ${EndIf}
+                System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeSeason") p .r0'
+                ${If} $0 != 0
+                    System::Call '::$0(i $ThemeSeason) i .r0'
+                    StrCpy $ThemeSeason $0
+                ${EndIf}
+                ${If} $ThemeSeason == 81
+                    StrCpy $ShortcutIconIndex 2
+                    ${IfNot} ${Silent}
+                        File "/oname=$PLUGINSDIR\blockharbor.ico" "${WINTER_ICON}"
                         !insertmacro WizardArt "${PREFIX}" "${WINTER_HEADER_BITMAP}" "${WINTER_WELCOME_BITMAP}" "${WINTER_UNINSTALL_BITMAP}"
-                    ${ElseIf} $ThemeSeason == 82
+                    ${EndIf}
+                ${ElseIf} $ThemeSeason == 82
+                    StrCpy $ShortcutIconIndex 3
+                    ${IfNot} ${Silent}
+                        File "/oname=$PLUGINSDIR\blockharbor.ico" "${SPRING_ICON}"
                         !insertmacro WizardArt "${PREFIX}" "${SPRING_HEADER_BITMAP}" "${SPRING_WELCOME_BITMAP}" "${SPRING_UNINSTALL_BITMAP}"
-                    ${ElseIf} $ThemeSeason == 84
+                    ${EndIf}
+                ${ElseIf} $ThemeSeason == 84
+                    StrCpy $ShortcutIconIndex 4
+                    ${IfNot} ${Silent}
+                        File "/oname=$PLUGINSDIR\blockharbor.ico" "${AUTUMN_ICON}"
                         !insertmacro WizardArt "${PREFIX}" "${AUTUMN_HEADER_BITMAP}" "${AUTUMN_WELCOME_BITMAP}" "${AUTUMN_UNINSTALL_BITMAP}"
-                    ${Else}
+                    ${EndIf}
+                ${Else}
+                    StrCpy $ShortcutIconIndex 1
+                    ${IfNot} ${Silent}
+                        File "/oname=$PLUGINSDIR\blockharbor.ico" "${SUMMER_ICON}"
                         !insertmacro WizardArt "${PREFIX}" "${HEADER_BITMAP}" "${WELCOME_BITMAP}" "${UNINSTALL_BITMAP}"
                     ${EndIf}
-                !else
+                ${EndIf}
+                ${IfNot} ${Silent}
+                    System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeIcons") p .r0'
+                    ${If} $0 != 0
+                        System::Call '::$0(w "$PLUGINSDIR\blockharbor.ico")'
+                    ${EndIf}
+                ${EndIf}
+            !else
+                ${IfNot} ${Silent}
                     !insertmacro WizardArt "${PREFIX}" "${HEADER_BITMAP}" "${WELCOME_BITMAP}" "${UNINSTALL_BITMAP}"
-                !endif
-            ${EndIf}
+                ${EndIf}
+            !endif
             System::Call '::$ThemeInitProc(p 0)'
         ${EndIf}
     ${EndIf}
@@ -1002,11 +1048,11 @@ Section "${PRODUCT_NAME}" SEC_APP
         ReadRegDWORD $4 HKCU "${APP_REG}" "DesktopShortcut"
         ClearErrors
         CreateDirectory "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}"
-        CreateShortcut "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
+        !insertmacro BHCreateShortcut "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk" "BlockHarbor.exe"
         !insertmacro BHDeleteUninstallShortcuts
-        CreateShortcut "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\$(BH_UninstallShortcut).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
+        !insertmacro BHCreateShortcut "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\$(BH_UninstallShortcut).lnk" "Uninstall.exe"
         ${If} $DesktopShortcut == 1
-            CreateShortcut "$DESKTOP\${PRODUCT_SHORTCUT}.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
+            !insertmacro BHCreateShortcut "$DESKTOP\${PRODUCT_SHORTCUT}.lnk" "BlockHarbor.exe"
         ${Else}
             ${If} $4 == 1
                 Delete "$DESKTOP\${PRODUCT_SHORTCUT}.lnk"
@@ -1021,7 +1067,11 @@ Section "${PRODUCT_NAME}" SEC_APP
     WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayVersion" "${APP_VERSION}"
     WriteRegStr HKCU "${UNINSTALL_REG}" "Publisher" "BlockHarbor"
     WriteRegStr HKCU "${UNINSTALL_REG}" "InstallLocation" "$INSTDIR"
-    WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayIcon" '"$INSTDIR\BlockHarbor.exe",0'
+    !ifdef BH_SEASONAL_SETUP
+        WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayIcon" '"$INSTDIR\BlockHarbor.exe",$ShortcutIconIndex'
+    !else
+        WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayIcon" '"$INSTDIR\BlockHarbor.exe",0'
+    !endif
     WriteRegStr HKCU "${UNINSTALL_REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegStr HKCU "${UNINSTALL_REG}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
     WriteRegDWORD HKCU "${UNINSTALL_REG}" "NoModify" 1

@@ -104,12 +104,35 @@ class DevelopmentRuntimeTests(unittest.TestCase):
     def test_development_never_opens_the_stable_windows_credential_backend(self):
         # An explicit path cannot opt development back into the stable vault.
         with patch.object(skin_identity, "os", SimpleNamespace(name="nt", environ=os.environ, path=os.path)), \
-                patch.object(skin_identity, "WindowsCredentials", side_effect=AssertionError("No shared Windows vault")) as vault:
-            for root in (self.root / "BlockHarbor", self.root / "BlockHarbor-Dev", self.root / "custom"):
+                patch.object(skin_identity, "WindowsCredentials") as vault:
+            for root in (self.root / "BlockHarbor", self.root / "custom"):
                 self.assertIsNone(skin_identity.vault_for(SimpleNamespace(root=root)))
             vault.assert_not_called()
+            own = SimpleNamespace(root=self.root / "BlockHarbor-Dev")
+            self.assertIs(skin_identity.vault_for(own), vault.return_value)
+            vault.assert_called_once_with()
         target = skin_identity.WindowsCredentials.target("https://skin-test.invalid", "player")
         self.assertTrue(target.startswith("BlockHarbor-Dev/SharedSkin/v1/"))
+        with patch.object(product, "_identity", product.make_identity("stable")), \
+                patch.object(skin_identity, "os", SimpleNamespace(name="nt", environ=os.environ, path=os.path)):
+            self.assertIsNone(skin_identity.vault_for(own))
+            stable = skin_identity.WindowsCredentials.target("https://skin-test.invalid", "player")
+            self.assertTrue(stable.startswith("BlockHarbor/SharedSkin/v1/"))
+            self.assertNotEqual(target, stable)
+
+    def test_aliased_development_directory_cannot_open_a_credential_vault(self):
+        stable = self.root / "BlockHarbor"
+        stable.mkdir()
+        alias = self.root / "BlockHarbor-Dev"
+        try:
+            alias.symlink_to(stable, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest("Directory symlinks unavailable: " + str(exc))
+        with patch.object(skin_identity, "os", SimpleNamespace(name="nt", environ=os.environ, path=os.path)), \
+                patch.object(skin_identity, "WindowsCredentials") as vault:
+            for path in (alias, stable):
+                self.assertIsNone(skin_identity.vault_for(SimpleNamespace(root=path)))
+            vault.assert_not_called()
 
     def test_development_html_is_marked_before_window_registration(self):
         source = (main.HERE / "ui/index.html").read_bytes()
@@ -143,7 +166,7 @@ class DevelopmentRuntimeTests(unittest.TestCase):
         executable.parent.mkdir()
         executable.touch()
         custom = self.root / "development data"
-        store = SimpleNamespace(root=custom, profile=Mock(return_value={"name": "Same world"}))
+        store = SimpleNamespace(root=custom, get=Mock(return_value="winter"), profile=Mock(return_value={"name": "Same world"}))
         owner = SimpleNamespace(store=store)
         names = []
         for profile in (product.make_identity("stable"), product.make_identity("development", BUILD_ID)):
@@ -156,6 +179,7 @@ class DevelopmentRuntimeTests(unittest.TestCase):
                 experience.Experience.shortcut(owner, "a" * 32)
                 env = run.call_args.kwargs["env"]
                 names.append(env["BH_SHORTCUT_NAME"])
+                self.assertEqual(env["BH_SHORTCUT_INDEX"], "2" if profile.profile.development else "0")
                 self.assertEqual(env["BH_SHORTCUT_TARGET"], str(executable))
                 self.assertEqual(env["BH_SHORTCUT_ARGS"], subprocess.list2cmdline(["--data", str(custom), "--profile", "a" * 32]))
         self.assertEqual(names[0], "BlockHarbor — Same world-aaaaaa.lnk")

@@ -439,12 +439,16 @@ class WindowStore(Store):
         values = super().settings()
         # Piggyback on the settings already read for this desktop slot. Only
         # appearance keys may survive here, never session/account information.
-        self.opening_appearance = {
+        self.opening_appearance = self._appearance_fields(values)
+        self.local = {key: values.get(self.player_key(key)) for key in self.LOCAL}
+
+    @staticmethod
+    def _appearance_fields(values):
+        return {
             k: v for k, v in values.items()
             if k in {"uiTheme", "uiAccent", "uiThemeColor", "uiAccentColor", "uiSurfaceColor",
                      "uiTextColor", "uiSeason", "uiScale"} or k.startswith("uiDetail:")
         }
-        self.local = {key: values.get(self.player_key(key)) for key in self.LOCAL}
 
     def remember(self, values):
         with self.local_lock:
@@ -470,6 +474,11 @@ class WindowStore(Store):
     def set_many(self, values):
         super().set_many(dict(self.player_items(values)))
         self.remember(values)
+        # Publish one immutable snapshot only after a committed preferences write.
+        fields = self._appearance_fields(values)
+        if fields and hasattr(self, "opening_appearance"):
+            with self.local_lock:
+                self.opening_appearance = {**self.opening_appearance, **fields}
 
     def _create(self, db, *args, **kwargs):
         pid = super()._create(db, *args, **kwargs)

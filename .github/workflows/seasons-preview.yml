@@ -1,4 +1,4 @@
-name: BlockHarbor Development — Steam and startup (no release)
+name: BlockHarbor Development — Native window and skins (no release)
 
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
       - name: Check Fabric 1.14 classpath, NeoForge installer pins and first frame
         env:
           PYTHONUTF8: '1'
-        run: python -m unittest -v tests.test_game_libraries tests.test_preparation_installers tests.test_opening_frame
+        run: python -m unittest -v tests.test_game_libraries tests.test_preparation_installers tests.test_opening_frame tests.test_window_theme tests.test_windows_identity
       - name: Exercise Vanilla 1.8 LAN browser with the actual bundled adapter
         run: |
           $jar = 'bundled/execution/blockharbor-vanilla-lan.jar'
@@ -52,7 +52,7 @@ jobs:
       - name: Verify normal Play, direct e4steam and Steam LAN invitations without in-game mod sync
         env:
           PYTHONUTF8: '1'
-        run: python -m unittest -v tests.test_steam_legacy18 tests.test_quilt_lan tests.test_steam_recovery_launch tests.test_steam_recovery_modern tests.test_steam_recovery_transport tests.test_steam_lan_link tests.test_steam_lan tests.test_steam_invites tests.test_steam_lan_recovery tests.test_lan_skins tests.test_stable_lan_consent
+        run: python -m unittest -v tests.test_steam_legacy18 tests.test_quilt_lan tests.test_steam_recovery_launch tests.test_steam_recovery_modern tests.test_steam_recovery_transport tests.test_steam_lan_link tests.test_steam_lan tests.test_steam_invites tests.test_steam_lan_recovery tests.test_lan_skins tests.test_stable_lan_consent tests.test_skin_identity tests.test_skin_network tests.test_retro_skins tests.test_development_runtime.DevelopmentRuntimeTests.test_development_never_opens_the_stable_windows_credential_backend
       - name: Exercise archived pre-login adapter separately in an isolated JVM
         run: python tools/build_friend_sync.py --test
       - name: Check login ownership, world selection, mod publication and clean game shutdown
@@ -69,6 +69,11 @@ jobs:
         shell: pwsh
         run: |
           python tools/build_windows.py --profile development --build-id $env:GITHUB_SHA --output "$env:RUNNER_TEMP\season-runtime"
+      - name: Validate all launcher and splash icon groups using Windows Shell
+        shell: pwsh
+        run: |
+          $env:BH_ICON_EXE = "$env:RUNNER_TEMP\season-runtime\BlockHarbor.exe"
+          python -m unittest -v tests.test_windows_icon
       - name: Install Unicode x64 NSIS and the theme compiler
         id: msys2
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
@@ -84,7 +89,7 @@ jobs:
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           $out = Join-Path $env:RUNNER_TEMP 'season-artifact'
           New-Item -ItemType Directory -Path $out | Out-Null
-          $setup = Join-Path $out "BlockHarbor-Development-SteamPlay-Setup-$version.exe"
+          $setup = Join-Path $out "BlockHarbor-Development-Native-Setup-$version.exe"
           $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
           $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
           $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
@@ -117,14 +122,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Development isolation check failed' }
           $hash = (Get-FileHash -Algorithm SHA256 $env:BH_SETUP).Hash.ToLowerInvariant()
           "$hash  $(Split-Path -Leaf $env:BH_SETUP)" | Set-Content "$out\SHA256SUMS.txt" -Encoding utf8NoBOM
-      - name: Preview saved color scheme in both Windows wizards
+      - name: Prepare the disposable runner's Evergreen runtime
         shell: pwsh
-        timeout-minutes: 4
+        run: ./tools/ensure_ci_webview2.ps1
+      - name: Verify the installed desktop, native window, shortcut icons and both seasonal wizards
+        shell: pwsh
+        timeout-minutes: 7
         run: python -u tools/smoke_windows_seasons.py --setup $env:BH_SETUP
       - name: Retain only the tested Development setup, reports and checksum
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: BlockHarbor-Development-SteamPlay
+          name: BlockHarbor-Development-Native
           path: ${{ runner.temp }}/season-artifact/
           compression-level: 0
           if-no-files-found: error

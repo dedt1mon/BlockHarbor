@@ -7,8 +7,11 @@
   padding: 0 0 0 14px;
   border: 0;
   border-bottom: 1px solid var(--line);
-  background: var(--side);
-  color: var(--text);
+  --cube-top: #86eb8d;
+  --cube-left: #3eb866;
+  --cube-right: #21824a;
+  background: var(--sidebar-fill, var(--side));
+  color: var(--sidebar-text, var(--text));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -19,12 +22,12 @@
 #windowBar .window-caption { display: flex; align-items: center; gap: 8px; pointer-events: none; }
 #windowBar .window-caption :is(img, .brand-mark) { width: 18px; height: 18px; }
 #windowBar .window-controls { display: flex; height: 100%; }
-#windowBar button { width: 44px; height: 100%; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--text); }
+#windowBar button { width: 44px; height: 100%; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--sidebar-text, var(--text)); }
 #windowBar button:hover { background: var(--card2); }
 #windowBar button[data-native-window="close"]:hover { background: #c42b32; color: #fff; }
 #windowBar button i, #windowBar button svg { width: 15px; height: 15px; }
-body.native-window { padding-top: 36px; }
-body.native-window .header-downloads { display: none; }
+html[data-native-host] body, body.native-window { padding-top: 36px; }
+html[data-native-host] .header-downloads, body.native-window .header-downloads { display: none; }
 /* Keep a reconnect anchored to the bell. Brief retry blips stay invisible. */
 .notification-anchor #connectionState:not([hidden]) {
   position: absolute;

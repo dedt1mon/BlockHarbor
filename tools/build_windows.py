@@ -111,7 +111,13 @@ def build_stub(go, stage, *, identity=None):
         (source / "go.mod").write_text(
             "module blockharbor-bootstrap\n\ngo 1.20\n", encoding="ascii"
         )
-        write_object(PROJECT / "ui" / "icon.ico", source / "windows_amd64.syso",
+        default_icon, alternatives = PROJECT / "ui" / "icon.ico", ()
+        if identity.profile.development:
+            from render_windows_icon import SHORTCUT_SEASONS, build_season, seasonal_icons
+            icons = seasonal_icons(stage / "ui")
+            default_icon = icons[build_season()]
+            alternatives = tuple(icons[name] for name in SHORTCUT_SEASONS)
+        write_object(default_icon, source / "windows_amd64.syso", additional_icons=alternatives,
                      profile=identity.profile, build_id=identity.build_id)
         subprocess.run(
             [

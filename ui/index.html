@@ -24,7 +24,14 @@
   </head>
   <body>
     <div id="windowBar" popover="manual" hidden aria-label="Окно BlockHarbor" data-i18n-aria-label="Окно BlockHarbor">
-      <span class="window-caption" aria-hidden="true"></span>
+      <span class="window-caption" aria-hidden="true" dir="ltr">
+        <svg width="18" height="18" viewBox="0 0 48 48" fill="none">
+          <path fill="var(--cube-left)" d="M24 2 45 14v20L24 46 3 34V14Z"/>
+          <path fill="var(--cube-right)" d="M24 26 45 14v20L24 46Z"/>
+          <path fill="var(--cube-top)" d="M24 2 45 14 24 26 3 14Z"/>
+        </svg>
+        <span class="window-name">BlockHarbor</span>
+      </span>
       <div class="window-controls">
         <button type="button" data-native-window="downloads" title="Открыть папку Загрузки" data-i18n-title="Открыть папку Загрузки" aria-label="Открыть папку Загрузки" data-i18n-aria-label="Открыть папку Загрузки"><i data-icon="folder"></i></button>
         <button type="button" data-native-window="minimize" title="Свернуть" data-i18n-title="Свернуть" aria-label="Свернуть" data-i18n-aria-label="Свернуть"><svg viewBox="0 0 16 16"><path d="M3 8h10" stroke="currentColor"/></svg></button>

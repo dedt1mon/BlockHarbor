@@ -123,12 +123,18 @@ class WindowsCredentials:
 
 
 def vault_for(store):
-    # Development/custom data roots must not share or overwrite the installed
-    # player's credentials. Their SQLite backups remain usable for recovery.
-    if product.profile().development or os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
+    # Only the packaged product's own data directory may use its WinCred
+    # namespace. The target prefix is also taken from the packaged identity.
+    # Custom roots can still recover from their own SQLite backups.
+    if os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
         return None
-    default = Path(os.environ["LOCALAPPDATA"]) / "BlockHarbor"
-    if os.path.normcase(str(Path(store.root).resolve())) != os.path.normcase(str(default.resolve())):
+    parent = Path(os.environ["LOCALAPPDATA"])
+    if not parent.is_absolute():
+        return None
+    default = parent.resolve() / product.profile().data_directory
+    root = Path(store.root)
+    if (root.absolute() != default or root.resolve() != default or root.is_symlink()
+            or (root.exists() and getattr(root.lstat(), "st_file_attributes", 0) & 0x400)):
         return None
     return WindowsCredentials()
 

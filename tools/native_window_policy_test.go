@@ -1,9 +1,66 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
+
+func TestFirstFrameUsesMatchingOpaqueNativeAndWebViewColors(t *testing.T) {
+	for _, tc := range []struct {
+		input, argb       string
+		colorRef, webView uintptr
+	}{
+		{"#0D1520", "ff0d1520", 0x20150d, 0x20150dff},
+		{"#18151e", "ff18151e", 0x1e1518, 0x1e1518ff},
+		{"#101516", "ff101516", 0x161510, 0x161510ff},
+		{"#191411", "ff191411", 0x111419, 0x111419ff},
+		{"#B103e0", "ffb103e0", 0xe003b1, 0xe003b1ff},
+		{"#000000", "ff000000", 0, 0xff},
+		{"#ffffff", "ffffffff", 0xffffff, 0xffffffff},
+	} {
+		color := openingColor(tc.input)
+		if color.argb() != tc.argb || color.colorRef() != tc.colorRef || color.webViewColor() != tc.webView {
+			t.Errorf("inconsistent Windows colors for %s: %s %x %x", tc.input, color.argb(), color.colorRef(), color.webViewColor())
+		}
+	}
+	for _, raw := range []string{"", "123456", "#123", "#1234567", "#aabbcc00", "#-12345", "#zz1000", "#123456\n", "0x12345"} {
+		if openingColor(raw) != defaultWindowColor {
+			t.Errorf("accepted invalid frame color %q", raw)
+		}
+	}
+}
+
+func TestRuntimeIgnoresBrowserAndProfileOverridesBeforeFirstPaint(t *testing.T) {
+	// Restore any pre-existing settings in this test process when done.
+	for _, item := range os.Environ() {
+		key, value, _ := strings.Cut(item, "=")
+		if strings.HasPrefix(strings.ToUpper(key), "WEBVIEW2_") {
+			t.Setenv(key, value)
+		}
+	}
+	redirects := []string{"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_USER_DATA_FOLDER",
+		"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WebView2_Wait_For_Script_Debugger", "WEBVIEW2_CHANNEL_SEARCH_KIND"}
+	for _, key := range redirects {
+		t.Setenv(key, "unrelated")
+	}
+	t.Setenv("WEBVIEW2_RELEASE_CHANNELS", "1,2,3")
+	t.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "ffffffff")
+	t.Setenv("BLOCKHARBOR_WINDOW_BOUNDS", "0,40,1280,680")
+	if err := prepareRuntimeEnvironment(openingColor("#0d1520")); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range redirects {
+		if _, present := os.LookupEnv(key); present {
+			t.Errorf("runtime inherited %s", key)
+		}
+	}
+	if os.Getenv("WEBVIEW2_RELEASE_CHANNELS") != "0" ||
+		os.Getenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR") != "ff0d1520" ||
+		os.Getenv("BLOCKHARBOR_WINDOW_BOUNDS") != "0,40,1280,680" {
+		t.Fatal("unexpected runtime channel, initial background or window placement")
+	}
+}
 
 func TestOpeningBounds(t *testing.T) {
 	want := [4]int32{-2300, 90, 2040, 1260}

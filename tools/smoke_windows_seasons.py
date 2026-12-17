@@ -1,7 +1,7 @@
 """Preview two real wizard windows only on a clean, disposable hosted runner.
 
 Run after smoke_windows_development.py has verified the same installer and
-removed its fixtures. Nothing is launched from the installed application.
+removed its fixtures. The installed launcher runs with an isolated test profile.
 """
 from __future__ import annotations
 
@@ -106,6 +106,12 @@ def run(setup):
             dev.verify_registration(dev.DEVELOPMENT, folder, VERSION)
             dev.verify_development_payload(folder / "BlockHarbor.exe", os.environ["GITHUB_SHA"])
             preview(native, setup, folder, season, removing=True)
+            if __package__:
+                from .smoke_native_development import verify as verify_native
+            else:
+                from smoke_native_development import verify as verify_native
+            verify_native(native, folder / "BlockHarbor.exe", (dev.desktop_shortcut(dev.DEVELOPMENT),
+                          dev.menu_shortcut(dev.DEVELOPMENT)), folder.parent)
         finally:
             dev.require_owned_data(data, ownership)
             if (folder / "Uninstall.exe").is_file():

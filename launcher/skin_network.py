@@ -30,6 +30,8 @@ _MAX_REPLY = 4096
 _REFRESH = 10 * 60
 _RETRY = 60
 _NETWORK_BUDGET = 6
+_UNAVAILABLE = "Сервис общих скинов временно недоступен. Локальный скин сохранён."
+_OLD_REJECTION = "Сервис отклонил ключ общего скина. Локальный скин сохранён."
 _CONFLICT = (
     "Для общего скина этого ника нужен прежний ключ владельца. Ник и локальный скин доступны для игры. "
     "Полное удаление очищает локальные ключи и при доступном сервисе снимает свою публикацию. "
@@ -46,6 +48,34 @@ class SkinNetworkError(ValueError):
 class _NoRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+def _owner_conflict(response, method):
+    # The registry uses 409 for a claimed PUT and a specific JSON error for
+    # an unowned DELETE. A gateway, absent IP or missing Authorization header
+    # can also yield 401/403. Do not send backup keys for those failures.
+    if response.code == 409:
+        return True
+    if response.code not in (401, 403):
+        return False
+    if (response.headers or {}).get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+        return False
+    try:
+        raw = response.read(_MAX_REPLY + 1)
+        if len(raw) > _MAX_REPLY:
+            return False
+        reply = json.loads(raw)
+    except (OSError, HTTPException, ValueError, RecursionError):
+        return False
+    if not isinstance(reply, dict):
+        return False
+    if "code" in reply:
+        return reply["code"] == "skin_owner_mismatch"
+    # Also understand the two exact legacy messages until the server upgrade.
+    # Never display, store or log a proxy response.
+    return (reply.get("error") == "Этот скин принадлежит другому профилю."
+            or (method == "PUT" and reply.get("error") ==
+                "Этот ник уже используется другим профилем BlockHarbor. Выбери другой ник для общего скина."))
 
 
 class SkinAPI:
@@ -82,21 +112,21 @@ class SkinAPI:
             return value
         except HTTPError as exc:
             code = exc.code
-            exc.close()
-            conflict = code == 409 or (code == 403 and method == "DELETE")
+            try:
+                conflict = _owner_conflict(exc, method)
+            finally:
+                exc.close()
             if conflict:
                 reason = _CONFLICT
             elif code == 429:
                 reason = "Общий скин не обновлён: достигнут лимит сервиса. Повтори позже."
-            elif code in (401, 403):
-                reason = "Сервис отклонил ключ общего скина. Локальный скин сохранён."
             else:
-                reason = "Сервис общих скинов временно недоступен. Локальный скин сохранён."
+                reason = _UNAVAILABLE
             raise SkinNetworkError(reason, code="conflict" if conflict else "unavailable") from None
         except (OSError, HTTPException) as exc:
             lifecycle.check()
             raise SkinNetworkError("Не удалось передать скин друзьям. Игра запустится с локальным скином; передача повторится при следующем запуске.") from exc
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
             if isinstance(exc, SkinNetworkError):
                 raise
             raise SkinNetworkError("Сервис не подтвердил обновление общего скина.") from exc
@@ -218,6 +248,11 @@ def initialize_identity(store):
     with _LOCK, store.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         _identity_schema(db)
+        # Earlier clients diagnosed every HTTP denial as an invalid key.
+        # Correct only that stale profile status; keep keys and history intact.
+        db.execute("UPDATE skin_network_identity SET last_message=?,attempt_key='' "
+                   "WHERE origin=? AND last_status='unavailable' AND last_message=?",
+                   (_UNAVAILABLE, ORIGIN, _OLD_REJECTION))
     skin_identity.migrate(store)
 
 
@@ -241,7 +276,7 @@ def sharing_status(store, nickname):
     return result
 
 
-def _identity(store, origin, name):
+def _identity(store, origin, name, *, allow_recovery=False):
     with store.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         _identity_schema(db)
@@ -260,6 +295,13 @@ def _identity(store, origin, name):
         try:
             row["token"] = skin_identity.read_key(row["token"])
         except (OSError, ValueError, AttributeError) as exc:
+            # A damaged SQLite value should not suppress a genuine backup.
+            # A candidate is only committed after verified publication. Never
+            # generate a replacement or use a recovered key for a DELETE here.
+            recovered = skin_identity.recovery_keys(store, origin, profile) if allow_recovery else []
+            if recovered:
+                row.update(token=recovered[0], last_status="local")
+                return row
             raise SkinNetworkError("Не удалось прочитать ключ общего скина. Ник и локальный скин доступны для игры; сохранённые ключи не изменены.") from exc
         return row
 
@@ -284,16 +326,19 @@ def synchronize(store, nickname, image=None, model="classic", *, api=None, now=N
         # Independent launcher windows may be playing under different names.
         # Their owner keys must not rename each other's still-active record.
         try:
-            row = _identity(store, api.origin, name)
+            row = _identity(store, api.origin, name, allow_recovery=pixels is not None)
         except SkinNetworkError as exc:
             _set_status(store, api.origin, name, exc.code, str(exc))
             raise
         current = row["username"].lower() + ":" + row["digest"] + ":" + row["model"]
-        if (pixels is not None and current == desired and 0 <= now-row["synced_at"] < _REFRESH):
+        if (pixels is not None and row["last_status"] == "shared"
+                and current == desired and 0 <= now-row["synced_at"] < _REFRESH):
             return {"shared": True, "cached": True}
         if pixels is None and not row["username"]:
             if row["last_status"] == "conflict":
                 return {"shared": False, "cached": True, "warning": _CONFLICT, "conflict": True}
+            if row["last_status"] == "unavailable":
+                _set_status(store, api.origin, name, "local")
             return {"shared": False, "cached": True}
         if row["attempt_key"] == desired and 0 <= now-row["attempted_at"] < _RETRY:
             return {"shared": False, "deferred": True}
@@ -339,7 +384,8 @@ def synchronize(store, nickname, image=None, model="classic", *, api=None, now=N
                                 raise
                     else:
                         raise exc
-                if (result.get("username", "").lower() != name.lower()
+                if (not isinstance(result.get("username"), str)
+                        or result["username"].lower() != name.lower()
                         or result.get("sha256") != digest or result.get("model") != model):
                     raise SkinNetworkError("Сервис не подтвердил обновление общего скина.")
         except SkinNetworkError as exc:
@@ -349,7 +395,7 @@ def synchronize(store, nickname, image=None, model="classic", *, api=None, now=N
             # Serialize vault merges with another window's startup backup.
             db.execute("BEGIN IMMEDIATE")
             saved, protected = skin_identity.store_key(store, api.origin, row["profile"], key, preferred=True)
-            db.execute("UPDATE skin_network_identity SET token=?,username=?,digest=?,model=?,synced_at=?,last_status=?,last_message='',recovery_saved=? WHERE origin=? AND profile=?",
+            db.execute("UPDATE skin_network_identity SET token=?,username=?,digest=?,model=?,synced_at=?,last_status=?,last_message='',attempt_key='',recovery_saved=? WHERE origin=? AND profile=?",
                        (saved, name, digest, model, now, "shared" if pixels is not None else "local",
                         int(protected), api.origin, row["profile"]))
         return {"shared": pixels is not None, "cached": False}

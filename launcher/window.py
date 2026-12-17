@@ -16,14 +16,17 @@ from contextlib import suppress
 from ctypes import wintypes
 from pathlib import Path
 
-from . import lifecycle, product
+from . import lifecycle, product, window_theme
 
 WIDTH, HEIGHT = 1360, 840
 HOST_REGISTRATION_GRACE = 30
+RUNTIME_ERROR = ("Не удалось открыть окно BlockHarbor Development. "
+                 "Установи или обнови Microsoft WebView2 Runtime (Evergreen) и повтори запуск. "
+                 "Переустанавливать браузер не требуется.")
 PROJECT = Path(__file__).resolve().parents[1]
 WM_SYSCOMMAND = 0x0112
 SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
-# Host windows retain their HICONs. Reuse the two handles for this process
+# Host windows retain their HICONs. Reuse two handles per season for this process
 # lifetime; Windows releases them when the launcher exits.
 _WINDOW_ICONS = {}
 
@@ -221,6 +224,7 @@ class NativeFrame:
         self.frame_property = ""
         self.registration_marker = ""
         self.owned_host = False
+        self.season = None
 
     def _identity(self, handle):
         kind = ctypes.create_unicode_buffer(128)
@@ -298,9 +302,10 @@ class NativeFrame:
         target = os.environ.get("BLOCKHARBOR_LAUNCHER_EXE", "")
         if not target:
             return False
-        result = set_window_identity(self.hwnd, target)
+        index = window_theme.ICON_INDEX.get(getattr(self, "season", None), 0)
+        result = set_window_identity(self.hwnd, target, icon_index=index)
         if result:
-            threading.Thread(target=mark_default_shortcuts, args=(target,), daemon=True).start()
+            threading.Thread(target=mark_default_shortcuts, args=(target, index), daemon=True).start()
         return result
 
     def clear_identity(self):
@@ -321,15 +326,15 @@ class NativeFrame:
     def set_icons(self):
         if not self.current():
             return False
-        icon_file = str(PROJECT / "ui" / "icon.ico")
+        icon_file = str(window_theme.icon_path(PROJECT, getattr(self, "season", None)))
         sent = 0
         for kind, size in ((1, 256), (0, 32)):
-            handle = _WINDOW_ICONS.get(size)
+            handle = _WINDOW_ICONS.get((icon_file, size))
             if not handle:
                 handle = self.user.LoadImageW(None, icon_file, 1, size, size, 0x10)
                 if not handle:
                     continue
-                _WINDOW_ICONS[size] = handle
+                _WINDOW_ICONS[icon_file, size] = handle
             previous = ctypes.c_size_t()
             # WM_SETICON, ICON_BIG/ICON_SMALL. A hung browser must not block the UI.
             sent += bool(
@@ -477,6 +482,33 @@ class DesktopWindow:
         self._helper_fallback_used = False
         self.placement = None
         self._opening_placement = None
+        self.appearance_source = None
+        self.startup_error = None
+        self._last_appearance = self._theme = None
+        self._next_date_check = 0.0
+
+    def _refresh_theme(self, *, opening=False):
+        if not self.appearance_source or not product.profile().development:
+            return
+        prefs = self.appearance_source()
+        now = time.monotonic()
+        if not opening and prefs is self._last_appearance and now < self._next_date_check:
+            return
+        self._last_appearance = prefs
+        self._next_date_check = now + 1
+        previous = self._theme
+        self._theme = season, color = window_theme.frame_theme(prefs)
+        if opening or previous == self._theme or not self.custom_chrome:
+            return
+        frame = self.native
+        if not frame or not frame.current() or not frame.app_chrome():
+            return
+        if not previous or previous[1] != color:
+            frame.user.PostMessageW(frame.hwnd, 0x8003, int(color[1:], 16), 0)
+        if frame.season != season:
+            frame.season = season
+            frame.set_icons()
+            frame.set_identity()
 
     def track_game(self, process):
         with self.lock:
@@ -586,8 +618,11 @@ class DesktopWindow:
                     # A successful probe does not guarantee asynchronous WebView2
                     # environment/controller creation. Only an initialization
                     # failure may replace this host; exit 0 remains a manual close.
-                    if code != 0 and not self._helper_fallback_used:
-                        return not self._recover_helper_startup()
+                    if code != 0:
+                        if not self._helper_fallback_used and self._recover_helper_startup():
+                            return False
+                        if product.profile().development:
+                            self.startup_error = RUNTIME_ERROR
                     return True
                 if self.native and self.native.hwnd and not self.native.alive():
                     # WM_DESTROY can precede process exit by one monitor tick.
@@ -595,6 +630,9 @@ class DesktopWindow:
                     return time.monotonic() - self.opened_at > HOST_REGISTRATION_GRACE
             if self.native and self.native.hwnd:
                 alive = self.native.alive()
+                if alive and self.custom_chrome and self.appearance_source:
+                    with suppress(OSError, ValueError):
+                        self._refresh_theme()
                 if alive and self.placement:
                     with suppress(OSError, ValueError):
                         self.placement.sample(self.parked)
@@ -607,7 +645,7 @@ class DesktopWindow:
             return False
 
     def _recover_helper_startup(self):
-        """Replace one failed, unregistered helper with a dedicated browser."""
+        """Retry only before registration. Development never opens a browser."""
         self._helper_fallback_used = True
         self._native_helper = False
         self.awaiting_registration = self.custom_chrome = False
@@ -656,6 +694,11 @@ class DesktopWindow:
     def _host_candidates(self):
         if sys.platform != "win32":
             return
+        if product.profile().development:
+            helper = native_host_executable()
+            if helper:
+                yield helper, True
+            return
         # Keep the classic framed app window from 2.6.23 as the normal host.
         # Only probe WebView2 after every installed browser failed to start;
         # a normal browser launch must not wait for or silently use the helper.
@@ -686,7 +729,12 @@ class DesktopWindow:
                     marker = secrets.token_hex(12)
                     base, fragment = url.split("#", 1)
                     address = base + "?window=" + marker + "#" + fragment
-                    profile = _private_profile(host_profile(self.profile, exe))
+                    profile = host_profile(self.profile, exe)
+                    if native_helper and product.profile().development and self._helper_fallback_used:
+                        # An interrupted runtime upgrade may leave a locked profile.
+                        # Retry once in an isolated, bounded recovery directory.
+                        profile = profile.with_name(profile.name + "-recovery")
+                    profile = _private_profile(profile)
                     self._opening_placement = None
                     geometry, options = None, {}
                     if product.profile().development and getattr(native, "windows_api_ready", False) is True:
@@ -695,14 +743,18 @@ class DesktopWindow:
                             self._opening_placement = Placement(native, self.profile.with_suffix(".monitor.json"))
                             geometry = self._opening_placement.launch_bounds()
                     if native_helper:
+                        self._refresh_theme(opening=True)
+                        if self._theme:
+                            native.season, color = self._theme
+                            options["env"] = dict(os.environ, BLOCKHARBOR_WINDOW_COLOR=color)
                         if geometry:
                             x, y, w, h = geometry[0]
-                            options["env"] = dict(os.environ, BLOCKHARBOR_WINDOW_BOUNDS=f"{x},{y},{w},{h}")
+                            options.setdefault("env", dict(os.environ))["BLOCKHARBOR_WINDOW_BOUNDS"] = f"{x},{y},{w},{h}"
                         command = [
                             str(exe),
                             "--url", address,
                             "--profile", str(profile),
-                            "--icon", str(PROJECT / "ui" / "icon.ico"),
+                            "--icon", str(window_theme.icon_path(PROJECT, self._theme[0] if self._theme else None)),
                         ]
                     elif exe.name.lower() == "firefox.exe":
                         command = [
@@ -749,6 +801,8 @@ class DesktopWindow:
                     self._native_helper = native_helper
                     return
         if sys.platform == "win32":
+            if product.profile().development:
+                raise RuntimeError(RUNTIME_ERROR)
             raise RuntimeError("Не удалось открыть окно BlockHarbor. Установи или восстанови Microsoft Edge, Chrome, Brave или Chromium.")
         if not webbrowser.open(url):
             raise RuntimeError(
@@ -806,8 +860,14 @@ class DesktopWindow:
             if self.stopped or not self.native or not self.marker or marker != self.marker:
                 return False
             first = self.native.hwnd is None or self.awaiting_registration
-            if self.native.hwnd is None and not self.native.register(marker):
-                return False
+            if self.native.hwnd is None:
+                if self._native_helper and product.profile().development:
+                    # Only our live child PID may receive the window marker.
+                    self._discover()
+                    if not self.native.hwnd:
+                        return False
+                elif not self.native.register(marker):
+                    return False
             if not self.native.alive():
                 return False
             self.awaiting_registration = False

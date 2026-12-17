@@ -171,6 +171,8 @@ def launcher_html(payload, opening_appearance=None):
     name = escape(product.profile().display_name)
     text = text.replace("<body>", '<body data-build-profile="development">')
     text = text.replace("<title>BlockHarbor</title>", "<title>" + name + "</title>")
+    text = text.replace('<span class="window-name">BlockHarbor</span>',
+                        '<span class="window-name">' + name + '</span>')
     # Keep the native window identity, but keep the navigation free of branding.
     text = text.replace("<head>", '<head><meta name="blockharbor-build" content="' +
                         escape(product.build_id()) + '">')
@@ -250,6 +252,8 @@ class App:
         if fresh_data:
             self.store.set("starterPending", "1")
         self.window = DesktopWindow(root, namespace="window-" + str(self.coordinator.slot))
+        if product.profile().development and sys.platform == "win32":
+            self.window.appearance_source = lambda: self.store.opening_appearance
         # Versions before 1.1 used Microsoft Launcher for the default mode.
         if self.store.get("mode") in ("official", "alias"):
             self.store.set("mode", "local")
@@ -3923,6 +3927,8 @@ class Handler(BaseHTTPRequestHandler):
                         if hmac.compare_digest(u.query[7:], self.app.window.marker):
                             opening = self.app.store.opening_appearance
                     payload = launcher_html(payload, opening)
+                    if opening is not None and getattr(self.app.window, "_native_helper", False):
+                        payload = payload.replace(b'<html lang="ru"', b'<html lang="ru" data-native-host="true"', 1)
                 self.reply(200, payload, MIME[path.suffix])
             elif u.path == "/api/state":
                 with self.app.lock:
@@ -4518,6 +4524,8 @@ def run():
         app.close()
         if monitor:
             monitor.join(timeout=2)
+    if getattr(app.window, "startup_error", None):
+        raise RuntimeError(app.window.startup_error)
 
 
 if __name__ == "__main__":

@@ -37,6 +37,7 @@ const (
 	wmDPIChanged    = 0x02E0
 	wmOpenExternal  = 0x8001
 	wmHostFailed    = 0x8002
+	wmFrameColor    = 0x8003
 	windowStyle     = 0x060F0000 // CLIPCHILDREN|CLIPSIBLINGS|THICKFRAME|SYSMENU|MINIMIZEBOX|MAXIMIZEBOX
 	eNoInterface    = 0x80004002
 	ePointer        = 0x80004003
@@ -145,6 +146,8 @@ var (
 	getWindowRect     = user.NewProc("GetWindowRect")
 	getWindowLong     = user.NewProc("GetWindowLongPtrW")
 	setWindowLong     = user.NewProc("SetWindowLongPtrW")
+	setClassLong      = user.NewProc("SetClassLongPtrW")
+	invalidateRect    = user.NewProc("InvalidateRect")
 	setWindowPos      = user.NewProc("SetWindowPos")
 	setWindowText     = user.NewProc("SetWindowTextW")
 	monitorFromWindow = user.NewProc("MonitorFromWindow")
@@ -294,6 +297,7 @@ var callbacksVTable = callbackVTable{
 
 type host struct {
 	hwnd, controller, core, environment uintptr
+	background                          windowColor
 	address                             launchAddress
 	profile                             string
 	callbacks                           []*callback // pin COM callback objects until after COM shutdown
@@ -332,8 +336,8 @@ func (h *host) fail(code int) {
 	} else {
 		h.record("failure-initialization", 0)
 	}
-	// Do not nest a modal/message loop inside a WebView2 COM callback. The
-	// parent can make one bounded startup fallback on this nonzero exit.
+	// Do not nest a modal/message loop inside a WebView2 COM callback. Report
+	// a nonzero exit to the parent instead of opening a browser or dialog.
 	postMessage.Call(h.hwnd, wmHostFailed, 0, 0)
 }
 
@@ -372,7 +376,7 @@ func (h *host) navigationStarting(_, arguments uintptr) uintptr {
 		h.record("navigation-blocked", 0)
 		comCall(arguments, 8, 1)
 	}
-	if decision == externalNavigation {
+	if decision == externalNavigation && h.ready {
 		h.openExternal(address)
 	}
 	return 0
@@ -387,7 +391,7 @@ func (h *host) newWindow(_, arguments uintptr) uintptr {
 	}
 	address, ok := comText(arguments, 3)
 	var initiated int32
-	if ok && !failed(comCall(arguments, 8, uintptr(unsafe.Pointer(&initiated)))) &&
+	if h.ready && ok && !failed(comCall(arguments, 8, uintptr(unsafe.Pointer(&initiated)))) &&
 		decideNavigation(h.address, address, initiated != 0) == externalNavigation {
 		h.openExternal(address)
 	}
@@ -467,7 +471,7 @@ func (h *host) settings() bool {
 	}
 	defer comCall(settings, 2)
 	// Product confirmations use HTML <dialog>. Suppress browser-owned dialogs
-	// and error UI; startup failures return to the parent's bounded fallback.
+	// and error UI. Startup failures are handled by the launcher.
 	for _, slot := range []int{8, 10, 12, 14, 16, 18, 20} { // script dialogs, status, devtools, context menu, host objects, zoom, error page
 		result := comCall(settings, slot, 0)
 		if failed(result) {
@@ -509,11 +513,37 @@ func (h *host) settings() bool {
 	return true
 }
 
-func openingBackground() uintptr {
-	if productName == "development" {
-		return 0x151515
+func (h *host) paintWebView() {
+	if h.controller == 0 {
+		return
 	}
-	return 0x161510
+	if extended := comQuery(h.controller, "c979903e-d4ca-4228-92eb-47ee3fa96eab"); extended != 0 {
+		result := comCall(extended, controller2Background, h.background.webViewColor())
+		comCall(extended, 2)
+		h.record("controller-background-result", result)
+	}
+}
+
+func (h *host) changeBackground(color windowColor) {
+	if h.background == color {
+		return
+	}
+	brush, _, _ := createBrush.Call(color.colorRef())
+	if brush == 0 {
+		return
+	}
+	// This single-window process registered its class with a non-null solid
+	// brush. Delete only the displaced brush; Windows owns the active brush.
+	previous, _, _ := setClassLong.Call(h.hwnd, ^uintptr(9), brush) // GCLP_HBRBACKGROUND (-10)
+	if previous == 0 {
+		deleteObject.Call(brush)
+		return
+	}
+	deleteObject.Call(previous)
+	h.background = color
+	h.paintWebView()
+	invalidateRect.Call(h.hwnd, 0, 1) // WS_CLIPCHILDREN preserves the rendered page.
+	h.record("frame-color-updated", 0)
 }
 
 func (h *host) controllerCreated(result, controller uintptr) uintptr {
@@ -533,10 +563,7 @@ func (h *host) controllerCreated(result, controller uintptr) uintptr {
 		h.fail(3)
 		return 0
 	}
-	if extended := comQuery(controller, "c979903e-d4ca-4228-92eb-47ee3fa96eab"); extended != 0 {
-		comCall(extended, controller2Background, openingBackground()<<8|0xff) // COREWEBVIEW2_COLOR {A,R,G,B}
-		comCall(extended, 2)
-	}
+	h.paintWebView()
 	if !h.settings() ||
 		!h.event(coreTitleChanged, "f5f2b923-953e-4042-9f95-f3a118e1afd4", h.titleChanged) ||
 		!h.event(coreNavigationStarting, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", h.navigationStarting) ||
@@ -748,6 +775,11 @@ func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 			h.fail(3)
 		}
 		return 0
+	case wmFrameColor:
+		if productName == "development" && h != nil && h.hwnd == hwnd && !h.closing && wparam <= 0xffffff && lparam == 0 {
+			h.changeBackground(windowColor(wparam))
+		}
+		return 0
 	case wmOpenExternal:
 		if h != nil && !h.closing && len(h.external) != 0 {
 			address := h.external[0]
@@ -851,14 +883,15 @@ func runHost() int {
 		defer diagnostics.close()
 		diagnostics.record("start", 0, false)
 	}
-	// This child process must not inherit debugger/profile/runtime redirects
-	// intended for some other WebView2 application. No user/global setting is edited.
-	for _, variable := range os.Environ() {
-		key, _, _ := strings.Cut(variable, "=")
-		if strings.HasPrefix(strings.ToUpper(key), "WEBVIEW2_") {
-			os.Unsetenv(key)
-		}
+	background := defaultWindowColor
+	if productName == "development" {
+		background = openingColor(os.Getenv("BLOCKHARBOR_WINDOW_COLOR"))
 	}
+	if prepareRuntimeEnvironment(background) != nil {
+		diagnostics.record("runtime-settings-failed", 0, false)
+		return 2
+	}
+	diagnostics.record("background-configured", 0, false)
 	if !installedEvergreen() {
 		diagnostics.record("runtime-unavailable", 0, false)
 		return 2
@@ -912,14 +945,17 @@ func runHost() int {
 	setDPIAwareness.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
 	appID := wide(productAppUserModelID)
 	setAppID.Call(uintptr(unsafe.Pointer(&appID[0])))
-	h := &host{address: address, profile: profile, diagnostics: diagnostics}
+	h := &host{address: address, profile: profile, diagnostics: diagnostics, background: background}
 	activeHost = h
 	defer h.close()
 	instance, _, _ := getModule.Call(0)
 	className, title := wide(windowClass), wide(windowTitle)
 	cursor, _, _ := loadCursor.Call(0, 32512)
-	brush, _, _ := createBrush.Call(openingBackground())
-	defer deleteObject.Call(brush)
+	brush, _, _ := createBrush.Call(background.colorRef())
+	if brush == 0 {
+		h.record("background-brush-failed", 0)
+		return 3
+	}
 	iconPath := wide(icon)
 	largeIcon, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(&iconPath[0])), 1, 256, 256, 0x10)
 	smallIcon, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(&iconPath[0])), 1, 32, 32, 0x10)
@@ -927,6 +963,7 @@ func runHost() int {
 		procedure: syscall.NewCallback(windowProcedure), instance: instance, icon: largeIcon,
 		smallIcon: smallIcon, cursor: cursor, background: brush, name: uintptr(unsafe.Pointer(&className[0]))}
 	if atom, _, _ := registerClass.Call(uintptr(unsafe.Pointer(&definition))); atom == 0 {
+		deleteObject.Call(brush)
 		h.record("window-class-failed", 0)
 		return 3
 	}
@@ -940,7 +977,7 @@ func runHost() int {
 		height = work.bottom - work.top
 	}
 	x, y := work.left+(work.right-work.left-width)/2, work.top+(work.bottom-work.top-height)/2
-	// Resolve the selected monitor again before showing the fallback host.
+	// Resolve the selected monitor again before showing the launcher window.
 	// Ignore stale bounds after a disconnect or a work area change.
 	if b, ok := openingBounds(os.Getenv("BLOCKHARBOR_WINDOW_BOUNDS")); productName == "development" && ok {
 		centre := uint64(uint32(b[0]+b[2]/2)) | uint64(uint32(b[1]+b[3]/2))<<32
@@ -970,6 +1007,8 @@ func runHost() int {
 	dataFolder := wide(profile)
 	completed := h.callback("4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d", h.environmentCreated)
 	h.record("environment-request", 0)
+	// The explicit application user-data folder is checked again in the
+	// callback. Default environment options leave Windows account SSO disabled.
 	result, _, _ = syscall.SyscallN(createEnvironment, 0, uintptr(unsafe.Pointer(&dataFolder[0])), 0, completed)
 	h.record("environment-return", result)
 	if failed(result) {

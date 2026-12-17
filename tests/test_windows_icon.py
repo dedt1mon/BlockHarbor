@@ -1,12 +1,18 @@
 """Native icon generation stays faithful to the checked-in vector artwork."""
 
+from datetime import datetime, timezone
+import io
+import os
 from pathlib import Path
+import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
 from tools import render_windows_icon as icon
+from tools import installer_artwork, windows_resources
 
 
 class WindowsIconTests(unittest.TestCase):
@@ -45,6 +51,86 @@ class WindowsIconTests(unittest.TestCase):
                 self.assertEqual(alpha.getpixel((0, 0)), 0, size)
                 self.assertEqual(alpha.getpixel((size - 1, size - 1)), 0, size)
                 self.assertEqual(alpha.getpixel((size // 2, size // 2)), 255, size)
+
+    def test_build_icon_calendar_and_all_shortcut_indices(self):
+        self.assertEqual(icon.SHORTCUT_SEASONS, ("summer", "winter", "spring", "autumn"))
+        for month in range(1, 13):
+            day = datetime(2026, month, 1, tzinfo=timezone.utc)
+            with self.subTest(month=month), patch.dict(os.environ, {"SOURCE_DATE_EPOCH": str(int(day.timestamp()))}):
+                self.assertEqual(icon.build_season(), ("winter", "spring", "summer", "autumn")[(month % 12) // 3])
+        script = (icon.UI.parent / "tools/installer_windows.nsi").read_text("utf-8")
+        for index, name in enumerate(icon.SHORTCUT_SEASONS, 1):
+            expected = "StrCpy $ShortcutIconIndex " + str(index)
+            self.assertIn("${" + name.upper() + "_ICON}", script.split(expected, 1)[1].split("${EndIf}", 1)[0])
+            self.assertRegex(script, r"\$ShortcutIconIndex == " + str(index) + r'\s+CreateShortcut .*BlockHarbor\.exe" ' + str(index))
+        for code, index in ((81, 2), (82, 3), (84, 4)):
+            self.assertRegex(script, rf"\$ThemeSeason == {code}\s+StrCpy \$ShortcutIconIndex {index}")
+
+    def test_seasonal_resources_reuse_the_original_shape_and_default_group_frames(self):
+        paths = icon.seasonal_icons(self.root)
+        alternatives = tuple(paths[name] for name in icon.SHORTCUT_SEASONS)
+        with Image.open(icon.UI / "icon.ico") as original:
+            for number, name in enumerate(icon.SHORTCUT_SEASONS, start=2):
+                resources = windows_resources.icon_groups(paths[name], alternatives)
+                self.assertEqual(len(resources), 5 + 4 * len(icon.SIZES))
+                group = resources[14, number, 0]
+                self.assertEqual(group, resources[14, 1, 0])
+                self.assertEqual(struct.unpack_from("<HHH", group), (0, 1, len(icon.SIZES)))
+                for width, height, _, _, _, _, size, image_id in struct.iter_unpack("<BBBBHHIH", group[6:]):
+                    data = resources[3, image_id, 0]
+                    with self.subTest(season=name, size=width), Image.open(io.BytesIO(data)) as frame:
+                        self.assertEqual(len(data), size)
+                        self.assertEqual(frame.size, (width or 256, height or 256))
+                        source = original.ico.getimage(frame.size)
+                        self.assertEqual(frame.getchannel("A").tobytes(), source.getchannel("A").tobytes())
+                        if name == "summer":
+                            self.assertEqual(source.tobytes(), frame.tobytes())
+                        if frame.width == 256:
+                            for face, point in (("cube_top", (128, 72)), ("cube_left", (64, 151)), ("cube_right", (191, 151))):
+                                shade = installer_artwork.SEASONS[name][face]
+                                self.assertEqual(frame.getpixel(point), (*bytes.fromhex(shade), 255))
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("BH_ICON_EXE"), "Windows Development portable required")
+    def test_real_development_exe_supports_shell_shortcuts_and_splash(self):
+        import ctypes as c
+        from ctypes import wintypes as w
+
+        path = str(Path(os.environ["BH_ICON_EXE"]).resolve(strict=True))
+        kernel = c.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+        user = c.WinDLL("user32", use_last_error=True, winmode=0x800)
+        shell = c.WinDLL("shell32", use_last_error=True, winmode=0x800)
+        kernel.LoadLibraryExW.argtypes = [w.LPCWSTR, w.HANDLE, w.DWORD]
+        kernel.LoadLibraryExW.restype = w.HMODULE
+        kernel.FreeLibrary.argtypes = [w.HMODULE]
+        kernel.FreeLibrary.restype = w.BOOL
+        user.LoadImageW.argtypes = [w.HMODULE, c.c_void_p, w.UINT, c.c_int, c.c_int, w.UINT]
+        user.LoadImageW.restype = w.HICON
+        user.DestroyIcon.argtypes = [w.HICON]
+        user.DestroyIcon.restype = w.BOOL
+        shell.ExtractIconExW.argtypes = [w.LPCWSTR, c.c_int, c.POINTER(w.HICON), c.POINTER(w.HICON), w.UINT]
+        shell.ExtractIconExW.restype = w.UINT
+        # Only map resources; no loader entry point, Python or launcher starts.
+        module = kernel.LoadLibraryExW(path, None, 0x60)
+        self.assertTrue(module, c.get_last_error())
+        try:
+            self.assertEqual(shell.ExtractIconExW(path, -1, None, None, 0), 5)
+            for index in range(5):
+                with self.subTest(index=index):
+                    large, small = w.HICON(), w.HICON()
+                    try:
+                        count = shell.ExtractIconExW(path, index, c.byref(large), c.byref(small), 1)
+                        self.assertIn(count, (1, 2))
+                        self.assertTrue(large and small)
+                    finally:
+                        for handle in (large, small):
+                            if handle:
+                                user.DestroyIcon(handle)
+                    for size in (16, 32, 128, 256):
+                        handle = user.LoadImageW(module, index + 1, 1, size, size, 0)
+                        self.assertTrue(handle, (size, c.get_last_error()))
+                        user.DestroyIcon(handle)
+        finally:
+            kernel.FreeLibrary(module)
 
     def test_cube_interior_has_no_transparent_seams_at_display_scales(self):
         # Check the rendered artwork, not only matching path endpoints. A gap

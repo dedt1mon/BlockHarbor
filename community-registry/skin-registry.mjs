@@ -14,11 +14,13 @@ const headers = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json = (value, status = 200, extra = {}) => Response.json(value,
   {status, headers:{...headers,...extra}});
 class SkinError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
-const requireThat = (valid, status, message) => {
-  if (!valid) throw new SkinError(status, message);
+const requireThat = (valid, status, message, code) => {
+  if (!valid) throw new SkinError(status, message, code);
 };
+const OWNER_CONFLICT = 'skin_owner_mismatch';
+const CLAIMED_NAME = 'Этот ник уже используется другим профилем BlockHarbor. Выбери другой ник для общего скина.';
 
 // CRC validation and an exact decompressed size reject disguised uploads,
 // animations, compressed bombs and arbitrary files before storing public data.
@@ -93,7 +95,7 @@ async function validatePNG(bytes) {
 }
 async function ownerKey(request) {
   const token=/^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
-  requireThat(token,403,'Нет ключа владельца скина.');
+  requireThat(token,403,'Нет ключа владельца скина.','skin_owner_key_missing');
   return hash(token[1]);
 }
 async function admit(env, owner, publisher) {
@@ -131,8 +133,7 @@ async function publish(request, env, name, publisherKey) {
   const username=name.toLowerCase(), digest=await hash(bytes), time=moment();
   const prior=await env.DB.prepare('SELECT owner_hash,sha256,model,updated_at FROM skin_profiles WHERE username=?')
     .bind(username).first();
-  requireThat(!prior || prior.owner_hash===owner || prior.updated_at<=time-RETENTION,409,
-    'Этот ник уже используется другим профилем BlockHarbor. Выбери другой ник для общего скина.');
+  requireThat(!prior || prior.owner_hash===owner || prior.updated_at<=time-RETENTION,409,CLAIMED_NAME,OWNER_CONFLICT);
   const publisher=await publisherKey(request,env);
   // Lost replies and launches with an unchanged skin are idempotent; they do
   // not consume the edit allowance or write on every game start.
@@ -160,7 +161,7 @@ async function publish(request, env, name, publisherKey) {
     requireThat(result.meta.changes===1,429,'Сервис скинов временно заполнен. Локальный скин сохранён.');
   } catch(error) {
     if (/unique constraint|constraint.*skin_profiles.username/i.test(error?.message || '')) {
-      throw new SkinError(409,'Этот ник уже используется другим профилем BlockHarbor. Выбери другой ник для общего скина.');
+      throw new SkinError(409,CLAIMED_NAME,OWNER_CONFLICT);
     }
     throw error;
   }
@@ -201,13 +202,13 @@ export async function skinRegistry(request, env, {publisherKey}) {
     if (edit && method==='DELETE') {
       const owner=await ownerKey(request), username=edit[1].toLowerCase();
       const row=await env.DB.prepare('SELECT owner_hash FROM skin_profiles WHERE username=?').bind(username).first();
-      requireThat(!row || row.owner_hash===owner,403,'Этот скин принадлежит другому профилю.');
+      requireThat(!row || row.owner_hash===owner,403,'Этот скин принадлежит другому профилю.',OWNER_CONFLICT);
       await env.DB.prepare('DELETE FROM skin_profiles WHERE username=? AND owner_hash=?').bind(username,owner).run();
       return json({removed:true});
     }
     return json({error:'Адрес скина не найден.'},404);
   } catch(error) {
-    if (error instanceof SkinError) return json({error:error.message},error.status);
+    if (error instanceof SkinError) return json({error:error.message,code:error.code},error.status);
     throw error; // Shared Worker handles unavailable bindings without exposing internals.
   }
 }

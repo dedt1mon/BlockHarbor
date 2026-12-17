@@ -22,6 +22,7 @@ try:
     from .installer_artwork import generate as generate_artwork
     from .installer_diagnostics import NSIS_FAILURE_DEFINES
     from .installer_localization import stage_include as stage_localization
+    from .render_windows_icon import build_season, seasonal_icons
     from .product_identity import get_profile, read_packaged_identity, read_packaged_version, write_go_identity
     from .windows_payload import read_payload
     from .windows_signing import Signer
@@ -31,6 +32,7 @@ except ImportError:
     from installer_artwork import generate as generate_artwork
     from installer_diagnostics import NSIS_FAILURE_DEFINES
     from installer_localization import stage_include as stage_localization
+    from render_windows_icon import build_season, seasonal_icons
     from product_identity import get_profile, read_packaged_identity, read_packaged_version, write_go_identity
     from windows_payload import read_payload
     from windows_signing import Signer
@@ -217,6 +219,9 @@ def main():
         if profile.development:
             defines["BH_FIXED_SHARED_SKINS"] = 1
             defines["BH_SEASONAL_SETUP"] = 1
+            icons = seasonal_icons(Path(temp), bitmap=True)
+            defines["ICON_FILE"] = icons[build_season()]
+            defines.update({name.upper() + "_ICON": path for name, path in icons.items()})
         defines.update(NSIS_FAILURE_DEFINES)
         if args.diagnostic_failure_codes:
             defines["BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES"] = 1

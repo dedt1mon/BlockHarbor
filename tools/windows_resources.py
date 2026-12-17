@@ -72,7 +72,7 @@ def version_resource(*, profile=None, build_id=""):
     )
 
 
-def icon_resources(path):
+def icon_resources(path, *, group_id=1):
     data = Path(path).read_bytes()
     reserved, kind, count = struct.unpack_from("<HHH", data)
     if reserved or kind != 1 or not 1 <= count <= 32:
@@ -86,13 +86,28 @@ def icon_resources(path):
         )
         if zero or location + size > len(data) or not size:
             raise ValueError("Invalid ICO image entry")
+        # Each icon file has at most 32 sizes. Reserve separate RT_ICON IDs
+        # so each group's 16..256 px entries resolve to the right palette.
+        image_id = 32 * (group_id - 1) + index + 1
         group.extend(
             struct.pack(
-                "<BBBBHHIH", width, height, colors, 0, planes, bits, size, index + 1
+                "<BBBBHHIH", width, height, colors, 0, planes, bits, size, image_id
             )
         )
-        resources[(3, index + 1, 0)] = data[location : location + size]
-    resources[(14, 1, 0)] = bytes(group)
+        resources[(3, image_id, 0)] = data[location : location + size]
+    resources[(14, group_id, 0)] = bytes(group)
+    return resources
+
+
+def icon_groups(default, alternatives=()):
+    """Share the default season's RT_ICON frames between two group entries."""
+    resources, groups = {}, {}
+    for index, path in enumerate((default, *alternatives), start=1):
+        if path in groups:
+            resources[(14, index, 0)] = groups[path]
+        else:
+            resources.update(icon_resources(path, group_id=index))
+            groups[path] = resources[(14, index, 0)]
     return resources
 
 
@@ -128,9 +143,9 @@ def _resource_section(resources):
     return bytes(section), relocations
 
 
-def write_object(icon, destination, *, profile=None, build_id=""):
+def write_object(icon, destination, *, profile=None, build_id="", additional_icons=()):
     profile = profile or get_profile("stable")
-    resources = icon_resources(icon)
+    resources = icon_groups(icon, additional_icons)
     resources[(16, 1, 0x409)] = version_resource(profile=profile, build_id=build_id)
     version = ".".join(map(str, VERSION))
     resources[(24, 1, 0)] = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

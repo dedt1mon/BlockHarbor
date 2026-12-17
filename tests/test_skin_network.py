@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from launcher import product, skin_network, skins
+from launcher import product, skin_identity, skin_network, skin_sync, skins
 from launcher.store import Store
 
 
@@ -158,6 +158,87 @@ class SkinNetworkTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "conflict")
         self.assertIn("Ник и локальный скин доступны для игры", str(caught.exception))
         self.assertNotIn("выбери другой ник", str(caught.exception).lower())
+
+    @staticmethod
+    def denial(status, body, kind="application/json; charset=utf-8"):
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        return HTTPError(skin_network.ORIGIN, status, "Denied", {"Content-Type": kind}, io.BytesIO(raw))
+
+    def test_generic_denials_are_not_an_owner_conflict_and_do_not_send_recovery_keys(self):
+        for i, (code, body, kind) in enumerate((
+            (401, b"<html>sign in</html>", "text/html"),
+            (403, {"error": "Нет ключа владельца скина."}, "application/json"),
+            (403, {"error": "Этот скин принадлежит другому профилю.",
+                   "code": "skin_owner_key_missing"}, "application/json"),
+            (403, {"error": "Не удалось подтвердить сетевой адрес для публикации."}, "application/json"),
+            (403, b"[" * 4096, "application/json"),
+            (403, b"x" * 4097, "application/json"),
+            (403, {"error": "Этот скин принадлежит другому профилю."}, "text/plain"),
+        )):
+            name = "Player" + str(i)
+            with (self.subTest(case=i), patch.object(skin_network, "build_opener") as opener):
+                error = self.denial(code, body, kind)
+                opener.return_value.open.side_effect = error
+                skin_network._identity(self.store, skin_network.ORIGIN, name)
+                with patch.object(skin_identity, "recovery_keys", side_effect=AssertionError("not an owner conflict")):
+                    with self.assertRaises(skin_network.SkinNetworkError) as caught:
+                        skin_network.synchronize(self.store, name, self.png, now=1000)
+                self.assertEqual(caught.exception.code, "unavailable")
+                self.assertEqual(str(caught.exception), skin_network._UNAVAILABLE)
+                self.assertTrue(error.closed)
+                opener.return_value.open.assert_called_once()
+                status = skin_network.sharing_status(self.store, name)
+                self.assertTrue(status["canPlay"])
+                self.assertEqual(status["state"], "unavailable")
+                self.assertEqual(status["message"], skin_network._UNAVAILABLE)
+
+    def test_explicit_owner_denial_recovers_a_saved_key_and_validates_the_upload_receipt(self):
+        first = skin_network._identity(self.store, skin_network.ORIGIN, "Player")["token"]
+        saved = "a" * 64
+        digest = hashlib.sha256(skin_sync._texture(self.png, "slim")).hexdigest()
+        receipt = io.BytesIO(json.dumps({"username": "Player", "sha256": digest, "model": "slim"}).encode())
+        with (patch.object(skin_network, "build_opener") as opener,
+              patch.object(skin_identity, "recovery_keys", return_value=[first, saved]) as recovery):
+            opener.return_value.open.side_effect = [
+                self.denial(403, {"code": "skin_owner_mismatch"}), receipt]
+            result = skin_network.synchronize(self.store, "Player", self.png, "slim", now=1000)
+        recovery.assert_called_once_with(self.store, skin_network.ORIGIN, "player")
+        requests = [call.args[0] for call in opener.return_value.open.call_args_list]
+        self.assertEqual([request.get_header("Authorization") for request in requests],
+                         ["Bearer " + first, "Bearer " + saved])
+        self.assertTrue(all(req.full_url == skin_network.ROOT + "profile/Player" for req in requests))
+        self.assertTrue(result["shared"])
+        self.assertEqual(skin_network._identity(self.store, skin_network.ORIGIN, "Player")["token"], saved)
+
+    def test_forbidden_delete_only_marks_explicitly_foreign_profiles_as_claimed(self):
+        for message, expected in (
+            ("Этот скин принадлежит другому профилю.", "conflict"),
+            ("Нет ключа владельца скина.", "unavailable"),
+        ):
+            with (self.subTest(message=message), patch.object(skin_network, "build_opener") as opener):
+                opener.return_value.open.side_effect = self.denial(403, {"error": message})
+                with self.assertRaises(skin_network.SkinNetworkError) as caught:
+                    skin_network.SkinAPI().request("DELETE", "Player", "a" * 64)
+                self.assertEqual(caught.exception.code, expected)
+
+    def test_denied_registry_preserves_local_file_and_peer_snapshot_on_all_four_loaders(self):
+        with (patch.object(product, "_identity", product.make_identity("development", "1" * 40)),
+              patch.object(skin_network.aliases, "ensure_skin_support"),
+              patch.object(skin_network, "build_opener") as opener):
+            for i, (version, loader) in enumerate((("1.14", "fabric"), ("1.17", "quilt"),
+                                                   ("1.20.1", "forge"), ("26.1", "neoforge"))):
+                with self.subTest(loader=loader):
+                    opener.return_value.open.side_effect = self.denial(403, b"<html>denied</html>", "text/html")
+                    instance, name = self.instance / loader, "Player" + str(i)
+                    result = skin_network.prepare_player(self.store, instance, version, loader, name, self.png, "slim")
+                    self.assertTrue(result["supported"])
+                    self.assertFalse(result["shared"])
+                    self.assertEqual(result["warning"], skin_network._UNAVAILABLE)
+                    self.assertEqual(result["lan_skin"], skin_network.vanilla_skin.capture(self.png, "slim"))
+                    local = instance / "CustomSkinLoader/LauncherSkins" / name.lower() / ("skin-" + name + ".png")
+                    self.assertTrue(local.is_file())
+                    self.assertEqual(skins._load_skin(local).size, (64, 64))
+        self.assertEqual(opener.return_value.open.call_count, 4)
 
 
 if __name__ == "__main__":

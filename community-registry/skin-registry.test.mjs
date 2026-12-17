@@ -71,8 +71,15 @@ test('name ownership and concurrent name collision cannot overwrite or delete an
   const {call,db}=registry(t), original=png(32), second=png(64), token='b'.repeat(64);
   assert.equal((await call('PUT','/v1/skins/profile/PlayerOne',{body:original})).status,200);
   assert.equal((await call('PUT','/v1/skins/profile/PlayerTwo',{body:second,token})).status,200);
-  assert.equal((await call('PUT','/v1/skins/profile/PlayerOne',{body:second,token})).status,409);
-  assert.equal((await call('DELETE','/v1/skins/profile/PLAYERONE',{token})).status,403);
+  const rejected=await call('PUT','/v1/skins/profile/PlayerOne',{body:second,token});
+  assert.equal(rejected.status,409);
+  assert.equal((await rejected.json()).code,'skin_owner_mismatch');
+  const denied=await call('DELETE','/v1/skins/profile/PLAYERONE',{token});
+  assert.equal(denied.status,403);
+  assert.equal((await denied.json()).code,'skin_owner_mismatch');
+  const missing=await call('PUT','/v1/skins/profile/PlayerOne',{body:second,token:''});
+  assert.equal(missing.status,403);
+  assert.equal((await missing.json()).code,'skin_owner_key_missing');
   assert.equal(db.prepare('SELECT sha256 FROM skin_profiles WHERE username=?').get('playerone').sha256,digest(original));
   assert.equal(db.prepare('SELECT sha256 FROM skin_profiles WHERE username=?').get('playertwo').sha256,digest(second));
 });

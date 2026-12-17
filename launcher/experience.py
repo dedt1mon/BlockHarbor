@@ -810,11 +810,15 @@ class Experience:
         # Values are passed as environment variables, never interpolated into code.
         filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", profile["name"]).strip(" .")[:64] or "Сборка"
         name = product.profile().display_name
-        env = {**os.environ, "BH_SHORTCUT_TARGET": str(executable.resolve()),
+        icon_index = 0
+        if product.profile().development:
+            from .window_theme import ICON_INDEX, season_for
+            icon_index = ICON_INDEX[season_for(self.store.get("uiSeason"))]
+        env = {**os.environ, "BH_SHORTCUT_INDEX": str(icon_index), "BH_SHORTCUT_TARGET": str(executable.resolve()),
                "BH_SHORTCUT_ARGS": subprocess.list2cmdline(["--data", str(self.store.root.resolve()), "--profile", pid]),
                "BH_SHORTCUT_NAME": name + " — " + filename + "-" + pid[:6] + ".lnk",
                "BH_SHORTCUT_DESCRIPTION": "Открыть сборку в " + name}
-        script = "$ErrorActionPreference='Stop'; $desktop=[Environment]::GetFolderPath('DesktopDirectory'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop $env:BH_SHORTCUT_NAME)); $s.TargetPath=$env:BH_SHORTCUT_TARGET; $s.Arguments=$env:BH_SHORTCUT_ARGS; $s.WorkingDirectory=[IO.Path]::GetDirectoryName($env:BH_SHORTCUT_TARGET); $s.IconLocation=$env:BH_SHORTCUT_TARGET+',0'; $s.Description=$env:BH_SHORTCUT_DESCRIPTION; $s.Save()"
+        script = "$ErrorActionPreference='Stop'; $desktop=[Environment]::GetFolderPath('DesktopDirectory'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop $env:BH_SHORTCUT_NAME)); $s.TargetPath=$env:BH_SHORTCUT_TARGET; $s.Arguments=$env:BH_SHORTCUT_ARGS; $s.WorkingDirectory=[IO.Path]::GetDirectoryName($env:BH_SHORTCUT_TARGET); $s.IconLocation=$env:BH_SHORTCUT_TARGET+','+$env:BH_SHORTCUT_INDEX; $s.Description=$env:BH_SHORTCUT_DESCRIPTION; $s.Save()"
         system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         subprocess.run([str(system), "-NoProfile", "-NonInteractive", "-Command", script], env=env, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         from .windows_identity import mark_desktop_shortcut

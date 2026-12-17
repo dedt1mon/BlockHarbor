@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from launcher import skin_identity, skin_network, skin_sync
+from launcher import product, skin_identity, skin_network, skin_sync
 from launcher.store import Store
 
 
@@ -251,6 +251,60 @@ class SkinIdentityTests(unittest.TestCase):
         self.assertEqual(self.api.calls, [])
         self.assertEqual(skin_network.sharing_status(self.store, "Player")["state"], "unavailable")
 
+    def test_damaged_current_key_uses_only_the_verified_same_name_backup_even_with_warm_cache(self):
+        skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1000)
+        owner = self.api.owners["player"]
+        with self.store.connection() as db:
+            db.execute("UPDATE skin_network_identity SET token='damaged'")
+        self.vault.remember(self.api.origin, "player", "a" * 64, preferred=True)
+        with self.assertRaises(skin_network.SkinNetworkError):
+            skin_network.synchronize(self.store, "Player", api=self.api, now=1001)
+        self.assertEqual(self.row()["token"], "damaged")
+        self.assertEqual(len(self.api.calls), 1)
+        result = skin_network.synchronize(self.store, "PLAYER", self.png, api=self.api, now=1002)
+        self.assertTrue(result["shared"])
+        self.assertFalse(result["cached"])
+        self.assertEqual([call[2] for call in self.api.calls], [owner, "a" * 64, owner])
+        self.assertEqual(self.row()["token"], owner)
+
+    def test_no_candidate_is_committed_after_failed_recovery(self):
+        skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1000)
+        with self.store.connection() as db:
+            db.execute("UPDATE skin_network_identity SET token='damaged'")
+        self.api.owners["player"] = "e" * 64
+        with self.assertRaises(skin_network.SkinNetworkError):
+            skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1001)
+        self.assertEqual(self.row()["token"], "damaged")
+        self.assertEqual(self.row()["last_status"], "conflict")
+        self.assertEqual(self.api.owners["player"], "e" * 64)
+
+    def test_failed_upload_then_reverting_skin_does_not_keep_obsolete_failure(self):
+        skin_network.synchronize(self.store, "Player", self.png, "classic", api=self.api, now=1000)
+        with patch.object(self.api, "request", side_effect=skin_network.SkinNetworkError("failed")):
+            with self.assertRaises(skin_network.SkinNetworkError):
+                skin_network.synchronize(self.store, "Player", self.png, "slim", api=self.api, now=1001)
+        self.assertEqual(self.row()["last_status"], "unavailable")
+        result = skin_network.synchronize(self.store, "Player", self.png, "classic", api=self.api, now=1002)
+        self.assertFalse(result["cached"])
+        self.assertEqual(self.row()["last_status"], "shared")
+        self.assertEqual(self.row()["last_message"], "")
+
+    def test_previous_false_diagnosis_does_not_survive_an_upgrade_or_suppress_a_fresh_retry(self):
+        skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1000)
+        owner = self.api.owners["player"]
+        with self.store.connection() as db:
+            db.execute("UPDATE skin_network_identity SET last_status='unavailable', last_message=?,"
+                       "attempt_key='player:' || digest || ':' || model", (skin_network._OLD_REJECTION,))
+        with patch.object(skin_network.SkinAPI, "request", side_effect=AssertionError("startup must be offline")):
+            skin_network.initialize_identity(self.store)
+        self.assertEqual(self.row()["last_message"], skin_network._UNAVAILABLE)
+        self.assertEqual(self.row()["token"], owner)
+        result = skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1001)
+        self.assertTrue(result["shared"])
+        self.assertFalse(result["cached"])
+        self.assertEqual(self.row()["last_message"], "")
+        self.assertEqual([call[2] for call in self.api.calls], [owner, owner])
+
     def test_credential_failure_retains_existing_legacy_owner_key(self):
         skin_network.initialize_identity(self.store)
         with self.store.connection() as db:
@@ -309,6 +363,27 @@ class SkinIdentityTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt", "Windows Credential Manager integration")
 class WindowsSkinCredentialTests(unittest.TestCase):
+    def test_same_name_in_two_product_vaults_never_shares_recovery_data(self):
+        origin = "https://skin-isolation.invalid/" + uuid.uuid4().hex
+        name = "bhci" + uuid.uuid4().hex[:12]
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"LOCALAPPDATA": temporary}):
+            identities = [product.make_identity(channel, "1" * 40) for channel in ("development", "stable")]
+            keys = [uuid.uuid4().hex + uuid.uuid4().hex for _ in identities]
+            try:
+                for identity, key in zip(identities, keys):
+                    with patch.object(product, "_identity", identity):
+                        store = Store(Path(temporary).resolve() / identity.profile.data_directory)
+                        self.assertEqual(skin_identity.recovery_keys(store, origin, name), [])
+                        self.assertEqual(skin_identity.store_key(store, origin, name, key), (key, True))
+                for identity, key in zip(identities, keys):
+                    with patch.object(product, "_identity", identity):
+                        store = Store(Path(temporary).resolve() / identity.profile.data_directory)
+                        self.assertEqual(skin_identity.recovery_keys(store, origin, name), [key])
+            finally:
+                for identity in identities:
+                    with patch.object(product, "_identity", identity):
+                        skin_identity.WindowsCredentials().delete(origin, name)
+
     def test_native_roundtrip_survives_database_removal_and_releases_test_credential(self):
         vault = skin_identity.WindowsCredentials()
         # Unique credential, never touch a real player's target or print a key.

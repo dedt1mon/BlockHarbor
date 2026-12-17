@@ -59,6 +59,7 @@ static const WCHAR P_HOVER[] = L"BlockHarbor.theme.hover";
 static const WCHAR P_FONT[] = L"BlockHarbor.theme.font";
 static const WCHAR P_IMAGE[] = L"BlockHarbor.theme.image";
 static HBRUSH backgroundBrush, panelBrush;
+static HICON smallIcon, largeIcon;
 static _Thread_local HHOOK dialogHook;
 static _Thread_local BOOL messagePending;
 static _Thread_local HWND messageOwner;
@@ -968,6 +969,11 @@ static LRESULT CALLBACK languageProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp
     return result;
 }
 
+static void applyIcons(HWND dialog) {
+    if (smallIcon) SendMessageW(dialog, WM_SETICON, ICON_SMALL, (LPARAM)smallIcon);
+    if (largeIcon) SendMessageW(dialog, WM_SETICON, ICON_BIG, (LPARAM)largeIcon);
+}
+
 static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
     if (code == HCBT_ACTIVATE && classIs((HWND)wparam, L"#32770")) {
         HWND window = (HWND)wparam;
@@ -985,6 +991,11 @@ static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
         if (language && !highContrast) themeLanguageList(window);
         EnumChildWindows(window, themeChild, 0);
         if (language) {
+            applyIcons(window);
+            for (HWND item = GetWindow(window, GW_CHILD); largeIcon && item; item = GetWindow(item, GW_HWNDNEXT)) {
+                if (classIs(item, L"Static") && (GetWindowLongPtrW(item, GWL_STYLE) & SS_TYPEMASK) == SS_ICON)
+                    SendMessageW(item, STM_SETICON, (WPARAM)largeIcon, 0);
+            }
             SetWindowSubclass(window, languageProc, BH_SUBCLASS, 0);
             layoutLanguage(window, TRUE, TRUE);
         }
@@ -1033,9 +1044,21 @@ EXPORT int WINAPI BlockHarborThemeSeason(int season) {
     return 81 + (int)(palette - palettes);
 }
 
+// The EXE's shell icon is fixed at build time. Only these two window handles
+// follow the local calendar or the explicit choice in the launcher database.
+EXPORT void WINAPI BlockHarborThemeIcons(LPCWSTR filename) {
+    if (!filename || !*filename || smallIcon || largeIcon) return;
+    smallIcon = (HICON)LoadImageW(NULL, filename, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                 GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
+    largeIcon = (HICON)LoadImageW(NULL, filename, IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                 GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE);
+}
+
 EXPORT void WINAPI BlockHarborThemeInit(HWND wizard) {
     initialize();
-    if (!wizard || highContrast) return;
+    if (!wizard) return;
+    applyIcons(wizard);
+    if (highContrast) return;
     SetPropW(wizard, P_WIZARD, (HANDLE)1);
     SetPropW(wizard, P_SEASON, (HANDLE)(UINT_PTR)(81 + (palette - palettes)));
     themeWindow(wizard);
@@ -1133,7 +1156,12 @@ EXPORT void WINAPI BlockHarborThemeShutdown(HWND wizard) {
     if (IsWindow(wizard)) {
         EnumChildWindows(wizard, detachChild, 0);
         detachChild(wizard, 0);
+        if (smallIcon) SendMessageW(wizard, WM_SETICON, ICON_SMALL, 0);
+        if (largeIcon) SendMessageW(wizard, WM_SETICON, ICON_BIG, 0);
     }
+    if (smallIcon) DestroyIcon(smallIcon);
+    if (largeIcon) DestroyIcon(largeIcon);
+    smallIcon = largeIcon = NULL;
     if (backgroundBrush) DeleteObject(backgroundBrush);
     if (panelBrush) DeleteObject(panelBrush);
     backgroundBrush = panelBrush = NULL;

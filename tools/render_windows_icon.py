@@ -1,14 +1,20 @@
 """Render our small SVG subset into antialiased PNG/native ICO. Requires Pillow."""
 
+import io
 import math
+import os
 import re
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
 UI = Path(__file__).resolve().parents[1] / "ui"
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+# Additional RT_GROUP_ICON entries following the default icon. Windows Shell
+# indexes are zero-based. Keep these stable across upgrades and calendar dates.
+SHORTCUT_SEASONS = ("summer", "winter", "spring", "autumn")
 _TOKEN = re.compile(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
 _STYLE = {"fill", "stroke", "stroke-width", "stroke-linejoin"}
 
@@ -171,6 +177,38 @@ def generate(source, png, ico):
     image = render(source)
     image.resize((96, 96), Image.Resampling.LANCZOS).save(png)
     image.save(ico, sizes=[(n, n) for n in SIZES], bitmap_format="bmp")
+
+
+def build_season():
+    """Explorer reads a downloaded EXE's static icon before any code can run."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    stamp = datetime.now(timezone.utc) if epoch is None else datetime.fromtimestamp(int(epoch), timezone.utc)
+    return ("winter", "spring", "summer", "autumn")[(stamp.month % 12) // 3]
+
+
+def seasonal_icons(directory, *, bitmap=False):
+    """Apply each wizard palette to the original SVG before edge filtering."""
+    if __package__:
+        from .installer_artwork import SEASONS
+    else:
+        from installer_artwork import SEASONS
+    directory.mkdir(parents=True, exist_ok=True)
+    original = (UI / "icon.svg").read_text("utf-8")
+    paths = {}
+    for name in SHORTCUT_SEASONS:
+        svg = original
+        for face in ("cube_top", "cube_left", "cube_right"):
+            old = 'fill="#' + SEASONS["summer"][face].lower() + '"'
+            if svg.count(old) != 1:
+                raise ValueError(f"The original icon is missing a unique {face} color")
+            svg = svg.replace(old, 'fill="#' + SEASONS[name][face] + '"')
+        image = render(io.BytesIO(svg.encode("utf-8")))
+        destination = directory / f"icon-{name}.ico"
+        # NSIS requires equal-sized installer/uninstaller DIBs. Windows itself
+        # supports compressed PNG icon frames, including the full-alpha edges.
+        image.save(destination, sizes=[(n, n) for n in SIZES], bitmap_format="bmp" if bitmap else "png")
+        paths[name] = destination
+    return paths
 
 
 def main():

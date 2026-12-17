@@ -90,11 +90,8 @@ func TestSplashUsesTransparentPremultipliedPixels(t *testing.T) {
 	}
 }
 
-func TestSplashBeforeSeasonKeepsAlphaAndNoGreenFlash(t *testing.T) {
-	pixels := []uint32{0, 0x80808080, 0xff3eb866}
-	neutralSplash(pixels)
-	grey := pixels[2] & 255
-	if pixels[0] != 0 || pixels[1] != 0x80808080 || grey == 0 || pixels[2] != 0xff000000|grey*0x10101 {
-		t.Fatal("wrong splash pixels", pixels)
+func TestSplashUsesOriginalGreenGroup(t *testing.T) {
+	if splashIconGroup("development") != 2 || splashIconGroup("stable") != 1 {
+		t.Fatal("The loading mark must not use the build season")
 	}
 }

@@ -70,8 +70,7 @@
     "FolderUp": "Вверх",
     "FolderChoose": "Выбрать",
     "FolderEmpty": "Выбери папку или измени запрос",
-    "FolderUnavailable": "Не удалось открыть эту папку. Выбери другую.",
-    "FinishShortcut": "Показать ярлык для закрепления"
+    "FolderUnavailable": "Не удалось открыть эту папку. Выбери другую."
   },
   "en": {
     "FileDescription": "BlockHarbor Installer",
@@ -144,8 +143,7 @@
     "FolderUp": "Up",
     "FolderChoose": "Select folder",
     "FolderEmpty": "Choose a folder or change your search",
-    "FolderUnavailable": "Unable to open this folder. Choose another one.",
-    "FinishShortcut": "Show shortcut for pinning"
+    "FolderUnavailable": "Unable to open this folder. Choose another one."
   },
   "de": {
     "FileDescription": "BlockHarbor-Installationsprogramm",
@@ -218,8 +216,7 @@
     "FolderUp": "Nach oben",
     "FolderChoose": "Auswählen",
     "FolderEmpty": "Ordner auswählen oder Suche ändern",
-    "FolderUnavailable": "Der Ordner lässt sich nicht öffnen. Bitte einen anderen wählen.",
-    "FinishShortcut": "Verknüpfung zum Anheften anzeigen"
+    "FolderUnavailable": "Der Ordner lässt sich nicht öffnen. Bitte einen anderen wählen."
   },
   "es": {
     "FileDescription": "Instalador de BlockHarbor",
@@ -292,8 +289,7 @@
     "FolderUp": "Subir",
     "FolderChoose": "Seleccionar",
     "FolderEmpty": "Elige una carpeta o cambia la búsqueda",
-    "FolderUnavailable": "No se pudo abrir la carpeta. Elige otra.",
-    "FinishShortcut": "Mostrar acceso directo para anclar"
+    "FolderUnavailable": "No se pudo abrir la carpeta. Elige otra."
   },
   "fr": {
     "FileDescription": "Programme d’installation BlockHarbor",
@@ -366,8 +362,7 @@
     "FolderUp": "Remonter",
     "FolderChoose": "Sélectionner",
     "FolderEmpty": "Choisissez un dossier ou modifiez la recherche",
-    "FolderUnavailable": "Impossible d’ouvrir le dossier. Choisissez-en un autre.",
-    "FinishShortcut": "Afficher le raccourci à épingler"
+    "FolderUnavailable": "Impossible d’ouvrir le dossier. Choisissez-en un autre."
   },
   "pt-BR": {
     "FileDescription": "Instalador do BlockHarbor",
@@ -440,8 +435,7 @@
     "FolderUp": "Acima",
     "FolderChoose": "Selecionar",
     "FolderEmpty": "Selecione uma pasta ou altere a busca",
-    "FolderUnavailable": "Não foi possível abrir esta pasta. Escolha outra.",
-    "FinishShortcut": "Mostrar atalho para fixar"
+    "FolderUnavailable": "Não foi possível abrir esta pasta. Escolha outra."
   },
   "pl": {
     "FileDescription": "Instalator BlockHarbor",
@@ -514,8 +508,7 @@
     "FolderUp": "W górę",
     "FolderChoose": "Wybierz",
     "FolderEmpty": "Wybierz folder lub zmień wyszukiwanie",
-    "FolderUnavailable": "Nie można otworzyć tego folderu. Wybierz inny.",
-    "FinishShortcut": "Pokaż skrót do przypięcia"
+    "FolderUnavailable": "Nie można otworzyć tego folderu. Wybierz inny."
   },
   "zh-CN": {
     "FileDescription": "BlockHarbor 安装程序",
@@ -588,8 +581,7 @@
     "FolderUp": "上一级",
     "FolderChoose": "选择文件夹",
     "FolderEmpty": "请选择文件夹或修改搜索内容",
-    "FolderUnavailable": "无法打开该文件夹，请选择其他文件夹。",
-    "FinishShortcut": "显示可固定的快捷方式"
+    "FolderUnavailable": "无法打开该文件夹，请选择其他文件夹。"
   },
   "ja": {
     "FileDescription": "BlockHarbor インストーラー",
@@ -662,8 +654,7 @@
     "FolderUp": "上へ",
     "FolderChoose": "選択",
     "FolderEmpty": "フォルダーを選ぶか検索条件を変更してください",
-    "FolderUnavailable": "フォルダーを開けません。別のフォルダーを選んでください。",
-    "FinishShortcut": "ピン留め用のショートカットを表示"
+    "FolderUnavailable": "フォルダーを開けません。別のフォルダーを選んでください。"
   },
   "ar": {
     "FileDescription": "مثبّت BlockHarbor",
@@ -736,7 +727,6 @@
     "FolderUp": "للأعلى",
     "FolderChoose": "تحديد المجلد",
     "FolderEmpty": "اختر مجلدًا أو غيّر البحث",
-    "FolderUnavailable": "تعذّر فتح المجلد. اختر مجلدًا آخر.",
-    "FinishShortcut": "عرض الاختصار للتثبيت"
+    "FolderUnavailable": "تعذّر فتح المجلد. اختر مجلدًا آخر."
   }
 }

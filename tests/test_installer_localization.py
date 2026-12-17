@@ -116,7 +116,8 @@ class InstallerLocalizationTests(unittest.TestCase):
             for locale, messages in localization.read_catalog(profile=profile).items():
                 with self.subTest(profile=profile, locale=locale):
                     self.assertEqual(len({messages[k] for k in (
-                        "DesktopShortcut", "StartPin", "TaskbarPin", "FinishShortcut")}), 4)
+                        "DesktopShortcut", "StartPin", "TaskbarPin")}), 3)
+                    self.assertNotIn("FinishShortcut", messages)
                     for key, limit in limits.items():
                         self.assertLess(len(messages[key].encode("utf-16-le")) // 2, limit, key)
                         self.assertNotIn("\n", messages[key])

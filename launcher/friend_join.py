@@ -7,12 +7,12 @@ account and process supervisor. A fresh Steam grant is required after restart.
 from __future__ import annotations
 
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import socket
 import threading
 import time
 
-from . import friend_mods, lifecycle, product, sessions
+from . import friend_mods, lifecycle, privacy, private_mods, product, sessions, steam_lan
 from .lan_login import LoginGate
 
 
@@ -48,11 +48,17 @@ def announce(entries, *, full_address=False):
 class ReturnToWorld:
     selection: object
     required: frozenset
+    private: tuple = field(default=(), repr=False)
 
 
 class FriendJoin:
     """Owned by the Steam worker. No blocking catalog or mod I/O on its pump."""
-    def __init__(self, folder, version, loader, identity, restart, notify, resume=None):
+    def __init__(self, folder, version, loader, identity, restart, notify, resume=None, *,
+                 allowed=lambda: False, language="ru", confirm=None):
+        self.folder, self.allowed = folder, allowed
+        self.confirm = confirm or (lambda peer, files, sending: private_mods.confirm(peer, files, sending, language))
+        self.exchange = None
+        self.unknown = []
         self.version, self.loader = version, loader
         self.identity = identity
         self.restart, self.notify = restart, notify
@@ -75,8 +81,17 @@ class FriendJoin:
         link.loader = self.loader
         link.login_gate = self.gate
         link.inventory = self.inventory
+        if self.loader != "vanilla":
+            link.private_factory = self._exchange
+
+    def _exchange(self, peer, manifest, missing, *, host):
+        return private_mods.Exchange(self.folder, self.version, self.loader, self.allowed,
+                                     self.confirm, peer, manifest, missing, host=host)
 
     def _clear(self, accepted=False):
+        if self.exchange:
+            self.exchange.close()
+            self.exchange = None
         self.cancel.set()
         if self.request:
             self.request.complete(accepted)
@@ -101,7 +116,7 @@ class FriendJoin:
         if observer.browsing and now >= self.next_list:
             self.next_list = now + 1.4
             try:
-                announce(entries, full_address=self.version == "1.5.2")
+                announce(entries, full_address=self.version in steam_lan._FULL_ADDRESS)
             except OSError:
                 pass  # Invitations remain available when the LAN browser closes.
         if self.return_to and not self.resuming:
@@ -147,6 +162,8 @@ class FriendJoin:
             return
         if mine is False or pending.hashes is False:
             return self._stop(link, "Не удалось проверить список модов. Сверь сборку с другом.")
+        if self.loader == "vanilla" and pending.hashes:
+            return self._stop(link, "Мир с модами требует совместимого загрузчика.")
         if pending.manual and not self.request:
             return self._stop(link)
         if self.resuming:
@@ -160,7 +177,9 @@ class FriendJoin:
                 self.selected = pending
                 self.cancel = threading.Event()
                 cancelled = self.cancel.is_set
-                self.check = _background(lambda: friend_mods.resolve(missing, self.version, self.loader, cancelled))
+                unknown = self.unknown = []
+                self.check = _background(lambda: friend_mods.resolve(
+                    missing, self.version, self.loader, cancelled, unknown=unknown))
                 return
             if not self.check.done():
                 return
@@ -170,16 +189,31 @@ class FriendJoin:
                 return self._stop(link, str(exc))
             except Exception:
                 return self._stop(link, "Не удалось проверить моды в Modrinth. Попробуй ещё раз.")
+            private = ()
+            if self.unknown:
+                if not self.exchange:
+                    try:
+                        if not self.allowed():
+                            return self._stop(link, "В мире есть моды вне Modrinth. Включи обмен в настройках приватности.")
+                        self.exchange = link.request_private(pending, tuple(self.unknown))
+                    except (ValueError, OSError, RuntimeError) as exc:
+                        return self._stop(link, str(exc))
+                if not self.exchange.done:
+                    return
+                if self.exchange.error or not self.exchange.files:
+                    return self._stop(link, self.exchange.error or "Обмен модами отменён.")
+                private = self.exchange.files
+                files = tuple(files) + private
             if files:
                 # Bound to a live JVM Login or to Steam acceptance on this exact
                 # title/browser screen. A remote offer alone cannot close a game.
                 def still_selected():
                     channel = observer.channel
-                    return (link.pending() is pending and not channel.world()
+                    return (link.pending() is pending and (not private or self.allowed()) and not channel.world()
                             and (self.request.confirmed() if pending.manual else channel.menu() == pending.menu))
                 required = frozenset(mine) | frozenset(item.digest for item in files)
                 try:
-                    self.restart(ReturnToWorld(pending, required), mine, still_selected)
+                    self.restart(ReturnToWorld(pending, required, private), mine, still_selected)
                 except (ValueError, RuntimeError, OSError) as exc:
                     return self._stop(link, str(exc) or "Не удалось подготовить повторный запуск Minecraft.")
                 self.leaving = True
@@ -197,7 +231,8 @@ class Restart:
         self.run_id, self.process = run_id, process
         self.profile, self.folder = dict(profile), folder
         self.player, self.mode = player, mode
-        self.resume, self.original = resume, original
+        self.private = resume.private
+        self.resume, self.original = (replace(resume, private=()) if self.private else resume), original
         self.ready = threading.Event()
         self.accepted = False
 
@@ -250,12 +285,17 @@ class Restart:
         if (self.folder != app.store.folder(pid).resolve()
                 or friend_mods.inventory(self.folder, version, loader) != self.original):
             raise ValueError("Сборка изменилась. Подключись к миру ещё раз.")
+        def revoked():
+            return app.closing.is_set() or bool(self.private and not privacy.private_mods_enabled(app.store))
+
         status("Проверяем файлы сборки…")
         plan = friend_mods.prepare(self.folder, version, loader, self.resume.selection.hashes,
-                                   status, app.closing.is_set)
+                                   status, revoked, private=self.private)
         try:
             app.require_profile_idle(pid)
             lifecycle.check()
+            if revoked():
+                raise ValueError("Разрешение на установку отозвано.")
             plan.commit()
             if not self.resume.required.issubset(friend_mods.inventory(self.folder, version, loader)):
                 raise ValueError("Изменился список модов. Подключись заново.")

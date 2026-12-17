@@ -1,7 +1,8 @@
 """Version-matched Steam friends for an explicitly shared Minecraft LAN world.
 
 Only the trusted local world observer can provide a host endpoint. The network
-carries no host, port, player credentials, paths, file exchange or JVM commands.
+carries no host, port, player credentials, paths or JVM commands. Private
+JAR exchange needs a separate live grant and both players' consent.
 One worker calls start/tick/close. RoomTcp owns all socket and stream workers.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ _PREFIX = b"BHSL\x01"
 _SKIN = _PREFIX + b"s"
 _ASK = _PREFIX + b"m"
 _REPLY = _PREFIX + b"M"
+_PRIVATE = _PREFIX + b"p"
 MAX_HASHES = 240
 _WORLD_BYTES = 16
 _TITLE_BYTES = 64 * 4
@@ -143,6 +145,9 @@ class SteamLanLink:
         self._discover = False
         self.skins = None
         self.inventory = None
+        self.private_factory = None
+        self._exchanges = {}
+        self._offer_after = 0
         self.title = ""
         self.login_gate = None
         self._loader = None
@@ -178,7 +183,13 @@ class SteamLanLink:
     def failure_detail(self):
         return self._transport.failure_detail()
 
+    def _discard_private(self, peer):
+        entry = self._exchanges.pop(peer, None)
+        if entry:
+            entry[1].close()
+
     def _drop(self, peer):
+        self._discard_private(peer)
         lease = self._leases.pop(peer, None)
         if lease is not None:
             lease.expires = float("-inf")
@@ -318,7 +329,71 @@ class SteamLanLink:
                               self._version, self.loader, now + _RESUME_SECONDS)
         job.deadline = now + _INSTALL_SECONDS
 
+    def request_private(self, pending, missing):
+        if (not self.private_factory or pending is None or self.pending() is not pending
+                or not missing or not _hashes(missing)):
+            raise ValueError("Вход в мир отменён.")
+        job = self._join
+        tag = job.tunnel.nonce + job.challenge
+        session = self.private_factory(job.peer, pending.hashes, missing, host=False)
+        if not self._send(job.peer, _PRIVATE + tag + b"?" + b"".join(missing)):
+            session.close()
+            raise ValueError("Не удалось запросить моды. Подключись ещё раз.")
+        self._exchanges[job.peer] = tag, session
+        return session
+
+    def _private(self, peer, data, now):
+        # Bind every frame to this exact authenticated peer epoch, live LAN
+        # lease and one inventory challenge. Ignore obsolete data without
+        # touching ordinary game, skin or discovery traffic.
+        lease = self._leases.get(peer)
+        if (not lease or not lease.alive() or lease.tunnel.snapshot()["closed"]
+                or len(data) < 49 or data[:32] != lease.tunnel.nonce):
+            return
+        tag, body = data[:48], data[48:]
+        if self._endpoint is not None:
+            if not self._endpoint.valid() or lease.answered != tag[32:]:
+                return
+            if body.startswith(b"?"):
+                if (not self.private_factory or now < self._offer_after or self._exchanges
+                        or not 1 <= len(body[1:]) <= 12 * 64 or len(body[1:]) % 64):
+                    self._send(peer, _PRIVATE + tag + b"N")
+                    return
+                needed = tuple(body[i:i+64] for i in range(1, len(body), 64))
+                try:
+                    session = self.private_factory(peer, self.inventory(), needed, host=True)
+                except (ValueError, OSError, TypeError, RuntimeError, sqlite3.Error):
+                    self._send(peer, _PRIVATE + tag + b"N")
+                    return
+                self._offer_after = now + 10
+                self._exchanges[peer] = tag, session
+                return
+        elif not self._target(peer) or not self.pending() or self._join.challenge != tag[32:]:
+            return
+        active = self._exchanges.get(peer)
+        if active and active[0] == tag:
+            active[1].receive(body)
+
+    def _pump_private(self):
+        for peer, (tag, session) in tuple(self._exchanges.items()):
+            lease = self._leases.get(peer)
+            host = self._endpoint
+            if (not lease or not lease.alive() or not self._transport.is_current(peer)
+                    or lease.tunnel.snapshot()["closed"] or tag[:32] != lease.tunnel.nonce
+                    or (host is not None and (not host.valid() or tag[32:] != lease.answered))
+                    or (host is None and (not self._target(peer) or not self.pending()
+                                          or self._join.challenge != tag[32:]))):
+                self._discard_private(peer)
+                continue
+            session.step(lambda body: self._send(peer, _PRIVATE + tag + body))
+            if session.done:
+                # On success the guest's FriendJoin holds the immutable files.
+                self._exchanges.pop(peer)
+
     def _control(self, peer, data, now):
+        if self.loader and data.startswith(_PRIVATE):
+            self._private(peer, data[len(_PRIVATE):], now)
+            return
         if self.loader and data.startswith(_ASK):
             self._answer(peer, data, now)
             return
@@ -490,6 +565,8 @@ class SteamLanLink:
                     and job.tunnel.address == ("127.0.0.1", port))
 
     def _cancel(self, reason):
+        if self._join:
+            self._discard_private(self._join.peer)
         self._failure = reason
         self._join = None
 
@@ -580,6 +657,7 @@ class SteamLanLink:
         self._poll(now)
         if self.loader:
             self._request(now)
+            self._pump_private()
         for peer, lease in tuple(self._leases.items()):
             if lease.skin_retry and now >= lease.skin_retry:
                 self._send_skin(peer, lease, now)

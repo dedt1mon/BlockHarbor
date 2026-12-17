@@ -4,10 +4,43 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
-  "Онлайн": {"en": "Online", "de": "Online", "es": "En línea", "fr": "En ligne", "pt-BR": "Online", "pl": "Online", "zh-CN": "在线", "ja": "オンライン", "ar": "متصلون"},
-  "На этом ПК": {"en": "On this PC", "de": "Auf diesem PC", "es": "En este PC", "fr": "Sur ce PC", "pt-BR": "Neste PC", "pl": "Na tym PC", "zh-CN": "本机", "ja": "このPC", "ar": "على هذا الجهاز"},
-  "Окна BlockHarbor Development на этом компьютере": {"en": "BlockHarbor Development windows on this computer", "de": "Fenster von BlockHarbor Development auf diesem Computer", "es": "Ventanas de BlockHarbor Development en este equipo", "fr": "Fenêtres de BlockHarbor Development sur cet ordinateur", "pt-BR": "Janelas do BlockHarbor Development neste computador", "pl": "Okna BlockHarbor Development na tym komputerze", "zh-CN": "此电脑上的 BlockHarbor Development 窗口", "ja": "このPCの BlockHarbor Development ウィンドウ", "ar": "نوافذ BlockHarbor Development على هذا الجهاز"},
-  "Активные пользователи BlockHarbor Development": {"en": "Active BlockHarbor Development users", "de": "Aktive Nutzer von BlockHarbor Development", "es": "Usuarios activos de BlockHarbor Development", "fr": "Utilisateurs actifs de BlockHarbor Development", "pt-BR": "Usuários ativos do BlockHarbor Development", "pl": "Aktywni użytkownicy BlockHarbor Development", "zh-CN": "BlockHarbor Development 活跃用户", "ja": "BlockHarbor Development のアクティブユーザー", "ar": "مستخدمو BlockHarbor Development النشطون"},
+  "Сверить моды": {"en":"Sync mods","de":"Mods abgleichen","es":"Sincronizar mods","fr":"Synchroniser les mods","pt-BR":"Sincronizar mods","pl":"Synchronizuj mody","zh-CN":"同步模组","ja":"MOD を同期","ar":"مزامنة التعديلات"},
+  "Код друга": {"en":"Friend’s code","de":"Code des Freundes","es":"Código de tu amigo","fr":"Code de ton ami","pt-BR":"Código do amigo","pl":"Kod znajomego","zh-CN":"好友的代码","ja":"フレンドのコード","ar":"رمز الصديق"},
+  "Получить моды": {"en":"Get mods","de":"Mods beziehen","es":"Obtener mods","fr":"Recevoir les mods","pt-BR":"Receber mods","pl":"Pobierz mody","zh-CN":"获取模组","ja":"MOD を取得","ar":"استلام التعديلات"},
+  "Твой одноразовый код": {"en":"Your one-time code","de":"Dein Einmalcode","es":"Tu código de un solo uso","fr":"Ton code à usage unique","pt-BR":"Seu código de uso único","pl":"Twój jednorazowy kod","zh-CN":"你的一次性代码","ja":"あなたのワンタイムコード","ar":"رمزك للاستخدام مرة واحدة"},
+  "До запуска игры отправь другу одноразовый код или введи его код, чтобы установить недостающие моды. Версия Minecraft и загрузчик должны совпадать.": {
+    "en": "Before launching the game, send a friend a one-time code or enter their code to install missing mods. Use the same Minecraft version and mod loader.",
+    "de": "Sende einem Freund vor dem Spielstart einen Einmalcode oder gib seinen Code ein, um fehlende Mods zu installieren. Die Minecraft-Version und der Modloader müssen übereinstimmen.",
+    "es": "Antes de iniciar el juego, envía un código de un solo uso a tu amigo o usa el suyo para instalar los mods que faltan. La versión de Minecraft y el cargador de mods deben coincidir.",
+    "fr": "Avant de lancer le jeu, envoie un code à usage unique à ton ami ou saisis le sien pour installer les mods manquants. Utilisez la même version de Minecraft et le même chargeur de mods.",
+    "pt-BR": "Antes de iniciar o jogo, envie um código de uso único para um amigo ou digite o código dele para instalar os mods que faltam. Usem a mesma versão do Minecraft e o mesmo carregador de mods.",
+    "pl": "Przed uruchomieniem gry wyślij znajomemu kod jednorazowy lub wpisz jego kod, aby zainstalować brakujące mody. Wersja Minecraft i moduł ładujący mody muszą być takie same.",
+    "zh-CN": "启动游戏前，向好友发送一次性代码，或输入好友的代码来安装缺少的模组。双方的 Minecraft 版本和模组加载器必须相同。",
+    "ja": "ゲームを起動する前に、フレンドにワンタイムコードを送るか、フレンドのコードを入力して不足している MOD をインストールします。Minecraft のバージョンと MOD ローダーは同じものを選んでください。",
+    "ar": "قبل تشغيل اللعبة، أرسل رمزًا يُستخدم مرة واحدة إلى صديقك أو أدخل رمزه لتثبيت التعديلات الناقصة. يجب أن يتطابق إصدار Minecraft ومحمّل التعديلات."
+  },
+  "Разрешить отправку и установку приватных модов через Steam": {
+    "en": "Allow sending and installing private mods through Steam",
+    "de": "Private Mods über Steam senden und installieren dürfen",
+    "es": "Permitir el envío y la instalación de mods privados a través de Steam",
+    "fr": "Autoriser l’envoi et l’installation de mods privés via Steam",
+    "pt-BR": "Permitir o envio e a instalação de mods privados pelo Steam",
+    "pl": "Zezwalaj na wysyłanie i instalowanie prywatnych modów przez Steam",
+    "zh-CN": "允许通过 Steam 发送和安装私有模组",
+    "ja": "Steam 経由での非公開 MOD の送信とインストールを許可する",
+    "ar": "السماح بإرسال التعديلات الخاصة وتثبيتها عبر Steam"
+  },
+  "Если мода нет в Modrinth, им можно обменяться напрямую с другом. JAR-файлы выполняют код на твоём ПК. Устанавливай только те моды, которым доверяешь.": {
+    "en": "If a mod isn't on Modrinth, you can share it directly with a friend. JAR files run code on your PC. Only install mods you trust.",
+    "de": "Mods, die nicht auf Modrinth verfügbar sind, kannst du direkt mit Freunden austauschen. JAR-Dateien führen Code auf deinem PC aus. Installiere nur Mods, denen du vertraust.",
+    "es": "Si un mod no está en Modrinth, puedes compartirlo directamente con un amigo. Los archivos JAR ejecutan código en tu PC. Instala solo mods de confianza.",
+    "fr": "Si un mod est absent de Modrinth, tu peux l’échanger directement avec un ami. Les fichiers JAR exécutent du code sur ton PC. N’installe que des mods de confiance.",
+    "pt-BR": "Se um mod não estiver no Modrinth, você pode compartilhá-lo diretamente com um amigo. Arquivos JAR executam código no seu PC. Instale apenas mods de confiança.",
+    "pl": "Jeśli moda nie ma na Modrinth, możesz wymienić się nim bezpośrednio ze znajomym. Pliki JAR uruchamiają kod na twoim komputerze. Instaluj tylko zaufane mody.",
+    "zh-CN": "如果 Modrinth 上没有某个模组，你可以与好友直接分享。JAR 文件会在你的电脑上运行代码。请只安装你信任的模组。",
+    "ja": "Modrinth にない MOD はフレンドと直接共有できます。JAR ファイルはパソコン上でコードを実行します。信頼できる MOD のみインストールしてください。",
+    "ar": "إذا لم يكن التعديل متاحًا على Modrinth، يمكنك مشاركته مباشرة مع صديق. تشغّل ملفات JAR تعليمات برمجية على جهازك. ثبّت فقط التعديلات التي تثق بها."
+  },
   "Доустанавливаем моды": {"en":"Installing missing mods","de":"Fehlende Mods installieren","es":"Instalando mods que faltan","fr":"Installation des mods manquants","pt-BR":"Instalando mods ausentes","pl":"Instalowanie brakujących modów","zh-CN":"正在安装缺少的模组","ja":"不足しているMODをインストール中","ar":"تثبيت الإضافات الناقصة"},
   "Время года": {"en": "Season", "de": "Jahreszeit", "es": "Estación del año", "fr": "Saison", "pt-BR": "Estação do ano", "pl": "Pora roku", "zh-CN": "季节", "ja": "季節", "ar": "الفصل"},
   "Авто": {"en": "Auto", "de": "Automatisch", "es": "Automático", "fr": "Auto", "pt-BR": "Automático", "pl": "Automatycznie", "zh-CN": "自动", "ja": "自動", "ar": "تلقائي"},

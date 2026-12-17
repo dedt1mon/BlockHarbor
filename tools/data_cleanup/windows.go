@@ -833,6 +833,16 @@ func message(owner uintptr, text string, errorMessage bool, language string) {
 }
 
 func main() {
+	// An isolated read-only operation. It cannot be combined with removal
+	// or a user-supplied path. A zero exit means follow the local calendar.
+	if len(os.Args) == 2 && os.Args[1] == "--read-season" {
+		if productName == "development" {
+			if base, err := localAppData(); err == nil {
+				os.Exit(wizardSeason(filepath.Join(base, productDataDirectory)))
+			}
+		}
+		return
+	}
 	remove := flag.Bool("remove-data", false, "Remove standard current-user data")
 	checkTarget := flag.Bool("check-install-target", false, "Check the fixed product's install directory without changing files")
 	install := flag.String("install-dir", "", "Registered application directory")

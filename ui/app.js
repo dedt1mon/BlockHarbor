@@ -236,32 +236,8 @@ async function flushBackgroundNotices() {
     noticeRetryAt = Date.now() + 5000;
   } finally { savingNotice = false; }
 }
-function updateOnlineSummary() {
-  const summary = $("#onlineSummary");
-  if (!summary) return;
-  const online = state?.job?.online;
-  if (view !== "home" || state?.buildProfile !== "development" ||
-      !["local", "global"].includes(online?.scope)) {
-    summary.hidden = true;
-    return;
-  }
-  const local = online.scope === "local";
-  const label = local ? bhAppText("На этом ПК") : bhAppText("Онлайн");
-  const hint = local ? bhAppText("Окна BlockHarbor Development на этом компьютере") : bhAppText("Активные пользователи BlockHarbor Development");
-  const count = Number.isSafeInteger(online.count) && online.count >= 0
-    ? globalThis.BlockHarborI18n?.number?.(online.count) ?? String(online.count) : "—";
-  if (summary.title !== hint || $("#onlineCount").textContent !== count || $("#onlineLabel").textContent !== label) {
-    summary.dataset.scope = online.scope;
-    summary.dataset.unknown = String(count === "—");
-    summary.title = hint;
-    summary.setAttribute("aria-label", hint + " · " + count);
-    $("#onlineLabel").textContent = label;
-    $("#onlineCount").textContent = count;
-  }
-  summary.hidden = false;
-}
 function observeProgress(job) {
-  updateOnlineSummary();
+  observeModExchange?.(job);
   observeBuildRequests(job);
   updateRunSnapshotRecoveryState(job);
   updateRunSnapshotPreparationState(job);
@@ -743,8 +719,107 @@ function addons() {
       ? (window.DatapacksUI?.render(p) || (bhAppText('<div class="empty">Подготавливаем список миров…</div>')))
       : p.loader === "bta"
       ? (bhAppText('<section class="panel"><h2>Официальный профиль Better than Adventure</h2><p>В этой версии поддерживается готовый официальный профиль BTA. Установка дополнительных модов, шейдеров и современных ресурс-паков для него пока недоступна.</p><p>Сохранения и резервные копии доступны в разделе «Миры и копии» этой сборки.</p></section>'))
-      : '<div class="splitbar addon-actions"><div class="actions">' + btn("add", kind === "mods" ? bhAppText("Добавить мод") : kind === "shaderpacks" ? bhAppText("Добавить шейдер") : bhAppText("Добавить ресурс-пак"), "plus") + btn("openCatalog", (bhAppText("Скачать")), "download", "main") + '</div></div>' +
+      : '<div class="splitbar addon-actions"><div class="actions">' +
+        (canExchangeMods() ? btn("friendPreflight", bhAppText("Сверить моды"), "users") : "") +
+        btn("add", kind === "mods" ? bhAppText("Добавить мод") : kind === "shaderpacks" ? bhAppText("Добавить шейдер") : bhAppText("Добавить ресурс-пак"), "plus") + btn("openCatalog", (bhAppText("Скачать")), "download", "main") + '</div></div>' +
         (window.BuildCareUI?.content(p, kind, state.contents[kind]) || (bhAppText('<div class="empty">Подготавливаем управление содержимым…</div>'))));
+}
+// Native e4steam owns the Steam connection during play. These builds pair
+// before launch. Keep one-time codes out of notifications and persisted state.
+let observeModExchange = null;
+function canExchangeMods() {
+  return kind === "mods" && state.buildProfile === "development" && state.steam?.preflight === true;
+}
+function friendCode(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!/^(?:[a-z0-9]{16}|[a-z0-9]{4}(?:-[a-z0-9]{4}){3})$/i.test(text)) return "";
+  return text.replaceAll("-", "").toUpperCase().match(/.{4}/g).join("-");
+}
+function showModExchange() {
+  const profile = active(), dialog = $("#dialog");
+  if (!canExchangeMods() || view !== "addons" || !profile || dialog.open) return;
+  modal(bhAppText("Сверить моды"),
+    '<section id="modExchange" class="stack"><strong>' + esc(profile.name) + ' · Minecraft ' +
+    esc(profile.version) + ' · ' + esc(loaders[profile.loader]) + '</strong>' +
+    '<form autocomplete="off" class="stack"><p>' +
+    esc(bhAppText("До запуска игры отправь другу одноразовый код или введи его код, чтобы установить недостающие моды. Версия Minecraft и загрузчик должны совпадать.")) +
+    '</p><label>' + esc(bhAppText("Код друга")) +
+    '<input class="field" type="text" dir="ltr" maxlength="32" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false" required></label>' +
+    '<div class="actions"><button class="btn" type="button">' + ic("share") + esc(bhAppText("Поделиться")) +
+    '</button><button class="btn main" type="submit" disabled>' + ic("download") + esc(bhAppText("Получить моды")) + '</button></div></form>' +
+    '<div data-pairing hidden><label for="myFriendCode">' + esc(bhAppText("Твой одноразовый код")) +
+    '</label><div class="actions"><input class="field" id="myFriendCode" dir="ltr" readonly autocomplete="off">' +
+    btn("copyFriendCode", bhAppText("Копировать"), "copy") + '</div></div>' +
+    '<p role="status" hidden></p><button type="button" class="btn" data-stop hidden>' +
+    esc(bhAppText("Отменить")) + '</button></section>', {contentSized: true});
+  const panel = $("#modExchange"), form = panel.querySelector("form"), input = form.querySelector("input");
+  const share = form.querySelector('[type="button"]'), get = form.querySelector('[type="submit"]');
+  const pairing = panel.querySelector("[data-pairing]"), output = panel.querySelector("#myFriendCode");
+  const status = panel.querySelector('[role="status"]'), stop = panel.querySelector("[data-stop]");
+  const current = () => dialog.open && panel.isConnected && state.active === profile.id && canExchangeMods();
+  let jobId = "", submitting = false;
+  const cancel = id => act("cancelFriendPreflight", {job: id}).catch(error => notice(error.message, true));
+  function observe(job) {
+    if (!jobId) return;
+    if (!current()) {
+      output.value = "";
+      if (dialog.open && panel.isConnected) closeDialog();
+      return;
+    }
+    const same = job?.id === jobId && job.kind === "friend-preflight" && job.profileId === profile.id;
+    const active = same && job.busy;
+    const code = active && !job.cancelRequested ? friendCode(job.friendCode) : "";
+    pairing.hidden = !code;
+    if (output.value !== code) output.value = code;
+    stop.hidden = !active || !job.cancellable || job.cancelRequested === true;
+    status.textContent = same ? job.message : bhAppText("Операция не удалась.");
+    status.hidden = !status.textContent;
+    if (!active) {
+      jobId = "";
+      if (same && (job.ok || job.cancelled)) closeDialog();
+      else form.hidden = false;
+    }
+  }
+  async function start(code) {
+    if (!current() || submitting || jobId || form.hidden) return;
+    submitting = true;
+    form.hidden = true;
+    status.hidden = false;
+    status.textContent = bhAppText("Подготовка…");
+    try {
+      await runJob("friendPreflight", {id: profile.id, code}, {accepted: reply => {
+        if (!current() || observeModExchange !== observe) return cancel(reply.job);
+        jobId = reply.job;
+        input.value = "";
+        share.disabled = false;
+        get.disabled = true;
+      }});
+    } catch (error) {
+      if (current()) { status.textContent = error.message; form.hidden = false; }
+    } finally { submitting = false; }
+  }
+  observeModExchange = observe;
+  whenDialogClosed(dialog, panel, () => {
+    if (observeModExchange === observe) observeModExchange = null;
+    output.value = input.value = "";
+    if (jobId) cancel(jobId);
+  });
+  input.addEventListener("input", () => {
+    share.disabled = Boolean(input.value.trim());
+    get.disabled = !friendCode(input.value);
+  });
+  share.addEventListener("click", () => start(""));
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const code = friendCode(input.value);
+    if (code) start(code);
+  });
+  stop.addEventListener("click", closeDialog);
+  if (state.job?.busy && state.job.kind === "friend-preflight" && state.job.profileId === profile.id) {
+    form.hidden = true;
+    jobId = state.job.id;
+    observe(state.job);
+  } else input.focus();
 }
 async function showSteamCheck() {
   const profile = active();
@@ -3781,6 +3856,25 @@ function languageSettings() {
     '</select><small id="languageSaveStatus" class="note" role="status" aria-live="polite" hidden></small></div>'
   );
 }
+function launchPrivacySettings(general) {
+  let controls;
+  if (state.buildProfile === "development") {
+    controls = '<label class="inline-check"><input type="checkbox" autocomplete="off" aria-describedby="privateModsRisk" id="privacyPrivateMods"' +
+      ((general.allowPrivateMods ?? state.allowPrivateMods) === true ? ' checked' : '') + '>' +
+      esc(bhAppText("Разрешить отправку и установку приватных модов через Steam")) + '</label>' +
+      '<p class="note" id="privateModsRisk">' +
+      esc(bhAppText("Если мода нет в Modrinth, им можно обменяться напрямую с другом. JAR-файлы выполняют код на твоём ПК. Устанавливай только те моды, которым доверяешь.")) + '</p>';
+  } else if (state.buildProfile === "stable" && state.privacyControls === true) {
+    controls = '<label class="inline-check"><input type="checkbox" id="privacySteam"' +
+      ((general.steamAutoStart ?? state.steamAutoStart) ? ' checked' : '') + '>' +
+      esc(bhAppText("Я согласен открывать Steam вместе с BlockHarbor")) + '</label>' +
+      '<label class="inline-check"><input type="checkbox" id="privacySkin"' +
+      ((general.skinSharingEnabled ?? state.skinSharingEnabled) ? ' checked' : '') + '>' +
+      esc(bhAppText("Делиться ником и скином")) + '</label>';
+  } else return '';
+  return '<details class="launch-privacy"><summary>' + esc(bhAppText("Приватность")) + '</summary>' +
+    controls + '</details>';
+}
 function generalSettings() {
   const general = window.SettingsUI?.values() || {
     mode: state.mode, memory: state.autoMemory ? "auto" : String(state.memory),
@@ -3821,16 +3915,7 @@ function generalSettings() {
     state.recommendedMemory +
     (bhAppText('"><div class="memory-stepper"><button type="button" data-memory-step="1" aria-controls="ram" aria-label="Увеличить память на 256 МБ">')) + ic("down") + (bhAppText('</button><button type="button" data-memory-step="-1" aria-controls="ram" aria-label="Уменьшить память на 256 МБ">')) + ic("down") + '</button></div></div></div>' +
     '</div>' +
-    (state.privacyControls === true && state.buildProfile === "stable"
-      ? '<details class="launch-privacy"><summary>' + esc(bhAppText("Приватность")) + '</summary>' +
-        '<label class="inline-check"><input type="checkbox" id="privacySteam"' +
-        ((general.steamAutoStart ?? state.steamAutoStart) ? ' checked' : '') + '>' +
-        esc(bhAppText("Я согласен открывать Steam вместе с BlockHarbor")) + '</label>' +
-        '<label class="inline-check"><input type="checkbox" id="privacySkin"' +
-        ((general.skinSharingEnabled ?? state.skinSharingEnabled) ? ' checked' : '') + '>' +
-        esc(bhAppText("Делиться ником и скином")) +
-        '</label></details>'
-      : '') +
+    launchPrivacySettings(general) +
     '<p id="settingsSaveStatus" class="note settings-save-error" role="status" aria-live="polite" hidden></p>' +
     '<div id="settingsSaveRetry" class="actions" hidden>' + btn("retrySettings", (bhAppText("Повторить сохранение")), "refresh") + '</div></div>'
   );
@@ -3877,7 +3962,6 @@ function render() {
   if (!state) return;
   $("#crumb").textContent = names[view];
   updateTopUser();
-  updateOnlineSummary();
   document.querySelectorAll("aside [data-view]").forEach((el) => {
     el.classList.toggle(
       "sel",
@@ -4198,6 +4282,12 @@ async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const requestGeneration = acceptedJobGeneration;
   const j = await act(action, data);
+  if (action === "friendPreflight") {
+    if (typeof j?.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job))
+      throw Error(bhAppText("Операция не удалась."));
+    ui.accepted?.(j);
+    if (requestGeneration !== acceptedJobGeneration) return j.job;
+  }
   if (action === "roomJoinStart") {
     const joined = decodeRoomJoinState(j?.roomJoin), item = joined?.joins.find(row => row.id === j.itemId);
     if (!roomExchangeFields(j, ["roomJoin", "itemId", "job"]) || !roomExchangeId(j.itemId) ||
@@ -4609,8 +4699,12 @@ async function dispatch(action) {
     case "repairSteamSettings":
       closeDialog();
       return runJob(action, { id: state.active });
+    case "friendPreflight":
+      return showModExchange();
+    case "copyFriendCode":
     case "copySteamCode": {
-      const input = $("#steamModCode");
+      const input = $(action === "copyFriendCode" ? "#myFriendCode" : "#steamModCode");
+      if (!input?.value || !$("#dialog").open) return;
       input.focus();
       input.select();
       try {

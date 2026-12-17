@@ -78,6 +78,77 @@ function manualTcpMatrix() {
       {id: "tcp", family: "vanilla", recipe: "minecraft-1.21.1-vanilla-tcp-v1", componentVersion: "", capabilities: tcp}
     ]};
 }
+
+test("pre-game pairing appears only on an eligible Development build's Mods tab", () => {
+  const h = harness();
+  h.run('state.contents={mods:[],shaderpacks:[],resourcepacks:[]}; state.buildProfile="development"');
+  assert.doesNotMatch(h.run("addons()"), /friendPreflight/);
+  h.steam({...supported, preflight:true});
+  assert.match(h.run("addons()"), /data-act="friendPreflight".*Сверить моды/);
+  for (const tab of ["resourcepacks", "shaderpacks", "worlds", "errors"])
+    assert.doesNotMatch(h.run(`kind="${tab}"; addons()`), /friendPreflight/);
+  assert.doesNotMatch(h.run('kind="mods"; state.buildProfile="stable"; addons()'), /friendPreflight/);
+});
+
+function exchangeHarness() {
+  const h = harness(), dialog = {open: false};
+  function node(selector) {
+    if (!h.nodes.has(selector)) h.nodes.set(selector, {
+      value:"", isConnected:true, querySelector:node, focus(){},
+      addEventListener(name, handler) {this[name] = handler;},
+    });
+    return h.nodes.get(selector);
+  }
+  const d=node("#dialog");
+  node("#modExchange");
+  Object.assign(d,dialog,{removeEventListener() {}});
+  h.run(`state.buildProfile="development"; state.steam.preflight=true; view="addons";
+    modal=()=>{$("#dialog").open=true;};
+    closeDialog=()=>{$("#dialog").open=false; $("#dialog").close();};
+    let acceptPair;
+    runJob=(action,data,options)=>{recordAction(action,data);acceptPair=options.accepted;};
+    showModExchange();`);
+  return {h,node,accept:()=>h.run('acceptPair({job:"abcdef1234"})')};
+}
+
+test("one-time codes remain bound to the active job and disappear on pairing", async () => {
+  const {h,node,accept}=exchangeHarness();
+  await node('[type="button"]').click();
+  await node('[type="button"]').click();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.actions)), [{action:"friendPreflight",data:{id:"one",code:""}}]);
+  accept();
+  h.run(`const pair = {id:"abcdef1234",kind:"friend-preflight",profileId:"one",busy:true,cancellable:true,
+    friendCode:"ABCD-EFGH-2345-6789"}; observeModExchange(pair)`);
+  assert.equal(node("#myFriendCode").value,"ABCD-EFGH-2345-6789");
+  assert.equal(node("[data-pairing]").hidden,false);
+  h.run("observeModExchange({...pair,friendCode:null})");
+  assert.equal(node("#myFriendCode").value,"");
+  assert.equal(node("[data-pairing]").hidden,true);
+  h.run('observeModExchange({...pair,id:"newer"})');
+  assert.equal(node("#myFriendCode").value,"");
+  assert.equal(node("form").hidden,false);
+  h.run("closeDialog()");
+  assert.equal(h.actions.length,1,"closing an old panel cannot cancel a replacement operation");
+});
+
+test("guest cannot submit an empty or malformed code and closing cancels even a late acceptance", async () => {
+  const {h,node,accept}=exchangeHarness();
+  const submit = value => {
+    node("input").value=value;
+    node("input").input();
+    node("form").submit({preventDefault(){}});
+  };
+  for (const code of ["", "<b>abc</b>", "1234-5678-9ABC-def", "12345678-1234-5678", "а234567812345678"]) {
+    submit(code);
+    assert.equal(h.actions.length,0);
+    assert.equal(node('[type="submit"]').disabled,true);
+  }
+  submit("  abcd1234efgh5678 ");
+  assert.equal(h.actions[0].data.code,"ABCD-1234-EFGH-5678");
+  h.run("closeDialog()");
+  await accept();
+  assert.deepEqual(h.actions[1],{action:"cancelFriendPreflight",job:"abcdef1234"});
+});
 function selectManualTcp(h) {
   h.run(`state.buildProfile = "development"; state.profiles[0].version = "1.21.1"; state.profiles[0].loader = "vanilla";
     state.roomCapabilities = ${JSON.stringify(manualTcpMatrix())};`);

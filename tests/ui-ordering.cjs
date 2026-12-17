@@ -54,46 +54,6 @@ function appHarness({realRefresh = false} = {}) {
   return {context, polls, states, started, observed, unread, notices, run: code => vm.runInContext(code, context)};
 }
 
-test("home counter distinguishes local and global counts and never leaks into stable", async () => {
-  const h = appHarness();
-  const summary = {dataset: {}, setAttribute(name, value) { this[name] = value; }};
-  const label = {}, count = {};
-  const find = h.context.document.querySelector;
-  h.context.document.querySelector = id =>
-    ({"#onlineSummary": summary, "#onlineLabel": label, "#onlineCount": count})[id] || find(id);
-  const report = async online => {
-    const poll = h.run("tick()");
-    h.polls.at(-1).resolve(response({id: "", busy: false, online}));
-    await poll;
-  };
-  h.run("state.buildProfile='development'; view='home'");
-  await report({scope: "global", count: 0});
-  assert.equal(summary.hidden, false);
-  assert.equal(label.textContent, "Онлайн");
-  assert.equal(count.textContent, "0");
-  assert.match(summary["aria-label"], /BlockHarbor Development/);
-  await report({scope: "local", count: 2});
-  assert.equal(label.textContent, "На этом ПК");
-  assert.equal(summary.title, "Окна BlockHarbor Development на этом компьютере");
-  assert.equal(count.textContent, "2");
-  for (const value of [null, -1, 5.5, "<img>"]) {
-    await report({scope: "global", count: value});
-    assert.equal(count.textContent, "—");
-  }
-  for (const value of [undefined, {scope: "unknown", count: 8}]) {
-    await report(value);
-    assert.equal(summary.hidden, true);
-  }
-  h.run("view='settings'");
-  await report({scope: "local", count: 2});
-  assert.equal(summary.hidden, true);
-  h.run("view='home'; state.buildProfile='stable'");
-  await report({scope: "global", count: 5});
-  assert.equal(summary.hidden, true);
-  assert.equal(h.context.rendered, 0);
-  assert.equal(h.context.refreshed, 0);
-});
-
 test("live game days update only the selected build widget without rerendering the page", async () => {
   const h = appHarness();
   const renderedActivity = [];

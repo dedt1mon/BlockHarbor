@@ -1,14 +1,13 @@
 """Exact, additive Development mod sync for an explicitly accepted Steam join.
 
-A peer contributes *only* SHA-512 digests. No peer code, path, URL, project
-identifier or launch argument is accepted. All missing files must resolve to
-public Modrinth entries. Resolve before asking the game to exit and stage
-unpublished bytes outside the game's mod directory.
+Only exact hashes absent from a successful Modrinth lookup may be requested
+separately, via the opt-in, two-sided private exchange. A rejected catalog
+record or an unreachable service must never silently downgrade to peer code.
 The caller owns the profile lock and must wait for the game before commit.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 from http.client import HTTPException
 import json
@@ -129,6 +128,7 @@ class _File:
     digest: bytes
     size: int
     url: str
+    content: bytes | None = field(default=None, repr=False)
 
 
 def _metadata(path, body=None):
@@ -137,13 +137,21 @@ def _metadata(path, body=None):
         return modrinth._read_response(response)
 
 
-def _catalog(missing, version, loader, cancelled):
+def _catalog(missing, version, loader, cancelled, unknown):
     # Two bounded lookups irrespective of the number of missing files. Don't
     # expand remote dependencies beyond hashes present in this exact world.
     body = json.dumps({"algorithm": "sha512", "hashes": [d.hex() for d in missing]}).encode()
     releases = _metadata("/version_files", body)
-    if not isinstance(releases, dict) or set(releases) != {d.hex() for d in missing}:
+    if not isinstance(releases, dict) or set(releases) - {d.hex() for d in missing}:
         raise ValueError(_UNAVAILABLE)
+    absent = [d for d in missing if d.hex() not in releases]
+    if absent:
+        if unknown is None:
+            raise ValueError(_UNAVAILABLE)
+        unknown.extend(absent)
+        missing = tuple(d for d in missing if d not in absent)
+        if not missing:
+            return []
     ids = [modrinth._id(row["project_id"]) for row in releases.values()]
     if len(set(ids)) != len(ids):
         raise ValueError(_CONFLICT)
@@ -198,7 +206,7 @@ def _validate_manifest(remote, loader):
         raise ValueError("Некорректный список модов мира.")
 
 
-def resolve(missing, version, loader, cancelled):
+def resolve(missing, version, loader, cancelled, *, unknown=None):
     """Preflight only. No mod download, staging file or overlay on failure."""
     _require_supported(version, loader)
     _validate_manifest(missing, loader)
@@ -208,7 +216,8 @@ def resolve(missing, version, loader, cancelled):
     if len(missing) > MAX_MISSING:
         raise ValueError(_LIMIT)
     try:
-        selected = _catalog(missing, version, loader, cancelled)
+        absent = [] if unknown is not None else None
+        selected = _catalog(missing, version, loader, cancelled, absent)
     except (AttributeError, TypeError, KeyError, RecursionError, UnicodeError):
         raise ValueError(_UNAVAILABLE) from None
     except (OSError, HTTPException, modrinth.CatalogUnavailable):
@@ -216,6 +225,8 @@ def resolve(missing, version, loader, cancelled):
     _check(cancelled)
     if len({item.name.casefold() for item in selected}) != len(selected):
         raise ValueError(_CONFLICT)
+    if unknown is not None:
+        unknown.extend(absent)
     return tuple(selected)
 
 
@@ -356,7 +367,7 @@ class _Plan:
         self.stage = None
 
 
-def prepare(instance, version, loader, remote, progress, cancelled):
+def prepare(instance, version, loader, remote, progress, cancelled, *, private=()):
     """Resolve, download and check an entire difference without changing mods/."""
     _validate_manifest(remote, loader)
     instance = Path(instance).absolute()
@@ -373,7 +384,19 @@ def prepare(instance, version, loader, remote, progress, cancelled):
         return cancelled()
 
     progress("Сверяем моды с каталогом Modrinth…")
-    selected = resolve(missing, version, loader, stopped)
+    if private:
+        from .private_mods import validate
+        validate(private, require_content=True)
+        provided = {f.digest for f in private}
+        if not provided.issubset(missing) or len(missing) > MAX_MISSING:
+            raise ValueError(_CHANGED)
+        public = tuple(d for d in missing if d not in provided)
+        selected = resolve(public, version, loader, stopped) + tuple(private)
+        if (sum(f.size for f in selected) > MAX_DOWNLOAD
+                or len({f.name.casefold() for f in selected}) != len(selected)):
+            raise ValueError(_CONFLICT)
+    else:
+        selected = resolve(missing, version, loader, stopped)
     if not selected:
         return plan
     if len(selected) + len(snapshot.manifest) > MAX_HASHES:
@@ -397,7 +420,12 @@ def prepare(instance, version, loader, remote, progress, cancelled):
             _check(stopped)
             path = plan.stage / f"{index}.part"
             plan.files[path] = item
-            _download(item, path, stopped, report)
+            if item.content is None:
+                _download(item, path, stopped, report)
+            else:
+                with path.open("xb") as output:
+                    output.write(item.content)
+                report(item.size)
             completed += item.size
         if callable(update):
             update({"friendDownload": None})

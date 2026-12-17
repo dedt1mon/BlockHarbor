@@ -245,10 +245,6 @@ class App:
         # Versions before 1.1 used Microsoft Launcher for the default mode.
         if self.store.get("mode") in ("official", "alias"):
             self.store.set("mode", "local")
-        self.presence = None
-        if product.profile().development:
-            from launcher.online import Presence
-            self.presence = Presence(self.coordinator)
         self.downloads = build_archive.Downloads()
         self.token = secrets.token_urlsafe(32)
         self.account = None
@@ -518,8 +514,6 @@ class App:
                 # BaseServer.shutdown must run off its serve_forever thread and
                 # must never block cleanup when startup failed before serving.
                 threading.Thread(target=self.shutdown, name="blockharbor-http-stop", daemon=True).start()
-            if getattr(self, "presence", None):
-                cleanup(self.presence.close)
             updates = getattr(self, "updates", None)
             if updates and hasattr(updates, "close"):
                 cleanup(lambda: updates.close(reason=self.close_reason, timeout=remaining(2)))
@@ -846,6 +840,10 @@ class App:
             managed.add(room_bridge.FILENAME)
         for entry in content["mods"]:
             entry["managed"] = entry["name"] in managed
+        preflight = False
+        if product.profile().development and active:
+            from launcher import friend_preflight
+            preflight = friend_preflight.eligible(version, loader)
         configured = settings.get("memory", "auto")
         estimated = automatic_heap()
         return {
@@ -876,6 +874,7 @@ class App:
             **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
             "steamAutoStart": _steam_start_enabled(settings),
             "skinSharingEnabled": privacy.skin_sharing_enabled(s),
+            "allowPrivateMods": privacy.private_mods_enabled(s),
             "uninstall": system_messages.translate_field(uninstall.availability(), "reason", language),
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
@@ -884,6 +883,7 @@ class App:
             "contents": content,
             "steam": {
                 **steam_info,
+                "preflight": preflight,
                 "supported": supported,
                 "version": version,
                 "loader": loader,
@@ -1047,7 +1047,7 @@ class App:
                         sync = None
                         launch = self.launch_runs[run_id]
                         if (product.profile().development and channel is not None
-                                and profile.get("loader") in ("forge", "fabric", "quilt", "neoforge")
+                                and profile.get("loader") in ("forge", "fabric", "quilt", "neoforge", "vanilla")
                                 and "joinPlayer" in launch):
                             from launcher.friend_join import FriendJoin, Restart
                             def restart(resume, original, still_selected):
@@ -1059,7 +1059,9 @@ class App:
                             if identity:
                                 sync = FriendJoin(launch["folder"], profile["version"], profile["loader"],
                                                   identity, restart, self.experience.notify,
-                                                  launch.pop("returnToWorld", None))
+                                                  launch.pop("returnToWorld", None),
+                                                  allowed=lambda: privacy.private_mods_enabled(self.store),
+                                                  language=localization.current(self.store))
                         self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
                             self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
                             channel=channel, **({"sync": sync} if sync else {}),
@@ -1292,8 +1294,6 @@ class App:
         # UI state only after job_snapshot releases jobs_lock, and never from
         # the internal job_snapshot used by that installation guard.
         snapshot = self.job_snapshot()
-        if getattr(self, "presence", None):
-            snapshot["online"] = self.presence.snapshot(snapshot["launcherCount"])
         language = localization.current(self.store)
         snapshot["builds"] = [system_messages.translate_field(row, "message", language)
                               for row in self.builds.snapshot()]
@@ -2367,6 +2367,8 @@ class App:
                              if row["status"] not in catalog_batch.TERMINAL else dict(row)
                              for row in self.job.get("items", [])]
                     final.update(items=items, summary=catalog_batch.summary(items))
+                if self.job.get("kind") == "friend-preflight":
+                    self.job.pop("friendCode", None)
                 self.job.update(final)
                 self.job["cancellable"] = False
                 if self.catalog_scope is operation_scope:
@@ -2597,12 +2599,14 @@ class App:
                     localization.save_snapshot(self.store)
 
             def receipt(saved_revision, **extra):
-                fields = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled", "language")
+                fields = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled", "allowPrivateMods", "language")
                 saved = {key: self.store.get(key) for key in fields if key in p}
                 if "steamAutoStart" in saved:
                     saved["steamAutoStart"] = _steam_start_enabled(saved)
                 if "skinSharingEnabled" in saved:
                     saved["skinSharingEnabled"] = privacy.skin_sharing_enabled(self.store)
+                if "allowPrivateMods" in saved:
+                    saved["allowPrivateMods"] = privacy.private_mods_enabled(self.store)
                 return {"ok": True, "settingsRevision": saved_revision, "settings": saved, **extra}
 
             moment = time.monotonic()
@@ -2795,9 +2799,10 @@ class App:
         if action == "settings":
             self.require_mutations_allowed()
             return self.save_settings(p)
-        if action == "cancelCatalogInstall":
+        if action in {"cancelCatalogInstall", "cancelFriendPreflight"}:
+            kind = "catalog-install" if action == "cancelCatalogInstall" else "friend-preflight"
             with self.jobs_lock:
-                if p.get("job") != self.job["id"] or self.job.get("kind") != "catalog-install":
+                if p.get("job") != self.job["id"] or self.job.get("kind") != kind:
                     raise ValueError("Эта установка уже завершена или заменена новой операцией.")
                 scope = self.catalog_scope if self.job["busy"] else None
                 if scope is not None:
@@ -2826,6 +2831,11 @@ class App:
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
             self.require_profile_idle(p["id"])
+        if action == "friendPreflight":
+            if not product.profile().development:
+                raise ValueError("Сверка сборок доступна в Development.")
+            from launcher import friend_preflight
+            return friend_preflight.start(self, p)
         if action == "gameDistances":
             profile = s.profile(p["id"])
             folder = s.folder(p["id"])
@@ -3024,6 +3034,10 @@ class App:
             normalized = {"memory": str(memory), "clientId": client_id, "mode": mode,
                           "steamAutoStart": "1" if steam_auto else "0",
                           "skinSharingEnabled": "1" if skin_sharing else "0"}
+            if "allowPrivateMods" in p:
+                if not product.profile().development or type(p["allowPrivateMods"]) is not bool:
+                    raise ValueError("Проверь настройку обмена приватными модами.")
+                normalized["allowPrivateMods"] = "1" if p["allowPrivateMods"] else "0"
             # An older window has its own account/mode. A partial preferences
             # save must not publish its omitted local values over newer defaults
             # selected in another window.
@@ -3541,8 +3555,9 @@ class Handler(BaseHTTPRequestHandler):
         "retryBuild": {"id"}, "dismissBuild": {"id"},
         "resolveLocalMods": {"id", "receipts"},
         "friendInviteRequest": {"peerId", "token"},
+        "friendPreflight": {"id", "code"}, "cancelFriendPreflight": {"job"},
         "settings": {"settingsSession", "settingsRevision", "mode", "memory", "clientId",
-                     "steamAutoStart", "skinSharingEnabled", "language"},
+                     "steamAutoStart", "skinSharingEnabled", "allowPrivateMods", "language"},
         "saveNickname": {"nickname"},
         "saveProfile": {"nickname", "realName", "model"},
         "logout": set(),
@@ -4371,8 +4386,6 @@ def run():
                 app.window.show(url)
                 app.start_starter_components_in_background()
                 app.start_steam_in_background()
-                if getattr(app, "presence", None):
-                    app.presence.start()
                 app.updates.start_auto()
             if not app.closing.is_set():
                 server.serve_forever(poll_interval=0.2)

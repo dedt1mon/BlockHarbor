@@ -8,7 +8,9 @@ wordmark nor the cube is a magnified pixel font or nearest-neighbour thumbnail.
 
 from __future__ import annotations
 
+import base64
 import io
+import os
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -23,33 +25,47 @@ SUPERSAMPLE = 3
 SIZES = {"header": (150, 57), "welcome": (164, 314), "uninstall": (164, 314)}
 
 
-def rgb(value):
-    return tuple(bytes.fromhex(PALETTE.get(value, value)))
+# Same background, panel, text and accent as ui/seasons.js. The other
+# shades tint the three faces of the cube and secondary captions.
+SEASONS = {
+    "winter": dict(background="0D1520", panel="182534", accent="98DCFF", text="EEF7FF",
+                   muted="A4BED3", cube_top="D6F5FF", cube_left="6CB9E4", cube_right="4269A5"),
+    "spring": dict(background="18151E", panel="282130", accent="FFBBD4", text="FFF3F8",
+                   muted="C9ADC3", cube_top="FFD5E1", cube_left="EF8DB2", cube_right="AC588D"),
+    "summer": PALETTE,
+    "autumn": dict(background="191411", panel="2B211C", accent="FFBB73", text="FFF3E5",
+                   muted="CFB299", cube_top="FFD893", cube_left="F29449", cube_right="AB4330"),
+}
 
 
 class Canvas:
-    def __init__(self, width, height):
+    def __init__(self, width, height, palette=PALETTE):
+        self.palette = palette
         self.width, self.height = width * SCALE, height * SCALE
         self.scale = SCALE * SUPERSAMPLE
-        self.image = Image.new("RGB", (self.width * SUPERSAMPLE, self.height * SUPERSAMPLE), rgb("background"))
+        self.image = Image.new("RGB", (self.width * SUPERSAMPLE, self.height * SUPERSAMPLE), self.rgb("background"))
         self.draw = ImageDraw.Draw(self.image)
+
+    def rgb(self, value):
+        return tuple(bytes.fromhex(self.palette.get(value, value)))
 
     def rect(self, x, y, width, height, colour):
         self.draw.rectangle((round(x * self.scale), round(y * self.scale),
                              round((x + width) * self.scale) - 1, round((y + height) * self.scale) - 1),
-                            fill=rgb(colour))
+                            fill=self.rgb(colour))
 
     def polygon(self, points, colour):
-        self.draw.polygon([(round(x * self.scale), round(y * self.scale)) for x, y in points], fill=rgb(colour))
+        self.draw.polygon([(round(x * self.scale), round(y * self.scale)) for x, y in points], fill=self.rgb(colour))
 
     def text(self, text, x, y, size, colour):
         font = ImageFont.load_default(size=round(size * 7 * self.scale))
         # A little spacing makes the small mark readable without expanding it
         # into a bitmap grid. Pillow ships the same font on every build host.
         at = x * self.scale
+        baseline = round(y * self.scale) - font.getbbox("H", anchor="ls")[1]
         for character in text:
-            self.draw.text((round(at), round(y * self.scale)), character,
-                           font=font, anchor="lt", fill=rgb(colour))
+            self.draw.text((round(at), baseline), character,
+                           font=font, anchor="ls", fill=self.rgb(colour))
             at += self.draw.textlength(character, font=font) + size * .55 * self.scale
 
     def cube(self, x, y, size):
@@ -66,12 +82,31 @@ class Canvas:
         return output.getvalue()
 
 
-def artwork(kind, version):
-    canvas = Canvas(*SIZES[kind])
+def artwork(kind, version, season="summer", scene=None):
+    canvas = Canvas(*SIZES[kind], palette=SEASONS[season])
     if kind == "header":
         canvas.cube(102, 7, 41)
         canvas.text("BLOCK", 12, 16, 1.5, "text")
         canvas.text("HARBOR", 12, 29, 1.5, "accent")
+        return canvas.bmp()
+    if scene is not None:
+        # Keep the beacon and both banks visible at the narrow wizard aspect.
+        # The top of the sky and the water fade into the native background.
+        scale = canvas.scale
+        height = 150 * scale
+        image = scene.resize((canvas.image.width, height), Image.Resampling.NEAREST)
+        mask = Image.new("L", (1, height))
+        mask.putdata([round(255 * max(0, min(1, y / (26 * scale), (height - y) / (15 * scale))))
+                      for y in range(height)])
+        canvas.image.paste(image, (0, 104 * scale), mask.resize(image.size, Image.Resampling.NEAREST))
+        canvas.cube(15, 17, 30)
+        canvas.text("BLOCK", 18, 60, 2.1, "text")
+        canvas.text("HARBOR", 18, 80, 2.1, "accent")
+        canvas.rect(18, 267, 25, 2, "accent")
+        canvas.text("JAVA EDITION", 18, 279, 1.1, "muted")
+        canvas.text(version, 18, 294, 1, "muted")
+        if kind == "uninstall":
+            canvas.rect(136, 281, 8, 2, "accent")
         return canvas.bmp()
     canvas.polygon([(0, 105), (164, 14), (164, 314), (0, 314)], "162021")
     canvas.polygon([(0, 211), (164, 119), (164, 314), (0, 314)], "192626")
@@ -89,12 +124,43 @@ def artwork(kind, version):
     return canvas.bmp()
 
 
-def generate(directory, version):
+def seasonal_scenes(executable_path=None):
+    """Bake the launcher's own pixel-art scene into BMPs at build time."""
+    from playwright.sync_api import sync_playwright
+
+    if executable_path is None and os.name == "nt":
+        executable_path = Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application/chrome.exe"
+    source = Path(__file__).resolve().parents[1] / "ui" / "harbor-art.js"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=executable_path, headless=True)
+        try:
+            page = browser.new_page(offline=True)
+            page.add_script_tag(content=source.read_text(encoding="utf-8"))
+            scenes = {}
+            for season in SEASONS:
+                encoded = page.evaluate("""season => {
+                    const c = document.createElement("canvas");
+                    c.width = 315;
+                    c.height = 184;
+                    window.HarborArt.draw(c, season, true);
+                    return c.toDataURL("image/png").split(",")[1];
+                }""", season)
+                with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+                    scenes[season] = image.convert("RGB").crop((70, 0, 271, 184))
+            return scenes
+        finally:
+            browser.close()
+
+
+def generate(directory, version, *, seasonal=False):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     definitions = {}
-    for kind in SIZES:
-        path = directory / f"blockharbor-{kind}.bmp"
-        path.write_bytes(artwork(kind, version))
-        definitions[kind.upper() + "_BITMAP"] = path
+    scenes = seasonal_scenes() if seasonal else {"summer": None}
+    for season, scene in scenes.items():
+        prefix = "" if season == "summer" else season + "_"
+        for kind in SIZES:
+            path = directory / f"blockharbor-{prefix}{kind}.bmp"
+            path.write_bytes(artwork(kind, version, season, scene))
+            definitions[(prefix + kind).upper() + "_BITMAP"] = path
     return definitions

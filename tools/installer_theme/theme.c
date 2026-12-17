@@ -14,20 +14,42 @@
 #include <dwmapi.h>
 #include <stdint.h>
 
-#define BH_BG RGB(16, 21, 22)
-#define BH_PANEL RGB(25, 32, 33)
-#define BH_BUTTON RGB(38, 48, 45)
-#define BH_HOVER RGB(49, 63, 56)
-#define BH_TEXT RGB(241, 243, 236)
-#define BH_MUTED RGB(155, 169, 165)
-#define BH_DISABLED RGB(101, 114, 107)
-#define BH_EDGE RGB(67, 84, 74)
-#define BH_ACCENT RGB(197, 244, 120)
-#define BH_INK RGB(25, 37, 26)
+// The wizard chooses a palette before creating native brushes. Seasonal
+// artwork is selected by the same code, including on the uninstaller.
+typedef struct {
+    COLORREF bg, panel, accent, text, muted, button, hover, disabled, edge, ink;
+    COLORREF checkBorder, pressed, focus;
+} WizardColors;
+static const WizardColors palettes[] = {
+    {RGB(13,21,32), RGB(24,37,52), RGB(152,220,255), RGB(238,247,255), RGB(164,190,211),
+     RGB(37,56,76), RGB(49,76,103), RGB(105,130,151), RGB(62,91,115), RGB(11,32,51),
+     RGB(113,146,173), RGB(119,190,232), RGB(192,234,255)},
+    {RGB(24,21,30), RGB(40,33,48), RGB(255,187,212), RGB(255,243,248), RGB(201,173,195),
+     RGB(62,47,68), RGB(85,59,88), RGB(143,118,142), RGB(103,77,102), RGB(52,24,44),
+     RGB(164,131,159), RGB(231,158,191), RGB(255,213,230)},
+    {RGB(16,21,22), RGB(25,32,33), RGB(197,244,120), RGB(241,243,236), RGB(155,169,165),
+     RGB(38,48,45), RGB(49,63,56), RGB(101,114,107), RGB(67,84,74), RGB(25,37,26),
+     RGB(113,133,119), RGB(170,216,97), RGB(215,255,159)},
+    {RGB(25,20,17), RGB(43,33,28), RGB(255,187,115), RGB(255,243,229), RGB(207,178,153),
+     RGB(65,47,35), RGB(87,60,42), RGB(149,120,99), RGB(108,76,57), RGB(49,28,16),
+     RGB(169,130,99), RGB(230,153,80), RGB(255,212,159)}
+};
+static const WizardColors *palette = &palettes[2];
+#define BH_BG (palette->bg)
+#define BH_PANEL (palette->panel)
+#define BH_BUTTON (palette->button)
+#define BH_HOVER (palette->hover)
+#define BH_TEXT (palette->text)
+#define BH_MUTED (palette->muted)
+#define BH_DISABLED (palette->disabled)
+#define BH_EDGE (palette->edge)
+#define BH_ACCENT (palette->accent)
+#define BH_INK (palette->ink)
 #define BH_SUBCLASS 0x42485448u
 #define BH_SCALE 3
 #define EXPORT __declspec(dllexport)
 
+static const WCHAR P_SEASON[] = L"BlockHarbor.theme.season";
 static const WCHAR P_WIZARD[] = L"BlockHarbor.theme.wizard";
 static const WCHAR P_MESSAGE[] = L"BlockHarbor.theme.message";
 static const WCHAR P_LANGUAGE[] = L"BlockHarbor.theme.language";
@@ -232,7 +254,7 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
         BOOL rightIndicator = (GetWindowLongPtrW(window, GWL_STYLE) & BS_LEFTTEXT)
             && !(GetLayout(target) & LAYOUT_RTL);
         if (rightIndicator) left = width - size - px(window, 1);
-        COLORREF border = !enabled ? BH_EDGE : hovered ? BH_ACCENT : RGB(113, 133, 119);
+        COLORREF border = !enabled ? BH_EDGE : hovered ? BH_ACCENT : palette->checkBorder;
         LRESULT checked = SendMessageW(window, BM_GETCHECK, 0, 0);
         if (radio) {
             ellipse(memory, left, top, size, border);
@@ -259,7 +281,7 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     } else {
         COLORREF fill = combo ? BH_PANEL : BH_BUTTON;
         if (enabled && hovered) fill = BH_HOVER;
-        if (enabled && primary) fill = (state & BST_PUSHED) ? RGB(170, 216, 97) : hovered ? RGB(215, 255, 159) : BH_ACCENT;
+        if (enabled && primary) fill = (state & BST_PUSHED) ? palette->pressed : hovered ? palette->focus : BH_ACCENT;
         if (enabled && primary) foreground = BH_INK;
         rounded(memory, 0, 0, width, height, radius, fill);
         if (GetFocus() == window && !(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
@@ -552,6 +574,7 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         HFONT font = (HFONT)RemovePropW(window, P_FONT);
         HBITMAP bitmap = (HBITMAP)RemovePropW(window, P_IMAGE);
         RemovePropW(window, P_WIZARD);
+        RemovePropW(window, P_SEASON);
         RemovePropW(window, P_MESSAGE);
         RemovePropW(window, P_LANGUAGE);
         RemovePropW(window, P_LANGUAGE_LIST);
@@ -996,10 +1019,25 @@ static void initialize(void) {
     ReleaseSRWLockExclusive(&hookLock);
 }
 
+// 81..84 are winter, spring, summer, autumn respectively. This uses the
+// same local month boundaries as ui/seasons.js and never persists "auto".
+EXPORT int WINAPI BlockHarborThemeSeason(int season) {
+    if (!backgroundBrush) {
+        if (season < 81 || season > 84) {
+            SYSTEMTIME now;
+            GetLocalTime(&now);
+            season = 81 + (now.wMonth % 12) / 3;
+        }
+        palette = &palettes[season - 81];
+    }
+    return 81 + (int)(palette - palettes);
+}
+
 EXPORT void WINAPI BlockHarborThemeInit(HWND wizard) {
     initialize();
     if (!wizard || highContrast) return;
     SetPropW(wizard, P_WIZARD, (HANDLE)1);
+    SetPropW(wizard, P_SEASON, (HANDLE)(UINT_PTR)(81 + (palette - palettes)));
     themeWindow(wizard);
     EnumChildWindows(wizard, themeChild, 0);
     layoutWizard(wizard);
@@ -1042,6 +1080,10 @@ EXPORT void WINAPI BlockHarborThemeImage(HWND control, LPCWSTR filename) {
 }
 
 EXPORT int WINAPI BlockHarborThemeMessage(HWND owner, LPCWSTR text, LPCWSTR title, UINT flags) {
+    // A separate cleanup helper can still inherit the wizard palette after
+    // the local settings database has already been removed.
+    UINT_PTR season = owner ? (UINT_PTR)GetPropW(owner, P_SEASON) : 0;
+    if (season >= 81 && season <= 84) BlockHarborThemeSeason((int)season);
     BlockHarborThemePrepareMessage(owner, TRUE);
     // A real MessageBox retains Narrator text, screen-reader roles, default
     // buttons, Escape and keyboard navigation. Our thread-only CBT hook applies
@@ -1056,6 +1098,7 @@ static BOOL CALLBACK detachChild(HWND window, LPARAM parameter) {
     HFONT font = (HFONT)RemovePropW(window, P_FONT);
     HBITMAP bitmap = (HBITMAP)RemovePropW(window, P_IMAGE);
     RemovePropW(window, P_WIZARD);
+    RemovePropW(window, P_SEASON);
     RemovePropW(window, P_MESSAGE);
     RemovePropW(window, P_LANGUAGE);
     RemovePropW(window, P_LANGUAGE_LIST);

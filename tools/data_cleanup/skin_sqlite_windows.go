@@ -98,7 +98,7 @@ func (api *skinSQLite) rows(db uintptr, sql string, limits []int, consume func([
 	}
 }
 
-func (api *skinSQLite) collect(filename string, owners *skinOwners) error {
+func (api *skinSQLite) readDatabase(filename string, read func(uintptr) error) error {
 	uri := (&url.URL{Scheme: "file", Path: "/"+filepath.ToSlash(filename), RawQuery: "mode=ro&immutable=1"}).String()
 	name, err := syscall.BytePtrFromString(uri)
 	if err != nil {
@@ -122,8 +122,12 @@ func (api *skinSQLite) collect(filename string, owners *skinOwners) error {
 			return err
 		}
 	}
+	return read(db)
+}
+
+func (api *skinSQLite) collectSkinOwners(db uintptr, owners *skinOwners) error {
 	present := false
-	err = api.rows(db, "SELECT type,sql FROM sqlite_master WHERE name='skin_network_identity'", []int{16, 8192}, func(row []string) error {
+	err := api.rows(db, "SELECT type,sql FROM sqlite_master WHERE name='skin_network_identity'", []int{16, 8192}, func(row []string) error {
 		if present || row[0] != "table" || !ordinarySkinTable.MatchString(strings.TrimSpace(row[1])) {
 			return errors.New("неверный тип таблицы ключей")
 		}
@@ -151,7 +155,7 @@ func (api *skinSQLite) collect(filename string, owners *skinOwners) error {
 // Parent directory pins are held by removeData / coordinator. The native leaf
 // pin denies writes and replacement until immutable SQLite closes. Every
 // sidecar (including an abandoned journal) is rejected; we never repair a DB.
-func (c *coordinator) collectSkinDatabase(api *skinSQLite, name string, owners *skinOwners) error {
+func (c *coordinator) readPinnedDatabase(api *skinSQLite, name string, read func(uintptr) error) error {
 	info, err := c.root.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -205,7 +209,13 @@ func (c *coordinator) collectSkinDatabase(api *skinSQLite, name string, owners *
 			return errors.New("журнал базы ключей изменён")
 		}
 	}
-	return api.collect(filename, owners)
+	return api.readDatabase(filename, read)
+}
+
+func (c *coordinator) collectSkinDatabase(api *skinSQLite, name string, owners *skinOwners) error {
+	return c.readPinnedDatabase(api, name, func(db uintptr) error {
+		return api.collectSkinOwners(db, owners)
+	})
 }
 
 func (c *coordinator) collectDatabaseSkinOwners(owners *skinOwners) {

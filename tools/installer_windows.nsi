@@ -66,6 +66,9 @@ Var RemoveDataRadio
 Var RegisteredUninstall
 Var UninstallSummary
 Var UninstallFinishText
+!ifdef BH_SEASONAL_SETUP
+Var ThemeSeason
+!endif
 Var ThemeModule
 Var ThemeInitProc
 Var ThemeImageProc
@@ -97,8 +100,8 @@ Var LanguageTemp
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
-; Shared with the app's default dark/green appearance. High-resolution BMPs
-; are generated from the existing cube geometry in the builder's temp folder.
+; Safe MUI fallback. The native painter selects the matching seasonal
+; palette and artwork before the first dialog when built for Development.
 !define BH_BACKGROUND "101516"
 !define BH_PANEL "192021"
 !define BH_TEXT "F1F3EC"
@@ -126,12 +129,6 @@ Var LanguageTemp
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "$(BH_Launch)"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchBlockHarbor
-; Keep the shortcut accessible on Finish even when the earlier pin-help
-; options were skipped. Explorer opens only at the user's explicit request.
-!define MUI_FINISHPAGE_SHOWREADME
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(BH_FinishShortcut)"
-!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-!define MUI_FINISHPAGE_SHOWREADME_FUNCTION RevealInstalledShortcut
 !define MUI_FINISHPAGE_TITLE "$(BH_InstalledTitle)"
 !define MUI_FINISHPAGE_TEXT_LARGE
 !define MUI_FINISHPAGE_TEXT "$(BH_InstalledBody)"
@@ -172,17 +169,20 @@ UninstPage custom un.RemoveDataPage un.RemoveDataLeave
 ; Paint the actual native controls, including check/radio states, focus, hover
 ; and modal warnings. Keep exactly one explicit DLL reference. Direct function
 ; pointers prevent System.dll from keeping additional LoadLibrary references.
+!macro WizardArt WHICH WHEAD WWELCOME WUNINST
+    File "/oname=$PLUGINSDIR\blockharbor-header.bmp" "${WHEAD}"
+    !if "${WHICH}" == ""
+        File "/oname=$PLUGINSDIR\blockharbor-portrait.bmp" "${WWELCOME}"
+    !else
+        File "/oname=$PLUGINSDIR\blockharbor-portrait.bmp" "${WUNINST}"
+    !endif
+!macroend
+
 !macro BrandTheme PREFIX
 Function ${PREFIX}LoadTheme
     Push $0
     InitPluginsDir
     File "/oname=$PLUGINSDIR\BlockHarborTheme.dll" "${THEME_DLL}"
-    File "/oname=$PLUGINSDIR\blockharbor-header.bmp" "${HEADER_BITMAP}"
-    !if "${PREFIX}" == ""
-        File "/oname=$PLUGINSDIR\blockharbor-portrait.bmp" "${WELCOME_BITMAP}"
-    !else
-        File "/oname=$PLUGINSDIR\blockharbor-portrait.bmp" "${UNINSTALL_BITMAP}"
-    !endif
     ; Keep a reference for the lifetime of subclass callbacks. Restrict any DLL
     ; dependencies to this private directory and system32.
     System::Call 'kernel32::LoadLibraryExW(w "$PLUGINSDIR\BlockHarborTheme.dll", p 0, i 0x900) p .r0'
@@ -209,6 +209,37 @@ Function ${PREFIX}LoadTheme
             System::Call 'kernel32::FreeLibrary(p $ThemeModule)'
             StrCpy $ThemeModule 0
         ${Else}
+            ${IfNot} ${Silent}
+                !ifdef BH_SEASONAL_SETUP
+                    ; Read only uiSeason from this product's standard database.
+                    ; A missing/busy database uses today's local calendar.
+                    StrCpy $ThemeSeason 0
+                    ${If} ${FileExists} "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\settings.sqlite3"
+                        ClearErrors
+                        File "/oname=$PLUGINSDIR\BlockHarborDataCleanup.exe" "${CLEANUP_EXE}"
+                        ${IfNot} ${Errors}
+                            ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --read-season' $ThemeSeason
+                        ${EndIf}
+                        ClearErrors
+                    ${EndIf}
+                    System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeSeason") p .r0'
+                    ${If} $0 != 0
+                        System::Call '::$0(i $ThemeSeason) i .r0'
+                        StrCpy $ThemeSeason $0
+                    ${EndIf}
+                    ${If} $ThemeSeason == 81
+                        !insertmacro WizardArt "${PREFIX}" "${WINTER_HEADER_BITMAP}" "${WINTER_WELCOME_BITMAP}" "${WINTER_UNINSTALL_BITMAP}"
+                    ${ElseIf} $ThemeSeason == 82
+                        !insertmacro WizardArt "${PREFIX}" "${SPRING_HEADER_BITMAP}" "${SPRING_WELCOME_BITMAP}" "${SPRING_UNINSTALL_BITMAP}"
+                    ${ElseIf} $ThemeSeason == 84
+                        !insertmacro WizardArt "${PREFIX}" "${AUTUMN_HEADER_BITMAP}" "${AUTUMN_WELCOME_BITMAP}" "${AUTUMN_UNINSTALL_BITMAP}"
+                    ${Else}
+                        !insertmacro WizardArt "${PREFIX}" "${HEADER_BITMAP}" "${WELCOME_BITMAP}" "${UNINSTALL_BITMAP}"
+                    ${EndIf}
+                !else
+                    !insertmacro WizardArt "${PREFIX}" "${HEADER_BITMAP}" "${WELCOME_BITMAP}" "${UNINSTALL_BITMAP}"
+                !endif
+            ${EndIf}
             System::Call '::$ThemeInitProc(p 0)'
         ${EndIf}
     ${EndIf}
@@ -728,7 +759,11 @@ FunctionEnd
 
 Function OpenPrivacyPolicy
     Pop $0
+!ifdef BH_SEASONAL_SETUP
+    ExecShell "open" "https://github.com/dedt1mon/BlockHarbor/blob/development/friend-mod-sync/PRIVACY.md"
+!else
     ExecShell "open" "https://github.com/dedt1mon/BlockHarbor/blob/main/PRIVACY.md"
+!endif
 FunctionEnd
 
 Function PrivacyLeave

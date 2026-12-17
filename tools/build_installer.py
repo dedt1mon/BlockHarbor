@@ -216,10 +216,11 @@ def main():
         }
         if profile.development:
             defines["BH_FIXED_SHARED_SKINS"] = 1
+            defines["BH_SEASONAL_SETUP"] = 1
         defines.update(NSIS_FAILURE_DEFINES)
         if args.diagnostic_failure_codes:
             defines["BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES"] = 1
-        defines.update(generate_artwork(Path(temp) / "artwork", args.version))
+        defines.update(generate_artwork(Path(temp) / "artwork", args.version, seasonal=profile.development))
         if signer.inline:
             # NSIS !uninstfinalize invokes this fixed program; no arbitrary
             # publisher command or PFX password is passed through its shell.

@@ -29,9 +29,11 @@ function bhDownloadProgressHtml(parts, ...values) {
   };
 
   function actionFor(job) { return job?.action || remembered.get(job?.id) || ""; }
+  const friendDownload = job => job.kind === "friend-mods" ||
+    (job.kind === "friend-preflight" && Boolean(job.friendDownload));
   function isContentJob(job) {
     if (!job?.busy) return false;
-    if (["friend-mods", "catalog-install", "local-dependencies", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
+    if (friendDownload(job) || ["catalog-install", "local-dependencies", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
     // The game downloader reports its real stage and byte/file counts in this
     // message. Do not turn the complete play/login/game session into progress.
     return preparationActions.has(actionFor(job)) && /^(Скачиваем |Загружаем |Повторяем загрузку |Повтор загрузки |Резервный источник |Устанавливаем Java |Восстанавливаем недостающий файл |Проверяем локальные файлы игры|Подготовка файлов (?:Minecraft и Java|NeoForge)|Подготовка зависимостей NeoForge|Подготовка mappings Minecraft|Готовим гардероб в игре:|Библиотеки(?:[ ·…]|$)|Ресурсы игры(?:[ ·…]|$)|Установка Java(?:[ ·…]|$)|Настраиваем (?:загрузчик|Fabric|Quilt|NeoForge))/.test(job.message || "");
@@ -78,7 +80,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     return result;
   }
   function describe(job) {
-    if (job?.busy && job.kind === "friend-mods") {
+    if (job?.busy && friendDownload(job)) {
       const total = finite(job.friendDownload?.total);
       const done = Math.min(finite(job.friendDownload?.done), total);
       return {

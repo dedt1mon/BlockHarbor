@@ -17,6 +17,21 @@ rounded backing bitmap cannot cover the installation path or Browse button:
 Win32 group boxes surround sibling controls instead of owning child controls.
 The same exclusion applies to a late repaint and to `WM_PRINTCLIENT`.
 
+## Seasons in Development
+
+The builder uses Playwright and Chrome offline to render the same four harbor
+panoramas as the launcher. Pillow packages the resulting high-resolution
+bitmaps in the NSIS installer and uninstaller. The installed program needs no
+browser for the wizard.
+
+Before the first interactive dialog, a private helper can read the existing
+Development database in read-only mode. It returns a numeric season code for
+the saved choice. Only regular pinned databases without open sidecars qualify.
+Automatic, absent, invalid and inaccessible choices all defer to the same
+local calendar as the launcher. The theme DLL picks native colors and returns
+the matching artwork code to NSIS. The selection remains fixed for the whole
+wizard, including cleanup notices after the data directory is gone.
+
 ## Directory picker
 
 `folders.h` adds a native modal dialog to the MUI directory page. It filters

@@ -103,6 +103,32 @@ test("stable privacy choices persist independently and do not reset an earlier r
   assert.equal(h.requests.length,3);
 });
 
+test("only explicit Development checkbox changes allow or revoke private mods", async()=>{
+  const h=harness();
+  Object.assign(h.context.state,{buildProfile:"development",privacyControls:false});
+  assert.equal(h.ui.values().allowPrivateMods, false);
+  h.fields.privacyPrivateMods={id:"privacyPrivateMods",checked:true};
+  await h.ui.flushSettings();
+  assert.equal(h.requests.length,0, "a stale checkbox cannot grant consent on navigation");
+  h.emit("change","privacyPrivateMods",true);
+  assert.deepEqual(values(h.requests[0]), {allowPrivateMods:true});
+  assert.equal(h.ui.values().allowPrivateMods,true);
+  h.emit("change","privacyPrivateMods",false);
+  await h.accept(0);
+  assert.equal(h.ui.values().allowPrivateMods,false);
+  assert.deepEqual(values(h.requests[1]), {allowPrivateMods:false});
+  await h.accept(1);
+  assert.equal(h.context.state.allowPrivateMods,false);
+  h.emit("change","ram","8192");
+  assert.deepEqual(values(h.requests[2]), {memory:"8192"});
+  await h.accept(2);
+  Object.assign(h.context.state,{buildProfile:"stable",privacyControls:true});
+  h.emit("change","privacyPrivateMods",true);
+  await h.ui.flushSettings();
+  assert.equal(h.requests.length,3);
+  assert.equal(Object.hasOwn(h.ui.values(),"allowPrivateMods"),false);
+});
+
 test("profile changes save immediately and queued edits retain every unacknowledged field",async()=>{
   const h=harness();
   h.emit("change","mode","prism");

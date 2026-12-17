@@ -1,9 +1,10 @@
 /* Settings belong to this window. Only edited fields enter each ordered write. */
 (() => {
   const fields = {mode: "mode", ram: "memory", clientId: "clientId",
-    privacySteam: "steamAutoStart", privacySkin: "skinSharingEnabled"};
-  const privacyFields = ["steamAutoStart", "skinSharingEnabled"];
-  const canEditPrivacy = () => state.buildProfile === "stable" && state.privacyControls === true;
+    privacySteam: "steamAutoStart", privacySkin: "skinSharingEnabled", privacyPrivateMods: "allowPrivateMods"};
+  const privacyFields = ["steamAutoStart", "skinSharingEnabled", "allowPrivateMods"];
+  const canEditPrivacy = name => name === "allowPrivateMods" ? state.buildProfile === "development"
+    : state.buildProfile === "stable" && state.privacyControls === true;
   const draft = {}, versions = {}, badInput = {};
   let editRevision = 0, acknowledgedRevision = 0, saver = null, validation = {};
   let saveStatus = {state: "saved"};
@@ -13,8 +14,7 @@
   function values() {
     return {mode: state.mode || "local", clientId: state.clientId || "",
       memory: state.autoMemory ? "auto" : String(state.memory ?? "auto"),
-      ...(canEditPrivacy() ? {steamAutoStart: state.steamAutoStart === true,
-        skinSharingEnabled: state.skinSharingEnabled === true} : {}), ...draft};
+      ...Object.fromEntries(privacyFields.filter(canEditPrivacy).map(name => [name, state[name] === true])), ...draft};
   }
   function clientId(value) {
     let text = String(value).trim().replace(/^urn:uuid:/i, "");
@@ -52,8 +52,8 @@
         if (current.mode === "direct") { include("mode", "direct"); include("clientId", client); }
       }
     }
-    if (canEditPrivacy()) for (const name of privacyFields)
-      if (Object.hasOwn(draft, name)) include(name, current[name]);
+    for (const name of privacyFields)
+      if (canEditPrivacy(name) && Object.hasOwn(draft, name)) include(name, current[name]);
     return {values: patch, versions: revisions};
   }
   function showStatus() {
@@ -122,7 +122,7 @@
   function edit(control, immediate) {
     const name = fields[control.id];
     const privacy = privacyFields.includes(name);
-    if (!name || (privacy && !canEditPrivacy())) return;
+    if (!name || (privacy && !canEditPrivacy(name))) return;
     const value = privacy ? control.checked : name === "memory" ? (control.value || "auto") : control.value;
     const invalid = control.validity?.badInput === true;
     if (values()[name] !== value || Boolean(badInput[name]) !== invalid) {
@@ -133,6 +133,9 @@
   function capture() {
     if (view !== "settings" || settingsSection !== "general") return;
     for (const id of Object.keys(fields)) {
+      // Browser form restoration or a stale tab must never grant permission.
+      // The checkbox writes only on an explicit change.
+      if (id === "privacyPrivateMods") continue;
       const control = document.getElementById(id);
       // A browser may expose an unfinished number such as '1e' as an empty
       // value, then clear badInput when language switching rebuilds the DOM.

@@ -31,6 +31,11 @@ def skin_sharing_enabled(store):
     return fixed_shared_skins() or store.get("skinSharingEnabled", "1") == "1"
 
 
+def private_mods_enabled(store):
+    # Shared across windows. Check again before each transfer and publication.
+    return product.profile().development and store.get("allowPrivateMods", "0") == "1"
+
+
 def _safe(root, name):
     root = Path(root).resolve()
     path = root / name

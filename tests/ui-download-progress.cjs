@@ -733,3 +733,17 @@ test("friend join uses the active panel, current file and measured total bytes",
   h.ui.observe({...job,busy:false});
   assert.equal(h.panel.hidden, true);
 });
+
+test("pre-game exchange shows download bytes without exposing pairing codes", () => {
+  const h = harness(), job = snapshot({busy:true,kind:"friend-preflight",action:"friendPreflight",
+    message:"Ожидание…",friendCode:"2345-6789-ABCD-EFGH"});
+  h.ui.observe(job);
+  assert.equal(h.panel.hidden,true);
+  h.ui.observe({...job,message:"1/2 · api.jar",friendCode:null,friendDownload:{done:512,total:2048}});
+  assert.equal(h.panel.hidden,false);
+  assert.equal(h.fields["[data-download-message]"].textContent,"1/2 · api.jar");
+  assert.equal(h.fields.progress.value,512);
+  assert.equal(h.fields.progress.max,2048);
+  h.ui.observe({...job,busy:false});
+  assert.equal(h.panel.hidden,true);
+});

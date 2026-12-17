@@ -2303,7 +2303,7 @@ def run(args, report):
             window = page(native, setup, timer, "Запустить BlockHarbor")
             native.check(native.control(window, "Запустить BlockHarbor"), False)
             shortcut = native.control(window, "Показать ярлык для закрепления")
-            assert shortcut and native.send(shortcut, 0xF0) == 0, "Explorer must only open by explicit request"
+            assert not shortcut, "Finish should only offer to launch the application"
             capture(window, "setup-finish")
             native.click(native.user.GetDlgItem(window, 1))
             timer.wait(lambda: setup.poll() is not None, "Setup finish button did not exit", 20)

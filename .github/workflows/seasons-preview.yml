@@ -46,7 +46,7 @@ jobs:
         run: |
           $jar = 'bundled/execution/blockharbor-vanilla-lan.jar'
           $out = Join-Path $env:RUNNER_TEMP 'legacy-guest-tests'
-          javac -proc:none -cp $jar -d $out java/vanilla_lan/test/blockharbor/lan/LegacyWorldsHarness.java
+          javac -encoding UTF-8 -proc:none -cp $jar -d $out java/vanilla_lan/test/blockharbor/lan/LegacyWorldsHarness.java
           if ($LASTEXITCODE -ne 0) { throw 'Legacy browser test compilation failed' }
           java -ea -cp "$out;$jar" blockharbor.lan.LegacyWorldsHarness
       - name: Verify normal Play, direct e4steam and Steam LAN invitations without in-game mod sync

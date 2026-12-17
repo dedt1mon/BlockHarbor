@@ -1076,7 +1076,9 @@ class App:
                                 sync = FriendJoin(launch["folder"], profile["version"], profile["loader"],
                                                   identity, restart, self.experience.notify,
                                                   launch.pop("returnToWorld", None),
-                                                  allowed=lambda: privacy.private_mods_enabled(self.store))
+                                                  allowed=lambda: privacy.private_mods_enabled(self.store),
+                                                  local_18=(launch["joinMode"] == "local"
+                                                            and not launch.get("lan189")))
                         self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
                             self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
                             channel=channel, **({"sync": sync} if sync else {}),
@@ -3290,6 +3292,7 @@ class App:
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
             if friend_restart is not None:
                 friend_restart.verify(pro, mode, target)
+            lan_189 = friend_restart is not None and friend_restart.lan_189
             guest_manifest = None
             appearance_service, appearance_primary = None, None
             if (self.run_snapshots is not None and mode in {"local", "direct"}
@@ -3314,11 +3317,12 @@ class App:
                     return play_once(status)
                 except BaseException:
                     # Restore only our unchanged additions and only if Java did not start.
-                    if not self.profile_running(pro["id"]):
+                    if plan is not None and not self.profile_running(pro["id"]):
                         plan.rollback()
                     raise
                 finally:
-                    plan.close()
+                    if plan is not None:
+                        plan.close()
 
             def play_once(status):
                 nonlocal guest_manifest
@@ -3345,11 +3349,16 @@ class App:
                     if join_service is not None:
                         join_service.claimed(join_id, run_id, slot)
                     self.metrics.prepare(pro["id"], run_id=run_id)
-                    folder = game_runs.prepare(s.root, pro["id"], source, slot, status, share_worlds=True)
+                    if lan_189:
+                        if slot != 0 or guest_id is not None or join_service is not None:
+                            raise ValueError("Оставь открытым одно окно Vanilla 1.8 и подключись заново.")
+                        folder = game_runs.vanilla_189_guest(s.root, pro["id"])
+                    else:
+                        folder = game_runs.prepare(s.root, pro["id"], source, slot, status, share_worlds=True)
                     with self.process_lock:
                         self.launch_runs[run_id] = {"profile": pro["id"], "folder": folder, "slot": slot}
                         if product.profile().development and mode in ("local", "direct") and guest_id is None:
-                            self.launch_runs[run_id].update(joinPlayer=target, joinMode=mode,
+                            self.launch_runs[run_id].update(joinPlayer=target, joinMode=mode, lan189=lan_189,
                                 returnToWorld=friend_restart.resume if friend_restart else None)
                     return launch_claimed(status, run_id, folder, slot)
                 finally:
@@ -3379,11 +3388,33 @@ class App:
                 if allow_without_steam:
                     e4steam.acknowledge_notice(s, pro["id"], pro["version"], pro["loader"])
                 image = self.skin_path()
+                client_version = "1.8.9" if lan_189 else pro["version"]
                 skin_result = skin_network.prepare_player(
-                    s, folder, pro["version"], pro["loader"], target,
+                    s, folder, client_version, pro["loader"], target,
                     image if image.is_file() else None, s.get("model", "classic"),
                     mode=mode, status=status, notify=self.experience.notify,
                 )
+                if lan_189:
+                    # Both official clients use protocol 47. Keep the Steam selection,
+                    # world nonce and profile bound to 1.8. Only the guest JVM gets
+                    # the patch release and its own game directory. No auth changes.
+                    status("Готовим Vanilla 1.8.9 для входа в мир 1.8…")
+                    cache = s.root / "game-cache"
+                    installed = game.install(client_version, "vanilla", cache, folder, status)
+                    prepared = game.prepare_launch(cache, folder, expected_installed=installed,
+                                                   expected_version=client_version, expected_loader="vanilla")
+                    def before_lan_start():
+                        friend_restart.verify(s.profile(pro["id"]), mode, target)
+                        if game_runs.vanilla_189_guest(s.root, pro["id"]) != folder:
+                            raise ValueError("Папка сетевого клиента изменилась.")
+                        skin_network.enforce_privacy(s, folder)
+                    status("Возвращаемся в мир друга на совместимом клиенте 1.8.9…")
+                    process = game.launch_local(
+                        cache, folder, nick, memory_mb=memory_for_launch(), status=status,
+                        before_start=before_lan_start, prepared=prepared, require_lan=True,
+                        vanilla_skin=skin_result.get("vanilla") if isinstance(skin_result, dict) else None)
+                    self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
+                    return "Для мира Vanilla 1.8 запущен сетевой клиент 1.8.9."
                 omitted = builtin_mods.omitted(folder, pro["version"], pro["loader"])
                 if "steam" not in omitted and e4steam.ensure_if_supported(
                     folder,
@@ -3536,7 +3567,8 @@ class App:
 
             return self.start_job(play, profile=pro["id"],
                                   job_data={"action": "play", "profileId": pro["id"],
-                                            **({"kind": "friend-mods"} if friend_restart else {}),
+                                            **({"kind": "lan-guest" if lan_189 else "friend-mods"}
+                                               if friend_restart else {}),
                                             **({"roomJoinId": join_id} if join_id is not None else {}),
                                             **({"guestPreparationId": guest_id} if guest_id is not None else {})},
                                   allow_running=True,

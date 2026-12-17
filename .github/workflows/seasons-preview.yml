@@ -39,7 +39,7 @@ jobs:
         env:
           PYTHONUTF8: '1'
           BH_MAX_PRIVATE: '1'
-        run: python -m unittest -v tests.test_friend_window tests.test_friend_session tests.test_friend_adapter tests.test_build_error_export tests.test_build_errors tests.test_lan_login tests.test_friend_mods tests.test_steam_mod_sync tests.test_friend_world_title tests.test_friend_restart tests.test_private_mods tests.test_friend_preflight tests.test_large_manifest tests.test_large_private_sync tests.test_installer_seasons tests.test_installer_localization tests.test_installer_package tests.test_season_preferences
+        run: python -m unittest -v tests.test_friend_window tests.test_friend_session tests.test_friend_adapter tests.test_build_error_export tests.test_build_errors tests.test_lan_login tests.test_lan_chat tests.test_friend_mods tests.test_steam_mod_sync tests.test_friend_world_title tests.test_friend_restart tests.test_private_mods tests.test_friend_preflight tests.test_large_manifest tests.test_large_private_sync tests.test_installer_seasons tests.test_installer_localization tests.test_installer_package tests.test_season_preferences
       - name: Verify catalog downloads on real Modrinth files without running any JAR
         env:
           PYTHONUTF8: '1'

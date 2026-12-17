@@ -8,12 +8,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from launcher import friend_join, friend_mods, game, product, sessions, steam_lan
+from launcher import friend_join, friend_mods, game, game_runs, product, sessions, steam_lan, steam_lan_link
 from tests import test_friend_mods as catalog
 from main import App
 
 
-class RestartTests(unittest.TestCase):
+class LaunchCase(unittest.TestCase):
+    version, loader = "1.16.2", "fabric"
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "BlockHarbor-Dev"
         self.enterContext(patch.object(product, "_identity", product.make_identity("development", "a" * 40)))
@@ -22,7 +24,7 @@ class RestartTests(unittest.TestCase):
         self.enterContext(patch("launcher.skin_network.prepare_player", return_value={}))
         self.app = app = App(self.root)
         self.addCleanup(app.close)
-        self.pid = app.store.create("Гавань", "1.16.2", "fabric")
+        self.pid = app.store.create("Гавань", self.version, self.loader)
         self.folder = app.store.folder(self.pid).resolve()
         self.world = self.folder / "saves/test/level.dat"
         self.world.parent.mkdir(parents=True)
@@ -44,11 +46,6 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(len(self.children), 1)
         self.first = self.attach.call_args.kwargs["sync"]
         self.assertEqual(self.first.scan.result(timeout=10), ())
-        fixture = catalog.ModSyncTests()
-        self.addCleanup(fixture.doCleanups)
-        fixture.setUp()
-        remote = (fixture.add("examplemod"), fixture.add("examplelib"))
-        self.ticket = friend_join.ReturnToWorld(SimpleNamespace(hashes=remote), frozenset(remote))
 
     def start(self, *args, **kwargs):
         child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
@@ -65,7 +62,7 @@ class RestartTests(unittest.TestCase):
     def exit_game(self, process, identity, selected):
         self.assertEqual(identity, sessions.process_identity(process.pid))
         self.assertTrue(selected())
-        self.assertEqual(friend_mods.inventory(self.folder, "1.16.2", "fabric"), ())
+        self.assertEqual(friend_mods.inventory(self.folder, self.version, self.loader), ())
         process.communicate(input=b"close\n", timeout=10)
         return True
 
@@ -76,6 +73,93 @@ class RestartTests(unittest.TestCase):
                 return result
             time.sleep(0.02)
         self.fail("Play job failed to finish")
+
+class Vanilla18GuestTests(LaunchCase):
+    version, loader = "1.8", "vanilla"
+
+    def setUp(self):
+        super().setUp()
+        self.invite = steam_lan_link.Pending("steam:76561198000000001", b"w"*16, (), "f"*32, False,
+                                            self.version, self.loader, time.monotonic()+30)
+        self.ticket = friend_join.ReturnToWorld(self.invite, frozenset(), lan_189=True)
+
+    def test_scoped_guest_switch_reopens_same_world_without_writing_primary_instance(self):
+        self.assertTrue(self.first.local_18)
+        original = self.folder / "options.txt"
+        original.write_bytes(b"lang:ru_RU")
+        (self.folder / ".blockharbor-game.json").write_bytes(b"original")
+        def launch(*args, **kwargs):
+            kwargs["before_start"]()
+            return self.start()
+        self.launch.side_effect = launch
+        with patch.object(friend_mods, "prepare", side_effect=AssertionError("No mods in vanilla")):
+            self.first.restart(self.ticket, (), lambda: True)
+            state = self.wait()
+        self.assertTrue(state["ok"], state["message"])
+        self.assertEqual(state["kind"], "lan-guest")
+        self.assertEqual(len(self.children), 2)
+        self.assertEqual(self.attach.call_args.args[2]["version"], "1.8")
+        self.assertEqual(self.app.store.profile(self.pid)["version"], "1.8")
+        self.assertEqual(game.install.call_args.args[:2], ("1.8.9", "vanilla"))
+        self.assertEqual(game.prepare_launch.call_args.kwargs["expected_version"], "1.8.9")
+        guest = self.root / "game-runs" / self.pid / "lan-1.8.9"
+        self.assertEqual(self.launch.call_args.args[1:3], (guest, "TestGuest"))
+        self.assertTrue(self.launch.call_args.kwargs["require_lan"])
+        self.assertNotEqual(guest.resolve(), self.folder)
+        self.assertEqual(list((guest / "saves").iterdir()), [])
+        self.assertEqual(self.world.read_bytes(), b"untouched")
+        self.assertEqual(original.read_bytes(), b"lang:ru_RU")
+        self.assertEqual((self.folder / ".blockharbor-game.json").read_bytes(), b"original")
+        again = self.attach.call_args.kwargs["sync"]
+        self.assertFalse(again.local_18)
+        self.assertIs(again.return_to.selection, self.invite)
+        self.assertEqual(again.scan.result(5), ())
+        self.assertNotIn("steam:", str(self.app.ui_job_snapshot()))
+        self.children[-1].communicate(input=b"close\n", timeout=10)
+        self.app.process_state()
+        self.app.action("play", {"id": self.pid, "nickname": "TestGuest"})
+        self.assertTrue(self.wait()["ok"])
+        self.assertEqual(game.install.call_args.args[:2], ("1.8", "vanilla"))
+        self.assertEqual(self.launch.call_args.args[1], self.folder)
+
+    def test_cancel_invalid_target_and_mod_offer_never_close_18(self):
+        with self.assertRaises(ValueError):
+            self.first.restart(self.ticket, (), lambda: False)
+        for key, bad in (("_version", "1.8.9"), ("_loader", "forge"), ("_consumed", True),
+                         ("hashes", (b"a"*64,))):
+            with self.subTest(key=key), patch.object(self.invite, key, bad), self.assertRaises(ValueError):
+                self.first.restart(self.ticket, (), lambda: True)
+        self.close_game.assert_not_called()
+        self.assertIsNone(self.children[0].poll())
+
+    def test_failed_guest_download_does_not_start_another_client(self):
+        game.install.side_effect = ValueError("connection lost")
+        self.first.restart(self.ticket, (), lambda: True)
+        result = self.wait()
+        self.assertFalse(result["ok"])
+        self.assertEqual(len(self.children), 1)
+        self.assertEqual(self.world.read_bytes(), b"untouched")
+        self.assertEqual(self.app.store.profile(self.pid)["version"], "1.8")
+
+    def test_redirected_guest_saves_rejected(self):
+        guest = game_runs.vanilla_189_guest(self.root, self.pid)
+        (guest / "saves").rmdir()
+        try:
+            (guest / "saves").symlink_to(self.folder / "saves", target_is_directory=True)
+        except OSError:
+            self.skipTest("Directory links unavailable")
+        with self.assertRaises(ValueError):
+            game_runs.vanilla_189_guest(self.root, self.pid)
+
+
+class RestartTests(LaunchCase):
+    def setUp(self):
+        super().setUp()
+        fixture = catalog.ModSyncTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        remote = (fixture.add("examplemod"), fixture.add("examplelib"))
+        self.ticket = friend_join.ReturnToWorld(SimpleNamespace(hashes=remote), frozenset(remote))
 
     def test_two_additions_same_profile_same_player_handoff(self):
         self.first.restart(self.ticket, (), lambda: True)
@@ -98,7 +182,7 @@ class RestartTests(unittest.TestCase):
         result = self.wait()
         self.assertFalse(result["ok"])
         self.assertIn("startup failure", result["message"])
-        self.assertEqual(friend_mods.inventory(self.folder, "1.16.2", "fabric"), ())
+        self.assertEqual(friend_mods.inventory(self.folder, self.version, self.loader), ())
         self.assertEqual(self.world.read_bytes(), b"untouched")
         self.assertFalse(list(self.folder.glob(".bh-join-*")))
 

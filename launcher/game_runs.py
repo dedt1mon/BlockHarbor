@@ -94,6 +94,22 @@ def _parent(root, pid):
     return root / "game-runs" / pid
 
 
+def vanilla_189_guest(root, pid):
+    """One isolated LAN directory per 1.8 build, reserved by the primary slot.
+
+    Keep the user's saves, options and install metadata out of the newer
+    patch client. Preserve any files created in the guest window as well.
+    """
+    parent = _parent(root, pid)
+    guest = parent / "lan-1.8.9"
+    for directory in (parent.parent, parent, guest, guest / "saves"):
+        if _ordinary(directory, directory=True, missing=True) is None:
+            directory.mkdir(mode=0o700)
+        _ordinary(directory, directory=True)
+    require_idle_files(guest)
+    return guest
+
+
 def profile_directory(root, pid):
     """Return the existing, validated parent shown by the additional-windows UI."""
     directory = _parent(root, pid)

@@ -409,6 +409,86 @@ class ModHandshakeTests(unittest.TestCase):
         self.host.inventory.assert_called_once()
 
     @unittest.skipUnless(sys.platform in {"win32", "linux"}, "Requires process-owned TCP sockets")
+    def test_vanilla_18_invitation_returns_once_to_the_original_18_host(self):
+        self._legacy_guest(manual=False)
+
+    def test_vanilla_18_manual_login_switches_only_after_login_not_ping(self):
+        self._legacy_guest(manual=True)
+
+    def _legacy_guest(self, *, manual):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from launcher import product
+        self.enterContext(patch.object(product, "_identity", product.make_identity("development", "b"*40)))
+        self.guest.close()
+        self.host.close()
+        self.host = self.link(HOST, "1.8", "vanilla")
+        self.host.inventory = Mock(return_value=())
+        self.connect("1.8", "vanilla")
+        identity = sessions.process_identity(os.getpid())
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        observed = SimpleNamespace(menu=self.menu, title=not manual, world=None, browsing=manual,
+                                   channel=SimpleNamespace(menu=lambda: observed.menu, world=lambda: None))
+        resumes, warnings = [], Mock()
+        def restart(ticket, old, selected):
+            self.assertEqual(old, ())
+            self.assertTrue(ticket.lan_189 and selected())
+            resumes.append(ticket)
+
+        def attach(ticket=None):
+            sync = friend_join.FriendJoin(folder, "1.8", "vanilla", identity, restart, warnings,
+                                          ticket, local_18=ticket is None)
+            sync.attach(self.guest)
+            self.addCleanup(sync.disconnect)
+            self.assertEqual(sync.scan.result(5), ())
+            return sync
+
+        def poll(done):
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                self.net.now += .02
+                self.host.tick(self.world)
+                # GameLan retains discovery during the browser-to-login transition.
+                discover = observed.browsing or (not observed.title and not self.guest.joining())
+                entries = self.guest.tick(None, listening=observed.menu, discover=discover)
+                sync.step(self.guest, observed, entries, self.net.now)
+                self.guest.dispatch(self.channel)
+                if done(entries):
+                    return entries
+                time.sleep(.005)
+            self.fail("No current vanilla guest ticket")
+
+        sync = attach()
+        self.enterContext(patch.object(friend_join, "announce"))
+        if manual:
+            rows = poll(bool)
+            self.assertFalse(resumes)
+            port = rows[0][1]
+            observed.menu, observed.browsing = False, False
+            with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+                # Vanilla protocol 47 handshake, login intent.
+                sock.sendall(b"\x0f\x00\x2f\x09" + b"127.0.0.1" + port.to_bytes(2, "big") + b"\x02")
+                poll(lambda rows: resumes)
+        else:
+            self.api.receive(138, 0, struct.pack("!Q", int(HOST[6:])) + b"1.8")
+            poll(lambda rows: resumes)
+        self.channel.join.assert_not_called()
+        self.assertTrue(sync.leaving)
+        self.assertEqual(resumes[0].selection._version, "1.8")
+        self.assertEqual(resumes[0].selection.manual, manual)
+        sync.disconnect()
+        self.guest.close()
+        self.connect("1.8", "vanilla")
+        observed.menu, observed.title = "2" * 32, True
+        sync = attach(resumes[0])
+        poll(lambda rows: self.channel.join.called)
+        self.assertEqual(len(resumes), 1)
+        self.assertTrue(resumes[0].selection._consumed)
+        self.assertEqual(self.channel.join.call_args.args[0], observed.menu)
+        self.channel.join.assert_called_once()
+        self.assertEqual(self.host.inventory.call_count, 2)
+        warnings.assert_not_called()
+
     def test_manual_login_restart_new_launcher_and_automatic_login_bytes(self):
         """Real sockets and two link pumps. Simulate only inventory, restart and remote Steam."""
         self.world = EchoService()

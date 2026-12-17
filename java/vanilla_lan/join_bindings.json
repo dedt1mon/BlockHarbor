@@ -66,6 +66,7 @@
   "1.12": {
     "ConnectScreen": "bkp",
     "JoinScreen": "bnd",
+    "ServerData": "bsc",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "brz",
@@ -1327,6 +1328,7 @@
   "1.8.1": {
     "ConnectScreen": "bvz",
     "JoinScreen": "bzo",
+    "ServerData": "cev",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "cem",
@@ -1335,6 +1337,7 @@
   "1.8.2": {
     "ConnectScreen": "axa",
     "JoinScreen": "azi",
+    "ServerData": "bdf",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdc",
@@ -1343,6 +1346,7 @@
   "1.8.3": {
     "ConnectScreen": "axa",
     "JoinScreen": "azi",
+    "ServerData": "bdf",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdc",
@@ -1351,6 +1355,7 @@
   "1.8.4": {
     "ConnectScreen": "awz",
     "JoinScreen": "azh",
+    "ServerData": "bde",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdb",
@@ -1359,6 +1364,7 @@
   "1.8.5": {
     "ConnectScreen": "awz",
     "JoinScreen": "azh",
+    "ServerData": "bde",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdb",
@@ -1367,6 +1373,7 @@
   "1.8.6": {
     "ConnectScreen": "awz",
     "JoinScreen": "azh",
+    "ServerData": "bde",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdb",
@@ -1375,6 +1382,7 @@
   "1.8.7": {
     "ConnectScreen": "awz",
     "JoinScreen": "azh",
+    "ServerData": "bde",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdb",
@@ -1383,6 +1391,7 @@
   "1.8.8": {
     "ConnectScreen": "awz",
     "JoinScreen": "azh",
+    "ServerData": "bde",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdb",
@@ -1399,6 +1408,7 @@
   "1.8.9": {
     "ConnectScreen": "awz",
     "JoinScreen": "azh",
+    "ServerData": "bde",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bdb",

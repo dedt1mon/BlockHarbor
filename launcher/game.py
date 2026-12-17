@@ -1494,7 +1494,7 @@ def launch_local(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None, vanilla_skin=None, friend_return=False,
+    on_tcp_world_prepared=None, vanilla_skin=None, friend_return=False, require_lan=False,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1523,6 +1523,7 @@ def launch_local(
         appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
         **({"friend_return": True} if friend_return else {}),
         **({"vanilla_skin": vanilla_skin} if vanilla_skin is not None else {}),
+        **({"require_lan": True} if require_lan else {}),
     )
 
 
@@ -1570,7 +1571,7 @@ def _start_java(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None, vanilla_skin=None, friend_return=False,
+    on_tcp_world_prepared=None, vanilla_skin=None, friend_return=False, require_lan=False,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1770,6 +1771,8 @@ def _start_java(
             except (OSError, KeyError, ValueError):
                 lifecycle.check()
                 status("Приглашение из чата недоступно. Запускается Minecraft…")
+        if require_lan and lan_channel is None:
+            raise ValueError("Не удалось проверить клиент для входа по локальной сети. Повтори запуск.")
         if (matching_id and lan_channel is None and loader in ("forge", "fabric", "quilt", "neoforge")
                 and product.profile().development and join_context is None):
             from . import friend_adapter

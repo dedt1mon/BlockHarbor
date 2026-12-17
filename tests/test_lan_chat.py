@@ -39,6 +39,27 @@ class Chat(unittest.TestCase):
         p.write_text(text, encoding="ascii")
         return p
 
+    def test_guest_189_needs_a_pinned_lan_client_before_spawn(self):
+        self.enterContext(patch.object(steam_lan, "_platform", return_value=True))
+        cache = self.tmp / "cache"
+        version = "1.8.9"
+        client = cache / "versions" / version / (version + ".jar")
+        client.parent.mkdir(parents=True)
+        client.write_bytes(b"mock-client")
+        desc = dict(id=version, version=version, loader="vanilla", cache=str(cache))
+        self.enterContext(patch.object(game, "_record", return_value=desc))
+        self.enterContext(patch.object(mc.natives, "extract_natives"))
+        self.enterContext(patch.object(game, "_minecraft_command", return_value=["java", "Game"]))
+        with patch.object(subprocess, "Popen") as run:
+            with self.assertRaisesRegex(ValueError, "проверить клиент"):
+                game.launch_local(cache, self.instance, "Steve", require_lan=True)
+            run.assert_not_called()
+            digest = json.loads(lan_chat._CATALOG.read_bytes())["releases"][version]["sha1"]
+            with patch.object(lan_chat.modfiles, "file_hash", return_value=digest):
+                child = game.launch_local(cache, self.instance, "Steve", require_lan=True)
+            self.assertTrue(child.blockharbor_lan.argument.endswith("bh-lan.jar=1.8.9"))
+            self.assertIn(child.blockharbor_lan.argument, run.call_args.args[0])
+
     def test_game_command_is_relative_and_mismatched_loader_is_ignored(self):
         self.enterContext(patch.object(steam_lan, "_platform", return_value=True))
         self.enterContext(patch.object(steam_room_provider, "_supported", return_value=True))
@@ -152,6 +173,7 @@ class Chat(unittest.TestCase):
 
     def test_packaged_adapter_matches_sources_and_every_manifest_key(self):
         meta = json.loads(lan_chat._CATALOG.read_bytes())
+        joins = json.loads((lan_chat._ROOT / "java/vanilla_lan/join_bindings.json").read_bytes())
         raw = lan_chat._JAR.read_bytes()
         self.assertEqual((len(raw), hashlib.sha256(raw).hexdigest()), (meta["size"], meta["sha256"]))
         with zipfile.ZipFile(lan_chat._JAR) as z:
@@ -165,11 +187,24 @@ class Chat(unittest.TestCase):
                             for v in steam_lan._RELEASES for loader in steam_lan._LOADERS
                             if steam_lan.eligible(v, loader)}
             self.assertEqual(set(meta["releases"]) | set(meta["loaders"]), eligible)
+            self.assertEqual(set(joins), eligible)
             for version in eligible:
                 self.assertIn("META-INF/lan/" + version + ".properties", z.namelist())
-                self.assertIn("META-INF/join/" + version + ".properties", z.namelist())
+                props = "".join(f"{k}={v}\n" for k, v in sorted(joins[version].items()))
+                self.assertEqual(z.read(f"META-INF/join/{version}.properties"), props.encode("ascii"), version)
         for name, expected in meta.get("sourceSha256", {}).items():
             self.assertEqual(hashlib.sha256((lan_chat._ROOT / name).read_bytes()).hexdigest(), expected)
+
+    def test_legacy_vanilla_invites_use_native_lan_entry_when_supported(self):
+        joins = json.loads((lan_chat._ROOT / "java/vanilla_lan/join_bindings.json").read_bytes())
+        # In 1.8 the data constructor takes only two strings. The LAN flag first appears in 1.8.1.
+        self.assertNotIn("ServerData", joins["1.8"])
+        expected = {"1.8.1": "cev", "1.8.2": "bdf", "1.8.3": "bdf", "1.12": "bsc", "1.16.2": "dwr"}
+        expected.update({f"1.8.{patch}": "bde" for patch in range(4, 10)})
+        for version, server_data in expected.items():
+            with self.subTest(version=version):
+                self.assertEqual(joins[version]["joinMode"], "constructor")
+                self.assertEqual(joins[version]["ServerData"], server_data)
 
     def test_corrupt_or_unpinned_client_and_public_release_do_not_get_adapter(self):
         cache = self.tmp / "cache"

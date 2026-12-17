@@ -113,12 +113,18 @@ class ReturnToWorld:
     required: frozenset
     private: tuple = field(default=(), repr=False)
     transfer: _ManualTransfer | None = field(default=None, repr=False)
+    lan_189: bool = False
 
 
 class FriendJoin:
     """Owned by the Steam worker. No blocking catalog or mod I/O on its pump."""
     def __init__(self, folder, version, loader, identity, restart, notify, resume=None, *,
-                 allowed=lambda: False):
+                 allowed=lambda: False, local_18=False):
+        # The *base* 1.8 client predates Minecraft's LAN server entry.
+        # Only an explicit guest selection can request the official 1.8.9
+        # client. The host and all normal launches stay on the selected build.
+        self.local_18 = (local_18 and version == "1.8" and loader == "vanilla"
+                         and product.profile().development)
         self.folder, self.allowed = folder, allowed
         self.exchange = None
         self.transfer = None
@@ -230,6 +236,21 @@ class FriendJoin:
             return self._stop(link, "Мир с модами требует совместимого загрузчика.")
         if pending.manual and not self.request:
             return self._stop(link)
+        # A live manual Login or an accepted invitation in the same menu is
+        # required at both job reservation and graceful close.
+        def still_selected():
+            channel = observer.channel
+            return (link.pending() is pending and (not self.unknown or self.allowed()) and not channel.world()
+                    and (self.request.confirmed() if pending.manual else channel.menu() == pending.menu))
+
+        if self.local_18 and not self.resuming:
+            try:
+                self.restart(ReturnToWorld(pending, frozenset(), lan_189=True), mine, still_selected)
+            except (ValueError, RuntimeError, OSError) as exc:
+                return self._stop(link, str(exc) or "Не удалось подготовить сетевой клиент 1.8.9.")
+            self.leaving = True
+            self.cancel.set()
+            return
         if self.resuming:
             if not self.return_to.required.issubset(mine):
                 return self._stop(link, "Состав модов после запуска изменился. Подключись ещё раз.")
@@ -273,12 +294,6 @@ class FriendJoin:
                 else:
                     private = self.exchange.files
             if files or self.unknown:
-                # Bound to a live JVM Login or to Steam acceptance on this exact
-                # title/browser screen. A remote offer alone cannot close a game.
-                def still_selected():
-                    channel = observer.channel
-                    return (link.pending() is pending and (not self.unknown or self.allowed()) and not channel.world()
-                            and (self.request.confirmed() if pending.manual else channel.menu() == pending.menu))
                 required = frozenset(mine) | frozenset(item.digest for item in files) | frozenset(self.unknown)
                 try:
                     self.restart(ReturnToWorld(pending, required, private, transfer), mine, still_selected)
@@ -309,6 +324,7 @@ class Restart:
         if self.transfer:
             resume = replace(resume, transfer=None)
         self.resume, self.original = (replace(resume, private=()) if self.private else resume), original
+        self.lan_189 = isinstance(resume, ReturnToWorld) and resume.lan_189 is True
         self.ready = threading.Event()
         self.accepted = False
 
@@ -321,6 +337,8 @@ class Restart:
                 running = app.coordinator.active_runs(pid)
                 if (len(running) != 1 or running[0]["runId"] != self.run_id or running[0]["slot"] != 0
                         or self.folder != app.store.folder(pid).resolve() or app.closing.is_set()):
+                    if self.lan_189:
+                        raise ValueError("Для входа в мир 1.8 оставь открытым одно окно этой сборки.")
                     raise ValueError("Для установки модов оставь открытым одно окно этой сборки.")
                 identity = running[0]["process"]
                 if (not identity or self.process.poll() is not None
@@ -331,6 +349,8 @@ class Restart:
                 app._action("play", {"id": pid}, friend_restart=self)
                 self.accepted = app.window.close_game_for_mods(self.process, identity, still_selected)
                 if not self.accepted:
+                    if self.lan_189:
+                        raise ValueError("Не удалось закрыть Minecraft для перехода в сетевую игру.")
                     raise ValueError("Не удалось закрыть окно Minecraft для установки модов.")
         finally:
             self.ready.set()
@@ -341,6 +361,15 @@ class Restart:
                 or (mode, player) != (self.mode, self.player)
                 or any(profile.get(k) != self.profile.get(k) for k in ("id", "version", "loader"))):
             raise ValueError("Профиль запуска или сборка изменились. Подключись заново.")
+
+        if self.lan_189:
+            from .steam_lan_link import Pending
+            ticket = self.resume.selection
+            if (mode != "local" or profile.get("version") != "1.8" or profile.get("loader") != "vanilla"
+                    or type(ticket) is not Pending or ticket._version != "1.8" or ticket._loader != "vanilla"
+                    or ticket._consumed or ticket.hashes != () or self.private or self.transfer
+                    or self.original != () or self.resume.required):
+                raise ValueError("Сетевой клиент 1.8.9 доступен только для выбранного мира Vanilla 1.8.")
 
     def install(self, app, status):
         try:
@@ -359,7 +388,8 @@ class Restart:
         if not self.ready.wait(5) or not self.accepted:
             raise ValueError("Повторный запуск Minecraft отменён.")
         pid = self.profile["id"]
-        status("Закрываем Minecraft для установки модов…")
+        status("Переходим на совместимый сетевой клиент 1.8.9…" if self.lan_189
+               else "Закрываем Minecraft для установки модов…")
         deadline = time.monotonic() + 35
         while self.process.poll() is None:
             if time.monotonic() >= deadline:
@@ -367,6 +397,8 @@ class Restart:
             lifecycle.wait(0.1)
         app.process_state()
         if self.process.poll() != 0:
+            if self.lan_189:
+                raise ValueError("Minecraft завершился с ошибкой. Вход в мир 1.8 отменён.")
             raise ValueError("Minecraft завершился с ошибкой. Установка модов отменена.")
         app._recover_shared_state()
         app.require_profile_idle(pid)
@@ -374,6 +406,12 @@ class Restart:
         if (self.folder != app.store.folder(pid).resolve()
                 or friend_mods.inventory(self.folder, version, loader) != self.original):
             raise ValueError("Сборка изменилась. Подключись к миру ещё раз.")
+        if self.lan_189:
+            # No JAR exchange and no mutation of the selected instance.
+            self.verify(app.store.profile(pid), self.mode, self.player)
+            lifecycle.check()
+            return None
+
         def revoked():
             return app.closing.is_set() or bool((self.private or self.transfer)
                                                 and not privacy.private_mods_enabled(app.store))

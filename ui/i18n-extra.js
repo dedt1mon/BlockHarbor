@@ -19,27 +19,16 @@
     "ja": "ゲームを起動する前に、フレンドにワンタイムコードを送るか、フレンドのコードを入力して不足している MOD をインストールします。Minecraft のバージョンと MOD ローダーは同じものを選んでください。",
     "ar": "قبل تشغيل اللعبة، أرسل رمزًا يُستخدم مرة واحدة إلى صديقك أو أدخل رمزه لتثبيت التعديلات الناقصة. يجب أن يتطابق إصدار Minecraft ومحمّل التعديلات."
   },
-  "Разрешить отправку и установку приватных модов через Steam": {
-    "en": "Allow sending and installing private mods through Steam",
-    "de": "Private Mods über Steam senden und installieren dürfen",
-    "es": "Permitir el envío y la instalación de mods privados a través de Steam",
-    "fr": "Autoriser l’envoi et l’installation de mods privés via Steam",
-    "pt-BR": "Permitir o envio e a instalação de mods privados pelo Steam",
-    "pl": "Zezwalaj na wysyłanie i instalowanie prywatnych modów przez Steam",
-    "zh-CN": "允许通过 Steam 发送和安装私有模组",
-    "ja": "Steam 経由での非公開 MOD の送信とインストールを許可する",
-    "ar": "السماح بإرسال التعديلات الخاصة وتثبيتها عبر Steam"
-  },
-  "Если мода нет в Modrinth, им можно обменяться напрямую с другом. JAR-файлы выполняют код на твоём ПК. Устанавливай только те моды, которым доверяешь.": {
-    "en": "If a mod isn't on Modrinth, you can share it directly with a friend. JAR files run code on your PC. Only install mods you trust.",
-    "de": "Mods, die nicht auf Modrinth verfügbar sind, kannst du direkt mit Freunden austauschen. JAR-Dateien führen Code auf deinem PC aus. Installiere nur Mods, denen du vertraust.",
-    "es": "Si un mod no está en Modrinth, puedes compartirlo directamente con un amigo. Los archivos JAR ejecutan código en tu PC. Instala solo mods de confianza.",
-    "fr": "Si un mod est absent de Modrinth, tu peux l’échanger directement avec un ami. Les fichiers JAR exécutent du code sur ton PC. N’installe que des mods de confiance.",
-    "pt-BR": "Se um mod não estiver no Modrinth, você pode compartilhá-lo diretamente com um amigo. Arquivos JAR executam código no seu PC. Instale apenas mods de confiança.",
-    "pl": "Jeśli moda nie ma na Modrinth, możesz wymienić się nim bezpośrednio ze znajomym. Pliki JAR uruchamiają kod na twoim komputerze. Instaluj tylko zaufane mody.",
-    "zh-CN": "如果 Modrinth 上没有某个模组，你可以与好友直接分享。JAR 文件会在你的电脑上运行代码。请只安装你信任的模组。",
-    "ja": "Modrinth にない MOD はフレンドと直接共有できます。JAR ファイルはパソコン上でコードを実行します。信頼できる MOD のみインストールしてください。",
-    "ar": "إذا لم يكن التعديل متاحًا على Modrinth، يمكنك مشاركته مباشرة مع صديق. تشغّل ملفات JAR تعليمات برمجية على جهازك. ثبّت فقط التعديلات التي تثق بها."
+  "Автоматически отправлять и устанавливать приватные моды через Steam": {
+    "en": "Automatically send and install private mods via Steam",
+    "de": "Private Mods automatisch über Steam senden und installieren",
+    "es": "Enviar e instalar automáticamente mods privados a través de Steam",
+    "fr": "Envoyer et installer automatiquement les mods privés via Steam",
+    "pt-BR": "Enviar e instalar mods privados automaticamente pelo Steam",
+    "pl": "Automatycznie wysyłaj i instaluj prywatne mody przez Steam",
+    "zh-CN": "通过 Steam 自动发送并安装私有模组",
+    "ja": "Steam 経由で非公開 MOD を自動送信・インストールする",
+    "ar": "إرسال التعديلات الخاصة وتثبيتها تلقائيًا عبر Steam"
   },
   "Доустанавливаем моды": {"en":"Installing missing mods","de":"Fehlende Mods installieren","es":"Instalando mods que faltan","fr":"Installation des mods manquants","pt-BR":"Instalando mods ausentes","pl":"Instalowanie brakujących modów","zh-CN":"正在安装缺少的模组","ja":"不足しているMODをインストール中","ar":"تثبيت الإضافات الناقصة"},
   "Время года": {"en": "Season", "de": "Jahreszeit", "es": "Estación del año", "fr": "Saison", "pt-BR": "Estação do ano", "pl": "Pora roku", "zh-CN": "季节", "ja": "季節", "ar": "الفصل"},

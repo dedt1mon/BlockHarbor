@@ -3859,11 +3859,9 @@ function languageSettings() {
 function launchPrivacySettings(general) {
   let controls;
   if (state.buildProfile === "development") {
-    controls = '<label class="inline-check"><input type="checkbox" autocomplete="off" aria-describedby="privateModsRisk" id="privacyPrivateMods"' +
+    controls = '<label class="inline-check"><input type="checkbox" autocomplete="off" id="privacyPrivateMods"' +
       ((general.allowPrivateMods ?? state.allowPrivateMods) === true ? ' checked' : '') + '>' +
-      esc(bhAppText("Разрешить отправку и установку приватных модов через Steam")) + '</label>' +
-      '<p class="note" id="privateModsRisk">' +
-      esc(bhAppText("Если мода нет в Modrinth, им можно обменяться напрямую с другом. JAR-файлы выполняют код на твоём ПК. Устанавливай только те моды, которым доверяешь.")) + '</p>';
+      esc(bhAppText("Автоматически отправлять и устанавливать приватные моды через Steam")) + '</label>';
   } else if (state.buildProfile === "stable" && state.privacyControls === true) {
     controls = '<label class="inline-check"><input type="checkbox" id="privacySteam"' +
       ((general.steamAutoStart ?? state.steamAutoStart) ? ' checked' : '') + '>' +

@@ -329,17 +329,15 @@ test("stable privacy settings stay collapsed and reflect the retained choices", 
   assert.match(html,/id="privacySkin">/);
   assert.match(html, /Делиться ником и скином/);
   assert.doesNotMatch(html, /доступен всем по нику/);
-  assert.doesNotMatch(html, /privateModsRisk|privacyPrivateMods/);
+  assert.doesNotMatch(html, /privacyPrivateMods/);
 });
 
-test("Development private mods are a separate opt-in with localised file risks", () => {
+test("Development offers a single localised opt-in for automatic mod sharing", () => {
   const h=languageHarness();
   h.run('state.buildProfile="development"; state.privacyControls=false');
   const html=h.run('generalSettings()');
   assert.match(html,/<details class="launch-privacy"><summary>Приватность<\/summary>/);
-  assert.match(html,/aria-describedby="privateModsRisk" id="privacyPrivateMods">/);
-  assert.match(html,/отправку и установку приватных модов/);
-  assert.match(html,/JAR-файлы выполняют код/);
+  assert.match(html,/autocomplete="off" id="privacyPrivateMods">Автоматически отправлять и устанавливать приватные моды через Steam<\/label>/);
   assert.doesNotMatch(html,/privacySteam|privacySkin/);
   assert.doesNotMatch(h.run('state.allowPrivateMods="true"; generalSettings()'), /id="privacyPrivateMods" checked/);
   for (const {code} of i18n.languages) {
@@ -347,8 +345,8 @@ test("Development private mods are a separate opt-in with localised file risks",
     const local=h.run('generalSettings()').match(/<details class="launch-privacy">.*?<\/details>/s)[0];
     assert.match(local,/id="privacyPrivateMods" checked>/);
     assert.match(local,/Steam/);
-    assert.match(local,/Modrinth/);
-    assert.match(local,/JAR/);
+    assert.equal(local.match(/type="checkbox"/g).length,1);
+    assert.doesNotMatch(local,/<p\b|aria-describedby|Modrinth|JAR/);
     if (code !== "ru") assert.doesNotMatch(local, /[А-Яа-яЁё]/);
   }
 });

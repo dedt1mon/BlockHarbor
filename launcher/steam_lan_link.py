@@ -7,14 +7,15 @@ One worker calls start/tick/close. RoomTcp owns all socket and stream workers.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import hashlib
 import re
 import secrets
 import sqlite3
 import time
 from typing import Callable
 
-from . import product, room_transport
+from . import friend_mods, private_mods, product, room_transport
 from .room_tcp import RoomTcp, Tunnel
 
 # Exact-sized control frames on the ordered Steam stream lane, independent of
@@ -25,7 +26,11 @@ _SKIN = _PREFIX + b"s"
 _ASK = _PREFIX + b"m"
 _REPLY = _PREFIX + b"M"
 _PRIVATE = _PREFIX + b"p"
-MAX_HASHES = 240
+# Keep the original wire format for inventories at or below this size.
+# Two authenticated frames fit the expanded inventory without altering any
+# shared Steam transport, skin or TCP packet limits.
+_SINGLE_HASHES = 240
+_SINGLE_BYTES = _SINGLE_HASHES * 64
 _WORLD_BYTES = 16
 _TITLE_BYTES = 64 * 4
 _PREFLIGHT_SECONDS = 45
@@ -62,10 +67,45 @@ def _title(value):
     return " ".join(clean.split())[:64].rstrip()
 
 
-def _hashes(value):
-    return (type(value) is tuple and len(value) <= MAX_HASHES
-            and all(type(item) is bytes and len(item) == 64 for item in value)
-            and len(set(value)) == len(value))
+def manifest_frames(hashes, loader, single=b"+"):
+    """Frame a validated inventory for either Steam route, before adding grants."""
+    friend_mods._validate_manifest(hashes, loader)
+    raw = b"".join(hashes)
+    if len(raw) <= _SINGLE_BYTES:
+        return ((single, raw),)
+    # Distinct markers keep both pieces unusable as standalone inventories.
+    check = len(hashes).to_bytes(2, "big") + hashlib.sha256(raw).digest()
+    return ((b"[", check + raw[:_SINGLE_BYTES]), (b"]", raw[_SINGLE_BYTES:]))
+
+
+@dataclass
+class ManifestReader:
+    """One short-lived selection or pairing owns exactly one pending prefix."""
+    single: bytes = b"+"
+    head: bytes = b""
+
+    def feed(self, kind, payload, loader):
+        invalid = "Некорректный список модов мира."
+        if self.head:
+            if kind != b"]" or len(payload) != int.from_bytes(self.head[:2], "big") * 64 - _SINGLE_BYTES:
+                raise ValueError(invalid)
+            raw = self.head[34:] + payload
+            if hashlib.sha256(raw).digest() != self.head[2:34]:
+                raise ValueError(invalid)
+            self.head = b""
+        elif kind == b"[":
+            if (len(payload) != 34 + _SINGLE_BYTES or loader == "vanilla"
+                    or not _SINGLE_HASHES < int.from_bytes(payload[:2], "big") <= friend_mods.MAX_HASHES):
+                raise ValueError(invalid)
+            self.head = payload
+            return None
+        elif kind == self.single and len(payload) <= _SINGLE_BYTES:
+            raw = payload
+        else:
+            raise ValueError(invalid)
+        hashes = tuple(raw[i:i+64] for i in range(0, len(raw), 64))
+        friend_mods._validate_manifest(hashes, loader)
+        return hashes
 
 
 @dataclass(eq=False, repr=False)
@@ -98,6 +138,10 @@ class _Lease:
     title_until: float = 0.0
     answer_after: float = 0.0
     answered: bytes = b""
+    queued_challenge: bytes = b""
+    replies: tuple[bytes, ...] = ()
+    offered: tuple[bytes, ...] = ()
+    offer_until: float = 0
 
     def alive(self):
         return self.clock() < self.expires
@@ -124,6 +168,8 @@ class _Join:
     request_after: float = 0.0
     pending: Pending | None = None
     approved: bool = False
+    reader: ManifestReader = field(default_factory=ManifestReader)
+    private_requested: bool = False
 
 
 class SteamLanLink:
@@ -281,7 +327,8 @@ class SteamLanLink:
         # credential is sent; only SHA-512 digests can be represented.
         lease = self._leases.get(peer)
         if (self._endpoint is None or len(data) != len(_ASK) + 48 or not lease
-                or not lease.alive() or now < lease.answer_after or lease.answered == data[-16:]
+                or not lease.alive() or lease.replies or peer in self._exchanges
+                or now < lease.answer_after or lease.answered == data[-16:]
                 or data[len(_ASK):-16] != lease.tunnel.nonce or lease.tunnel.snapshot()["closed"]
                 or not self._endpoint.valid()):
             return
@@ -294,9 +341,30 @@ class SteamLanLink:
             hashes = False
         if hashes is None:
             return
-        body = b"+" + b"".join(hashes) if _hashes(hashes) else b"-"
-        if self._send(peer, _REPLY + data[len(_ASK):] + body):
-            lease.answered = data[-16:]
+        prefix = _REPLY + data[len(_ASK):]
+        try:
+            frames = manifest_frames(hashes, self.loader)
+            lease.offered = hashes
+        except ValueError:
+            lease.offered = ()
+            frames = ((b"-", b""),)
+        lease.answered = b""
+        lease.queued_challenge = data[-16:]
+        lease.replies = tuple(prefix + kind + body for kind, body in frames)
+
+    def _pump_manifest(self, peer, lease):
+        # A saturated carrier must resume at the first unqueued part. No
+        # private requests may use a challenge until the last frame is queued.
+        if (not self._endpoint or not lease.alive() or not self._transport.is_current(peer)
+                or lease.tunnel.snapshot()["closed"] or not self._endpoint.valid()):
+            lease.replies = ()
+            return
+        while lease.replies:
+            if not self._send(peer, lease.replies[0]):
+                return
+            lease.replies = lease.replies[1:]
+        lease.answered = lease.queued_challenge
+        lease.offer_until = self._clock() + _INSTALL_SECONDS
 
     def _request(self, now):
         job = self._join
@@ -316,12 +384,13 @@ class SteamLanLink:
         body = data[len(_REPLY) + 48:]
         if body == b"-":
             hashes = False
-        elif body[:1] == b"+" and len(body) <= 1 + 64 * MAX_HASHES:
-            hashes = tuple(body[i:i+64] for i in range(1, len(body), 64))
-            if not _hashes(hashes):
-                return
         else:
-            return
+            try:
+                hashes = job.reader.feed(body[:1], body[1:], self.loader)
+            except ValueError:
+                return
+            if hashes is None:
+                return
         if job.resume and (hashes is False or set(job.resume.hashes) != set(hashes)):
             self._cancel("inventory-changed")
             return
@@ -330,16 +399,21 @@ class SteamLanLink:
         job.deadline = now + _INSTALL_SECONDS
 
     def request_private(self, pending, missing):
-        if (not self.private_factory or pending is None or self.pending() is not pending
-                or not missing or not _hashes(missing)):
-            raise ValueError("Вход в мир отменён.")
+        friend_mods._validate_manifest(missing, self.loader)
         job = self._join
+        if (not self.private_factory or pending is None or self.pending() is not pending
+                or job.private_requested or not pending.hashes or not missing
+                or len(missing) > private_mods.MAX_FILES or not set(missing).issubset(pending.hashes)):
+            raise ValueError("Вход в мир отменён.")
         tag = job.tunnel.nonce + job.challenge
         session = self.private_factory(job.peer, pending.hashes, missing, host=False)
         if not self._send(job.peer, _PRIVATE + tag + b"?" + b"".join(missing)):
             session.close()
             raise ValueError("Не удалось запросить моды. Подключись ещё раз.")
         self._exchanges[job.peer] = tag, session
+        job.private_requested = True
+        job.deadline = self._clock() + private_mods.TRANSFER_SECONDS
+        pending._expires = job.deadline + _RESUME_SECONDS
         return session
 
     def _private(self, peer, data, now):
@@ -355,13 +429,20 @@ class SteamLanLink:
             if not self._endpoint.valid() or lease.answered != tag[32:]:
                 return
             if body.startswith(b"?"):
+                # The original validated list is the only grant. A later disk
+                # scan must never widen it or let an old challenge read new files.
+                offered, lease.offered = lease.offered, ()
                 if (not self.private_factory or now < self._offer_after or self._exchanges
-                        or not 1 <= len(body[1:]) <= 12 * 64 or len(body[1:]) % 64):
+                        or now >= lease.offer_until or not offered
+                        or not 1 <= len(body[1:]) <= private_mods.MAX_FILES * 64 or len(body[1:]) % 64):
                     self._send(peer, _PRIVATE + tag + b"N")
                     return
                 needed = tuple(body[i:i+64] for i in range(1, len(body), 64))
                 try:
-                    session = self.private_factory(peer, self.inventory(), needed, host=True)
+                    friend_mods._validate_manifest(needed, self.loader)
+                    if not set(needed).issubset(offered):
+                        raise ValueError("Неверный запрос модов.")
+                    session = self.private_factory(peer, offered, needed, host=True)
                 except (ValueError, OSError, TypeError, RuntimeError, sqlite3.Error):
                     self._send(peer, _PRIVATE + tag + b"N")
                     return
@@ -389,6 +470,10 @@ class SteamLanLink:
             if session.done:
                 # On success the guest's FriendJoin holds the immutable files.
                 self._exchanges.pop(peer)
+                if host is None and not session.error:
+                    now = self._clock()
+                    self._join.deadline = now + _INSTALL_SECONDS
+                    self._join.pending._expires = now + _RESUME_SECONDS
 
     def _control(self, peer, data, now):
         if self.loader and data.startswith(_PRIVATE):
@@ -659,6 +744,8 @@ class SteamLanLink:
             self._request(now)
             self._pump_private()
         for peer, lease in tuple(self._leases.items()):
+            if lease.replies:
+                self._pump_manifest(peer, lease)
             if lease.skin_retry and now >= lease.skin_retry:
                 self._send_skin(peer, lease, now)
         if self._endpoint is not None:

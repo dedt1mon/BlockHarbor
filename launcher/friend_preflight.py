@@ -4,7 +4,7 @@ The two launchers use a short-lived code *before* either JVM starts. Nothing
 listens for TCP, opens a world or pretends to be the game. Steam supplies both
 identities outside messages. Only a current authenticated friend who knows the
 code can request one inventory. The private lane also requires both launchers'
-explicit approvals. No code, peer ID or path is persisted.
+explicit opt-ins. No code, peer ID or path is persisted.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import re
 import secrets
 import time
 
-from . import (e4steam, friend_mods, lifecycle, localization, privacy, product,
+from . import (e4steam, friend_mods, lifecycle, privacy, private_mods, product,
                room_transport, steam_lan, steam_lan_link)
 
 _PREFIX = b"BHMP\x01"
@@ -153,14 +153,12 @@ class _Pair:
 
 
 def _exchange(app, pair, folder, version, loader, mine, status):
-    from . import private_mods
     session = None
     manifest = None
     answer = False
     progress = -1
     allowed = lambda: privacy.private_mods_enabled(app.store)
-    confirm = lambda peer, files, sending: private_mods.confirm(
-        peer, files, sending, localization.current(app.store))
+    reader = steam_lan_link.ManifestReader(single=b"M")
     try:
         if pair.host:
             status.progress({"friendCode": "-".join(pair.code[i:i+4] for i in range(0, 16, 4))})
@@ -172,12 +170,20 @@ def _exchange(app, pair, folder, version, loader, mine, status):
             lifecycle.wait(.04)
         status.progress({"friendCode": None})
         status("Сверяем моды с другом…")
-        if pair.host:
-            pair.control(b"M", b"".join(mine))
+        outgoing = steam_lan_link.manifest_frames(mine, loader, single=b"M") if pair.host else ()
         while True:
+            # Retry only unsent frames. The peer and session are rechecked
+            # before each iteration even if transport credits are exhausted.
+            pair.check()
+            while outgoing and pair.send(*outgoing[0]):
+                outgoing = outgoing[1:]
             for kind, body in pair.poll():
-                if kind == b"M" and not pair.host and manifest is None:
-                    manifest = _digests(body, loader)
+                if outgoing:
+                    raise ValueError(_LOST)
+                if not pair.host and manifest is None:
+                    manifest = reader.feed(kind, body, loader)
+                    if manifest is None:
+                        continue
                     missing = tuple(sorted(set(manifest) - set(mine)))
                     unknown = []
                     if missing:
@@ -189,21 +195,23 @@ def _exchange(app, pair, folder, version, loader, mine, status):
                             pair.send(b"N")
                             raise ValueError(_PRIVATE)
                         needed = tuple(unknown)
-                        session = private_mods.Exchange(folder, version, loader, allowed, confirm, pair.peer,
+                        session = private_mods.Exchange(folder, version, loader, allowed, pair.peer,
                                                         manifest, needed)
+                        pair.deadline = time.monotonic() + private_mods.TRANSFER_SECONDS
                         status("Запрашиваем приватные моды у друга…")
                         pair.control(b"R", b"".join(needed))
                 elif kind == b"R" and pair.host and session is None:
                     needed = _digests(body, loader)
-                    if (not needed or len(needed) > friend_mods.MAX_MISSING
+                    if (not needed or len(needed) > private_mods.MAX_FILES
                             or not set(needed).issubset(mine)):
                         raise ValueError(_LOST)
                     if not allowed():
                         pair.send(b"N")
                         raise ValueError(_PRIVATE)
                     status("Друг запросил приватные моды…")
-                    session = private_mods.Exchange(folder, version, loader, allowed, confirm, pair.peer,
+                    session = private_mods.Exchange(folder, version, loader, allowed, pair.peer,
                                                     mine, needed, host=True)
+                    pair.deadline = time.monotonic() + private_mods.TRANSFER_SECONDS
                 elif kind == b"P" and session is not None:
                     session.receive(body)
                 elif kind == b"C" and pair.host and not body:

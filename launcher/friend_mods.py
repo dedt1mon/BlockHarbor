@@ -17,12 +17,16 @@ import re
 import stat
 import tempfile
 import time
+from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlencode, urlsplit
 
 from . import builtin_mods, compatibility, lifecycle, modfiles, modrinth, product, store, transfers
 
-MAX_HASHES = 240  # one bounded carrier frame, including its envelope
-MAX_MISSING = 32
+if TYPE_CHECKING:
+    from .private_mods import Payload
+
+MAX_HASHES = 280
+MAX_MISSING = 40
 MAX_DOWNLOAD = 512 * 1024**2
 _MAX_LOCAL = 4 * 1024**3
 _CHANGED = "Файлы сборки изменились. Подключись к миру ещё раз."
@@ -128,7 +132,7 @@ class _File:
     digest: bytes
     size: int
     url: str
-    content: bytes | None = field(default=None, repr=False)
+    content: Payload | None = field(default=None, repr=False)
 
 
 def _metadata(path, body=None):
@@ -424,8 +428,7 @@ def prepare(instance, version, loader, remote, progress, cancelled, *, private=(
                 _download(item, path, stopped, report)
             else:
                 with path.open("xb") as output:
-                    output.write(item.content)
-                report(item.size)
+                    item.content.copy_verified(item, output, stopped, report)
             completed += item.size
         if callable(update):
             update({"friendDownload": None})

@@ -553,7 +553,6 @@
 .launch-privacy summary { cursor: pointer; width: fit-content; padding-block: 4px; }
 .launch-privacy .inline-check { margin-top: 10px; white-space: normal; align-items: flex-start; cursor: pointer; }
 .launch-privacy .inline-check input { margin: .2em 0 0; flex: none; }
-.launch-privacy .note { margin: 5px 0 0; margin-inline-start: calc(var(--checkbox-size) + 10px); font-size: .82rem; overflow-wrap: anywhere; }
 #modExchange { overflow-wrap: anywhere; }
 #modExchange .actions > * { flex: 1 1 auto; }
 #modExchange [data-pairing] .actions { margin-top: 6px; }

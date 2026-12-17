@@ -31,9 +31,14 @@ def skin_sharing_enabled(store):
     return fixed_shared_skins() or store.get("skinSharingEnabled", "1") == "1"
 
 
+# "1" in older previews allowed a prompt, never automatic transfer. Do not
+# silently carry that permission over, including after a downgrade.
+PRIVATE_AUTO = "auto-v1"
+
+
 def private_mods_enabled(store):
     # Shared across windows. Check again before each transfer and publication.
-    return product.profile().development and store.get("allowPrivateMods", "0") == "1"
+    return product.profile().development and store.get("allowPrivateMods", "0") == PRIVATE_AUTO
 
 
 def _safe(root, name):

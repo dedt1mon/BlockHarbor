@@ -103,6 +103,22 @@ test("stable privacy choices persist independently and do not reset an earlier r
   assert.equal(h.requests.length,3);
 });
 
+test("restored checkbox and stale settings responses do not grant automatic mod sharing", async()=>{
+  const h=harness();
+  Object.assign(h.context.state,{buildProfile:"development",allowPrivateMods:false});
+  h.fields.privacyPrivateMods={id:"privacyPrivateMods",checked:true};
+  h.ui.mount();
+  h.emit("change","ram","6144");
+  assert.deepEqual(values(h.requests[0]),{memory:"6144"});
+  await h.accept(0,{settings:{memory:"6144",allowPrivateMods:true}});
+  h.context.document.visibilityState="hidden";
+  h.event("visibilitychange");
+  h.event("pagehide");
+  await h.ui.flushSettings();
+  assert.equal(h.ui.values().allowPrivateMods,false);
+  assert.equal(h.requests.length,1);
+});
+
 test("only explicit Development checkbox changes allow or revoke private mods", async()=>{
   const h=harness();
   Object.assign(h.context.state,{buildProfile:"development",privacyControls:false});

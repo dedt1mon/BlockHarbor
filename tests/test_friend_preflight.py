@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from launcher import (friend_mods, friend_preflight as preflight, lan_login,
-                      lifecycle, private_mods, product, steam_lan, steam_lan_link)
+                      lifecycle, privacy, product, steam_lan, steam_lan_link)
 from tests.test_friend_mods import jar, sha
 from tests.test_room_transport import Network
 from tests.test_steam_lan_link import HOST, GUEST, OTHER
@@ -134,11 +134,11 @@ class Paired(unittest.TestCase):
             host.poll()
 
     def test_malformed_duplicate_and_oversize_lists(self):
-        for raw in (b"x", b"a" * 128, b"".join(i.to_bytes(64, "big") for i in range(241))):
+        for raw in (b"x", b"a" * 128, b"".join(i.to_bytes(64, "big") for i in range(281))):
             with self.assertRaises(ValueError):
                 preflight._digests(raw, self.loader)
 
-    def run_pair(self, *, enabled=True, accept=True, missing=True):
+    def run_pair(self, *, enabled=True, host_enabled=True, missing=True):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.source, self.target = root / "source", root / "target"
         for folder in (self.source, self.target):
@@ -149,7 +149,7 @@ class Paired(unittest.TestCase):
             (self.source / "mods" / "mine.jar").write_bytes(self.content)
 
         def app(folder):
-            settings = {"allowPrivateMods": "1" if enabled else "0"}
+            settings = {"allowPrivateMods": privacy.PRIVATE_AUTO if (host_enabled if folder == self.source else enabled) else "0"}
             return SimpleNamespace(
                 coordinator=SimpleNamespace(snapshot=lambda: {"runningProfiles": []}),
                 require_profile_idle=Mock(), closing=threading.Event(),
@@ -166,7 +166,6 @@ class Paired(unittest.TestCase):
                 sent.set()
 
         host_status.progress.side_effect = show
-        self.confirm = self.enterContext(patch.object(private_mods, "confirm", return_value=accept))
         self.api = self.enterContext(patch.object(friend_mods, "_metadata", return_value={}))
         self.enterContext(patch.object(steam_lan_link, "_carrier", side_effect=[self.h, self.g]))
         with ThreadPoolExecutor(max_workers=2) as pool, patch.object(preflight, "_WAIT", 5), \
@@ -185,25 +184,19 @@ class Paired(unittest.TestCase):
         self.run_pair()
         self.assertIn("передан", self.host.result())
         self.assertIn("Моды установлены", self.guest.result())
-        self.assertEqual(self.confirm.call_count, 2)
         self.assertEqual(self.progress[-1], {"done": len(self.content), "total": len(self.content)})
-        self.assertEqual([call.args[0].peer_id for call in self.confirm.call_args_list], [GUEST, HOST])
-        self.assertEqual([call.args[2] for call in self.confirm.call_args_list], [True, False])
-        self.assertEqual(self.confirm.call_args.args[1][0].digest, sha(self.content))
         self.assertEqual((self.target / "mods" / "mine.jar").read_bytes(), self.content)
         self.assertEqual((self.source / "mods" / "mine.jar").read_bytes(), self.content)
         self.assertEqual(len(list((self.target / "mods").iterdir())), 2)
 
-    def test_declined_private_exchange_does_not_install(self):
-        self.run_pair(accept=False)
-        self.assertEqual(self.confirm.call_count, 1)
+    def test_host_opt_out_does_not_install(self):
+        self.run_pair(host_enabled=False)
         self.assertIsInstance(self.host.exception(), ValueError)
         self.assertIsInstance(self.guest.exception(), ValueError)
         self.assertFalse((self.target / "mods" / "mine.jar").exists())
 
     def test_opt_out_cannot_trigger_confirmation_or_installation(self):
         self.run_pair(enabled=False)
-        self.confirm.assert_not_called()
         self.assertIsInstance(self.host.exception(), ValueError)
         self.assertIsInstance(self.guest.exception(), ValueError)
         self.assertFalse((self.target / "mods" / "mine.jar").exists())
@@ -213,4 +206,3 @@ class Paired(unittest.TestCase):
         self.assertIn("передан", self.host.result())
         self.assertIn("уже есть", self.guest.result())
         self.api.assert_not_called()
-        self.confirm.assert_not_called()

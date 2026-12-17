@@ -54,9 +54,8 @@ class ReturnToWorld:
 class FriendJoin:
     """Owned by the Steam worker. No blocking catalog or mod I/O on its pump."""
     def __init__(self, folder, version, loader, identity, restart, notify, resume=None, *,
-                 allowed=lambda: False, language="ru", confirm=None):
+                 allowed=lambda: False):
         self.folder, self.allowed = folder, allowed
-        self.confirm = confirm or (lambda peer, files, sending: private_mods.confirm(peer, files, sending, language))
         self.exchange = None
         self.unknown = []
         self.version, self.loader = version, loader
@@ -86,7 +85,7 @@ class FriendJoin:
 
     def _exchange(self, peer, manifest, missing, *, host):
         return private_mods.Exchange(self.folder, self.version, self.loader, self.allowed,
-                                     self.confirm, peer, manifest, missing, host=host)
+                                     peer, manifest, missing, host=host)
 
     def _clear(self, accepted=False):
         if self.exchange:
@@ -216,6 +215,9 @@ class FriendJoin:
                     self.restart(ReturnToWorld(pending, required, private), mine, still_selected)
                 except (ValueError, RuntimeError, OSError) as exc:
                     return self._stop(link, str(exc) or "Не удалось подготовить повторный запуск Minecraft.")
+                if self.exchange:
+                    # Ownership of the verified temporary files passed to Restart.
+                    self.exchange.files = ()
                 self.leaving = True
                 self.cancel.set()
                 # Keep the held Login asleep until the owned game closes.
@@ -267,6 +269,13 @@ class Restart:
             raise ValueError("Профиль запуска или сборка изменились. Подключись заново.")
 
     def install(self, app, status):
+        try:
+            return self._install(app, status)
+        finally:
+            private_mods.release(self.private)
+            self.private = ()
+
+    def _install(self, app, status):
         if not self.ready.wait(5) or not self.accepted:
             raise ValueError("Повторный запуск Minecraft отменён.")
         pid = self.profile["id"]

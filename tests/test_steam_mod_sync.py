@@ -202,7 +202,7 @@ class ModHandshakeTests(unittest.TestCase):
         self.assertTrue(self.guest.dispatch(self.channel))
 
     def test_host_failures_are_not_treated_as_an_empty_inventory(self):
-        for data in (False, (b"x",), self.hashes * 2, tuple(bytes([i]) * 64 for i in range(241))):
+        for data in (False, (b"x",), self.hashes * 2, tuple(i.to_bytes(64, "big") for i in range(281))):
             with self.subTest(kind=type(data)):
                 self.host.inventory.return_value = data
                 self.accept()
@@ -213,7 +213,7 @@ class ModHandshakeTests(unittest.TestCase):
                 self.assertFalse(self.guest.dispatch(self.channel))
                 self.guest.abort()
 
-    def test_maximum_manifest_fits_one_frame(self):
+    def test_original_240_hash_manifest_still_fits_one_frame(self):
         self.host.inventory.return_value = tuple(bytes([i]) * 64 for i in range(240))
         p = self.clicked()
         self.assertEqual(p.hashes, self.host.inventory.return_value)

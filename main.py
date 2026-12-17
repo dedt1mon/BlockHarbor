@@ -1060,8 +1060,7 @@ class App:
                                 sync = FriendJoin(launch["folder"], profile["version"], profile["loader"],
                                                   identity, restart, self.experience.notify,
                                                   launch.pop("returnToWorld", None),
-                                                  allowed=lambda: privacy.private_mods_enabled(self.store),
-                                                  language=localization.current(self.store))
+                                                  allowed=lambda: privacy.private_mods_enabled(self.store))
                         self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
                             self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
                             channel=channel, **({"sync": sync} if sync else {}),
@@ -3037,7 +3036,7 @@ class App:
             if "allowPrivateMods" in p:
                 if not product.profile().development or type(p["allowPrivateMods"]) is not bool:
                     raise ValueError("Проверь настройку обмена приватными модами.")
-                normalized["allowPrivateMods"] = "1" if p["allowPrivateMods"] else "0"
+                normalized["allowPrivateMods"] = privacy.PRIVATE_AUTO if p["allowPrivateMods"] else "0"
             # An older window has its own account/mode. A partial preferences
             # save must not publish its omitted local values over newer defaults
             # selected in another window.

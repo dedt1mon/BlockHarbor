@@ -842,6 +842,9 @@ class App:
             managed.add(room_bridge.FILENAME)
         for entry in content["mods"]:
             entry["managed"] = entry["name"] in managed
+        lan_guest = (product.profile().development and version == "1.8" and loader == "vanilla"
+                     and settings.get("mode", "local") == "local" and via_lan
+                     and steam_lan.eligible("1.8.9", "vanilla"))
         preflight = False
         if product.profile().development and active:
             from launcher import friend_preflight
@@ -886,6 +889,7 @@ class App:
             "steam": {
                 **steam_info,
                 "preflight": preflight,
+                **({"vanilla18Guest": True} if lan_guest else {}),
                 "supported": supported,
                 "version": version,
                 "loader": loader,
@@ -1047,7 +1051,7 @@ class App:
                     request.schedule(self, still_selected)
 
                 adapter = getattr(process, "blockharbor_friend", None) if not prism else None
-                if adapter is not None and product.profile().development:
+                if adapter is not None and product.join_sync_enabled():
                     identity = self.coordinator.claims.get(run_id, {}).get("process")
                     if identity and "joinPlayer" in launch and launch.get("slot") == 0:
                         try:
@@ -1067,7 +1071,7 @@ class App:
                             # revoke sharing in another open launcher window.
                             appearance.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
                         sync = None
-                        if (product.profile().development and channel is not None
+                        if (product.join_sync_enabled() and channel is not None
                                 and profile.get("loader") in ("forge", "fabric", "quilt", "neoforge", "vanilla")
                                 and "joinPlayer" in launch):
                             from launcher.friend_join import FriendJoin
@@ -3291,8 +3295,22 @@ class App:
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
             if friend_restart is not None:
+                if not product.join_sync_enabled():
+                    raise ValueError("Автоматическая сверка при входе отключена.")
                 friend_restart.verify(pro, mode, target)
             lan_189 = friend_restart is not None and friend_restart.lan_189
+            if "vanilla18Guest" in p:
+                # A distinct user choice before launch. Neither the server nor
+                # any mod can choose a client, a path or a remote address.
+                if (p["vanilla18Guest"] is not True or not product.profile().development
+                        or mode != "local" or pro["version"] != "1.8" or pro["loader"] != "vanilla"
+                        or friend_restart is not None or join_id is not None or guest_id is not None
+                        or allow_without_steam or not steam_lan.eligible("1.8", "vanilla")
+                        or not steam_lan.eligible("1.8.9", "vanilla")):
+                    raise ValueError("Этот сетевой запуск доступен только для локального профиля Vanilla 1.8.")
+                if self.profile_running(pro["id"]):
+                    raise ValueError("Сначала закрой запущенное окно этой сборки.")
+                lan_189 = True
             guest_manifest = None
             appearance_service, appearance_primary = None, None
             if (self.run_snapshots is not None and mode in {"local", "direct"}
@@ -3328,6 +3346,8 @@ class App:
                 nonlocal guest_manifest
                 # Re-read after waiting for another launcher's file operation.
                 pro.update(s.profile(pro["id"]))
+                if lan_189 and (pro["version"], pro["loader"]) != ("1.8", "vanilla"):
+                    raise ValueError("Сборка изменилась. Выбери Vanilla 1.8.")
                 if pro["id"] in self.care.recovery_errors:
                     raise ValueError(self.care.recovery_errors[pro["id"]])
                 if guest_id is not None:
@@ -3357,7 +3377,7 @@ class App:
                         folder = game_runs.prepare(s.root, pro["id"], source, slot, status, share_worlds=True)
                     with self.process_lock:
                         self.launch_runs[run_id] = {"profile": pro["id"], "folder": folder, "slot": slot}
-                        if product.profile().development and mode in ("local", "direct") and guest_id is None:
+                        if product.join_sync_enabled() and mode in ("local", "direct") and guest_id is None:
                             self.launch_runs[run_id].update(joinPlayer=target, joinMode=mode, lan189=lan_189,
                                 returnToWorld=friend_restart.resume if friend_restart else None)
                     return launch_claimed(status, run_id, folder, slot)
@@ -3395,20 +3415,24 @@ class App:
                     mode=mode, status=status, notify=self.experience.notify,
                 )
                 if lan_189:
-                    # Both official clients use protocol 47. Keep the Steam selection,
-                    # world nonce and profile bound to 1.8. Only the guest JVM gets
-                    # the patch release and its own game directory. No auth changes.
+                    # Both clients use protocol 47. The invitation is for a 1.8
+                    # world. Use the actual patch version for all JVM bindings.
+                    # Ordinary Play and the host never touch this directory.
                     status("Готовим Vanilla 1.8.9 для входа в мир 1.8…")
                     cache = s.root / "game-cache"
                     installed = game.install(client_version, "vanilla", cache, folder, status)
                     prepared = game.prepare_launch(cache, folder, expected_installed=installed,
                                                    expected_version=client_version, expected_loader="vanilla")
                     def before_lan_start():
-                        friend_restart.verify(s.profile(pro["id"]), mode, target)
+                        selected = s.profile(pro["id"])
+                        if (selected["version"], selected["loader"]) != ("1.8", "vanilla"):
+                            raise ValueError("Сборка изменилась. Выбери Vanilla 1.8.")
+                        if friend_restart is not None:
+                            friend_restart.verify(selected, mode, target)
                         if game_runs.vanilla_189_guest(s.root, pro["id"]) != folder:
                             raise ValueError("Папка сетевого клиента изменилась.")
                         skin_network.enforce_privacy(s, folder)
-                    status("Возвращаемся в мир друга на совместимом клиенте 1.8.9…")
+                    status("Запускаем сетевой клиент Vanilla 1.8.9…")
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory_for_launch(), status=status,
                         before_start=before_lan_start, prepared=prepared, require_lan=True,
@@ -3567,8 +3591,8 @@ class App:
 
             return self.start_job(play, profile=pro["id"],
                                   job_data={"action": "play", "profileId": pro["id"],
-                                            **({"kind": "lan-guest" if lan_189 else "friend-mods"}
-                                               if friend_restart else {}),
+                                            **({"kind": "lan-guest"} if lan_189 else
+                                               {"kind": "friend-mods"} if friend_restart else {}),
                                             **({"roomJoinId": join_id} if join_id is not None else {}),
                                             **({"guestPreparationId": guest_id} if guest_id is not None else {})},
                                   allow_running=True,

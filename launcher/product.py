@@ -21,6 +21,15 @@ MAX_METADATA_BYTES = 4096
 # re-enable the Development launcher peer services.
 DEVELOPMENT_FRIENDS_ENABLED = False
 
+# In-game mod exchange changes the Steam discovery protocol and adds
+# another native session on e4steam. Keep it out of the recovery build.
+# Manual, pre-launch exchange by code is a separate user action.
+DEVELOPMENT_JOIN_SYNC_ENABLED = False
+
+
+def join_sync_enabled():
+    return DEVELOPMENT_JOIN_SYNC_ENABLED and profile().development
+
 
 @dataclass(frozen=True)
 class ProductProfile:

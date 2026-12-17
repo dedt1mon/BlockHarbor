@@ -206,6 +206,26 @@ class Chat(unittest.TestCase):
                 self.assertEqual(joins[version]["joinMode"], "constructor")
                 self.assertEqual(joins[version]["ServerData"], server_data)
 
+    def test_vanilla_19_to_116_lan_constructor_catalog(self):
+        # Checked against each publisher JAR's JoinScreen, ConnectScreen and LAN entry.
+        joins = json.loads((lan_chat._ROOT / "java/vanilla_lan/join_bindings.json").read_bytes())
+        names = {
+            9: ("bkx", "bku", "bku", "bkv", "bkv"),
+            10: ("blq", "blq", "blq"),
+            11: ("bnr", "bnt", "bnt"),
+            12: ("bsc", "bse", "bse"),
+            13: ("cqy", "cri", "crj"),
+            14: ("dho", "dhq", "dhq", "dhu", "dki"),
+            15: ("dnr", "dnr", "dnu"),
+            16: ("dys", "dys", "dwr", "dwr", "dwz", "dwz"),
+        }
+        for minor, data_types in names.items():
+            for release, name in enumerate(data_types):
+                version = f"1.{minor}" + (f".{release}" if release else "")
+                with self.subTest(version=version):
+                    self.assertEqual(joins[version]["joinMode"], "constructor")
+                    self.assertEqual(joins[version].get("ServerData"), name)
+
     def test_corrupt_or_unpinned_client_and_public_release_do_not_get_adapter(self):
         cache = self.tmp / "cache"
         client = cache / "versions/1.20.1/1.20.1.jar"

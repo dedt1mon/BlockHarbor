@@ -1,7 +1,7 @@
 {
   "file": "bundled/execution/blockharbor-vanilla-lan.jar",
-  "size": 516193,
-  "sha256": "73b459dec34615de60a07a14f503a68e2ac7da9a72a2461f7a951fd092d46554",
+  "size": 516628,
+  "sha256": "c27f116ab0f16d525a0f6d5b7db78f6f687906b06e5f04250b1163ea6de1f741",
   "sourceSha256": {
     "java/vanilla_lan/src/blockharbor/lan/ClientBindings.java": "0112e79ebc8d5aef03848fc1c21240f88c5a09ede5e014e1e49421575226dc26",
     "java/vanilla_lan/src/blockharbor/lan/GameOverlay.java": "fb2354b4a8a4b2bc0431c83c6fe5b2436d3858155f873b6510efc3fbe9c3c81b",
@@ -9,7 +9,7 @@
     "java/vanilla_lan/src/blockharbor/lan/LanAgent.java": "88eca48b5e30955d73b9f16d2d09f8a64fb5b6081f5ce4a70fb0534afaadc586",
     "java/vanilla_lan/src/blockharbor/lan/LanSession.java": "234e2a95f89b5bce46c9a8117365951635fdf4bc0441d8dcb1eab7fc8d447cd0",
     "java/vanilla_lan/src/blockharbor/lan/LoaderBridge.java": "c6d1270a9a7fa2b7f485948c10d3f5a0c66ed0d80d71c7d14b09ed9d1c8134f0",
-    "java/vanilla_lan/join_bindings.json": "309016be4170c5a5c73fc1ec52ae17f5b7b224392c7da848abcb04a731ae9efb",
+    "java/vanilla_lan/join_bindings.json": "3d4603bcb8d5dc54b8880316d45165a83ecb6b42d9a8837db665149009980c07",
     "java/vanilla_lan/ASM-LICENSE.txt": "3d590b383ac641d856851775ed49145923207961efa6a8230393505f747a53c7",
     "tools/build_vanilla_lan.py": "742ec86add0de4daeb7cadcbf63547ad5901e51a437c9cafdcaef5969cf19a17"
   },

@@ -33,7 +33,11 @@ jobs:
         run: go test -count=1 -timeout=2m -v -run 'TestWindows(WizardSeason|SQLiteSkinKeys)' ./...
       - name: Install pinned launcher and UI test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
-      - name: Check actual Development pre-login adapter in an isolated JVM
+      - name: Verify normal Play, direct e4steam and Steam LAN invitations without in-game mod sync
+        env:
+          PYTHONUTF8: '1'
+        run: python -m unittest -v tests.test_steam_recovery_launch tests.test_steam_recovery_modern tests.test_steam_recovery_transport tests.test_steam_lan_link tests.test_steam_lan tests.test_steam_invites tests.test_steam_lan_recovery tests.test_lan_skins tests.test_stable_lan_consent
+      - name: Exercise archived pre-login adapter separately in an isolated JVM
         run: python tools/build_friend_sync.py --test
       - name: Check login ownership, world selection, mod publication and clean game shutdown
         env:
@@ -64,7 +68,7 @@ jobs:
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           $out = Join-Path $env:RUNNER_TEMP 'season-artifact'
           New-Item -ItemType Directory -Path $out | Out-Null
-          $setup = Join-Path $out "BlockHarbor-Development-Rejoin-Setup-$version.exe"
+          $setup = Join-Path $out "BlockHarbor-Development-SteamFix-Setup-$version.exe"
           $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
           $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
           $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
@@ -104,7 +108,7 @@ jobs:
       - name: Retain only the tested Development setup, reports and checksum
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: BlockHarbor-Development-Friends
+          name: BlockHarbor-Development-SteamFix
           path: ${{ runner.temp }}/season-artifact/
           compression-level: 0
           if-no-files-found: error

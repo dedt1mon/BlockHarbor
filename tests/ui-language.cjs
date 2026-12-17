@@ -332,12 +332,12 @@ test("stable privacy settings stay collapsed and reflect the retained choices", 
   assert.doesNotMatch(html, /privacyPrivateMods/);
 });
 
-test("Development offers a single localised opt-in for automatic mod sharing", () => {
+test("Development offers a single localised opt-in for mod sharing by code", () => {
   const h=languageHarness();
   h.run('state.buildProfile="development"; state.privacyControls=false');
   const html=h.run('generalSettings()');
   assert.match(html,/<details class="launch-privacy"><summary>Приватность<\/summary>/);
-  assert.match(html,/autocomplete="off" id="privacyPrivateMods">Автоматически отправлять и устанавливать приватные моды через Steam<\/label>/);
+  assert.match(html,/autocomplete="off" id="privacyPrivateMods">Обмениваться приватными модами через Steam при сверке по коду<\/label>/);
   assert.doesNotMatch(html,/privacySteam|privacySkin/);
   assert.doesNotMatch(h.run('state.allowPrivateMods="true"; generalSettings()'), /id="privacyPrivateMods" checked/);
   for (const {code} of i18n.languages) {

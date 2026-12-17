@@ -18,6 +18,8 @@ class LaunchCase(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "BlockHarbor-Dev"
+        # Experimental handoff stays covered independently of the shipping mode.
+        self.enterContext(patch.object(product, "DEVELOPMENT_JOIN_SYNC_ENABLED", True))
         self.enterContext(patch.object(product, "_identity", product.make_identity("development", "a" * 40)))
         self.enterContext(patch("launcher.aliases.ensure_skin_support"))
         self.enterContext(patch("launcher.e4steam.ensure"))

@@ -501,3 +501,26 @@ test("new builds list releases first, then snapshots and legacy versions, retain
   assert.equal(html.match(/ selected>/g).length, 1);
   assert.doesNotMatch(html, /optgroup/);
 });
+
+test("only the explicit local 1.8 guest button requests a separate patch client", async () => {
+  const h = harness();
+  h.run(`Object.assign(state, {buildProfile:"development", mode:"local", roomFeaturesEnabled:false});
+    Object.assign(state.profiles[0], {version:"1.8",loader:"vanilla"});`);
+  h.steam({supported:true, vanilla18Guest:true});
+  h.context.reply = {supported:true};
+  assert.match(h.run("playControls()"), /data-act="vanilla18Guest"/);
+  await h.run("dispatch('vanilla18Guest')");
+  await h.run("dispatch('play')");
+  assert.deepEqual(JSON.parse(JSON.stringify(h.actions)), [
+    {action:"play",data:{id:"one",allowWithoutSteam:false,vanilla18Guest:true}},
+    {action:"play",data:{id:"one",allowWithoutSteam:false}},
+  ]);
+  for (const change of ["state.mode='direct'", "state.mode='prism'", "state.buildProfile='stable'",
+      "state.steam.vanilla18Guest=false", "state.profiles[0].loader='forge'", "state.profiles[0].version='1.16.2'"]) {
+    h.run("Object.assign(state, {mode:'local',buildProfile:'development'}); state.steam.vanilla18Guest=true;" +
+      "Object.assign(state.profiles[0], {version:'1.8',loader:'vanilla'});" + change);
+    assert.doesNotMatch(h.run("playControls()"),/data-act="vanilla18Guest"/);
+    await h.run("dispatch('vanilla18Guest')");
+    assert.equal(h.actions.length,2);
+  }
+});

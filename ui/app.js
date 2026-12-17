@@ -427,6 +427,9 @@ function playControls() {
   return (
     '<div class="play-controls">' +
     btn("play", (bhAppText("Играть")), "play", "main") +
+    (state.buildProfile === "development" && localMode() && state.steam?.vanilla18Guest === true
+      && active()?.version === "1.8" && active()?.loader === "vanilla"
+      ? btn("vanilla18Guest", bhAppText("К другу · 1.8.9"), "users", "secondary") : "") +
     "</div>"
   );
 }
@@ -440,6 +443,11 @@ function updatePlayButtons() {
   );
   const enableSteam = document.querySelector('[data-act="enableSteam"]');
   if (enableSteam) enableSteam.disabled = unavailable || claimed;
+  const guest18 = document.querySelector('[data-act="vanilla18Guest"]');
+  if (guest18) {
+    guest18.disabled = unavailable || claimed;
+    guest18.title = bhAppText("Войти в мир 1.8 через отдельный сетевой клиент 1.8.9");
+  }
   document.querySelectorAll('[data-act="play"]').forEach((button) => {
     if (button.disabled !== unavailable) button.disabled = unavailable;
     button.title = unavailable
@@ -3862,7 +3870,7 @@ function launchPrivacySettings(general) {
   if (state.buildProfile === "development") {
     controls = '<label class="inline-check"><input type="checkbox" autocomplete="off" id="privacyPrivateMods"' +
       ((general.allowPrivateMods ?? state.allowPrivateMods) === true ? ' checked' : '') + '>' +
-      esc(bhAppText("Автоматически отправлять и устанавливать приватные моды через Steam")) + '</label>';
+      esc(bhAppText("Обмениваться приватными модами через Steam при сверке по коду")) + '</label>';
   } else if (state.buildProfile === "stable" && state.privacyControls === true) {
     controls = '<label class="inline-check"><input type="checkbox" id="privacySteam"' +
       ((general.steamAutoStart ?? state.steamAutoStart) ? ' checked' : '') + '>' +
@@ -4253,7 +4261,7 @@ function createBox(preferredLoader = "forge") {
   loadBuildSteamNote(form);
   loadReleases();
 }
-async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () => state.active === id && view === "home"} = {}) {
+async function startPlayRequest(id, {guestPreparationId = null, vanilla18Guest = false, isCurrent = () => state.active === id && view === "home"} = {}) {
   if (playSubmission || pendingPlayJob || selectingBuild || state.job?.busy || state.preparingProfiles?.includes(id) ||
       !state.profiles?.some(profile => profile.id === id) || !isCurrent()) return;
   playSubmission = true;
@@ -4265,6 +4273,9 @@ async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () =
     await window.ProfileUI?.flushProfile();
     if (!isCurrent()) return;
     const selected = state.profiles.find(profile => profile.id === id);
+    if (vanilla18Guest && (guestPreparationId || !localMode() || state.buildProfile !== "development" ||
+        state.steam?.vanilla18Guest !== true || selected?.version !== "1.8" || selected.loader !== "vanilla" ||
+        profileRunCount(id))) return;
     const matrix = hasRoomFeatures() && state.active === id &&
       globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
     const manualTcp = Boolean(selected?.version === "1.21.1" && selected.loader === "vanilla" &&
@@ -4274,6 +4285,7 @@ async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () =
     const confirmation = await confirmSteamCompatibility({id}, {isCurrent, manualTcp});
     if (!confirmation || !isCurrent()) return;
     return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam,
+      ...(vanilla18Guest ? {vanilla18Guest: true} : {}),
       ...(guestPreparationId ? {guestPreparationId} : {})});
   } finally { playSubmission = false; updatePlayButtons(); updateRunSnapshotCopyButtons(); }
 }
@@ -4641,6 +4653,7 @@ async function dispatch(action) {
       kind = "mods";
       return navigateFresh("addons");
     case "play": return startPlayRequest(state.active);
+    case "vanilla18Guest": return startPlayRequest(state.active, {vanilla18Guest: true});
     case "versions":
       return loadReleases(true);
     case "useVanilla": {

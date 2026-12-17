@@ -2,6 +2,7 @@
   "1.10": {
     "ConnectScreen": "bfa",
     "JoinScreen": "bhj",
+    "ServerData": "blq",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bln",
@@ -18,6 +19,7 @@
   "1.10.1": {
     "ConnectScreen": "bfa",
     "JoinScreen": "bhj",
+    "ServerData": "blq",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bln",
@@ -26,6 +28,7 @@
   "1.10.2": {
     "ConnectScreen": "bfa",
     "JoinScreen": "bhj",
+    "ServerData": "blq",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bln",
@@ -34,6 +37,7 @@
   "1.11": {
     "ConnectScreen": "bgt",
     "JoinScreen": "bjd",
+    "ServerData": "bnr",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bno",
@@ -50,6 +54,7 @@
   "1.11.1": {
     "ConnectScreen": "bgv",
     "JoinScreen": "bjf",
+    "ServerData": "bnt",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bnq",
@@ -58,6 +63,7 @@
   "1.11.2": {
     "ConnectScreen": "bgv",
     "JoinScreen": "bjf",
+    "ServerData": "bnt",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bnq",
@@ -83,6 +89,7 @@
   "1.12.1": {
     "ConnectScreen": "bkr",
     "JoinScreen": "bnf",
+    "ServerData": "bse",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bsb",
@@ -99,6 +106,7 @@
   "1.12.2": {
     "ConnectScreen": "bkr",
     "JoinScreen": "bnf",
+    "ServerData": "bse",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bsb",
@@ -107,6 +115,7 @@
   "1.13": {
     "ConnectScreen": "ciz",
     "JoinScreen": "clm",
+    "ServerData": "cqy",
     "joinMode": "constructor",
     "levelField": "g",
     "levelType": "cqv",
@@ -115,6 +124,7 @@
   "1.13.1": {
     "ConnectScreen": "cjj",
     "JoinScreen": "clw",
+    "ServerData": "cri",
     "joinMode": "constructor",
     "levelField": "g",
     "levelType": "crf",
@@ -123,6 +133,7 @@
   "1.13.2": {
     "ConnectScreen": "cjk",
     "JoinScreen": "clx",
+    "ServerData": "crj",
     "joinMode": "constructor",
     "levelField": "g",
     "levelType": "crg",
@@ -131,6 +142,7 @@
   "1.14": {
     "ConnectScreen": "cyu",
     "JoinScreen": "dbw",
+    "ServerData": "dho",
     "joinMode": "constructor",
     "levelField": "h",
     "levelType": "dhl",
@@ -147,6 +159,7 @@
   "1.14.1": {
     "ConnectScreen": "cyw",
     "JoinScreen": "dby",
+    "ServerData": "dhq",
     "joinMode": "constructor",
     "levelField": "h",
     "levelType": "dhn",
@@ -163,6 +176,7 @@
   "1.14.2": {
     "ConnectScreen": "cyw",
     "JoinScreen": "dby",
+    "ServerData": "dhq",
     "joinMode": "constructor",
     "levelField": "h",
     "levelType": "dhn",
@@ -187,6 +201,7 @@
   "1.14.3": {
     "ConnectScreen": "cza",
     "JoinScreen": "dcc",
+    "ServerData": "dhu",
     "joinMode": "constructor",
     "levelField": "h",
     "levelType": "dhr",
@@ -211,6 +226,7 @@
   "1.14.4": {
     "ConnectScreen": "dbo",
     "JoinScreen": "deq",
+    "ServerData": "dki",
     "joinMode": "constructor",
     "levelField": "g",
     "levelType": "dkf",
@@ -227,6 +243,7 @@
   "1.15": {
     "ConnectScreen": "dfb",
     "JoinScreen": "die",
+    "ServerData": "dnr",
     "joinMode": "constructor",
     "levelField": "q",
     "levelType": "dnl",
@@ -259,6 +276,7 @@
   "1.15.1": {
     "ConnectScreen": "dfb",
     "JoinScreen": "die",
+    "ServerData": "dnr",
     "joinMode": "constructor",
     "levelField": "q",
     "levelType": "dnl",
@@ -291,6 +309,7 @@
   "1.15.2": {
     "ConnectScreen": "dfd",
     "JoinScreen": "dig",
+    "ServerData": "dnu",
     "joinMode": "constructor",
     "levelField": "q",
     "levelType": "dno",
@@ -307,6 +326,7 @@
   "1.16": {
     "ConnectScreen": "dpq",
     "JoinScreen": "dta",
+    "ServerData": "dys",
     "allowsMultiplayer": "s",
     "joinMode": "constructor",
     "levelField": "r",
@@ -334,6 +354,7 @@
   "1.16.1": {
     "ConnectScreen": "dpq",
     "JoinScreen": "dta",
+    "ServerData": "dys",
     "allowsMultiplayer": "s",
     "joinMode": "constructor",
     "levelField": "r",
@@ -410,6 +431,7 @@
   "1.16.3": {
     "ConnectScreen": "dnq",
     "JoinScreen": "dqz",
+    "ServerData": "dwr",
     "allowsMultiplayer": "s",
     "joinMode": "constructor",
     "levelField": "r",
@@ -446,6 +468,7 @@
   "1.16.4": {
     "ConnectScreen": "dnt",
     "JoinScreen": "drc",
+    "ServerData": "dwz",
     "allowsMultiplayer": "s",
     "joinMode": "constructor",
     "levelField": "r",
@@ -482,6 +505,7 @@
   "1.16.5": {
     "ConnectScreen": "dnt",
     "JoinScreen": "drc",
+    "ServerData": "dwz",
     "allowsMultiplayer": "s",
     "joinMode": "constructor",
     "levelField": "r",
@@ -1417,6 +1441,7 @@
   "1.9": {
     "ConnectScreen": "bei",
     "JoinScreen": "bgr",
+    "ServerData": "bkx",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bku",
@@ -1433,6 +1458,7 @@
   "1.9.1": {
     "ConnectScreen": "bef",
     "JoinScreen": "bgo",
+    "ServerData": "bku",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bkr",
@@ -1441,6 +1467,7 @@
   "1.9.2": {
     "ConnectScreen": "bef",
     "JoinScreen": "bgo",
+    "ServerData": "bku",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bkr",
@@ -1449,6 +1476,7 @@
   "1.9.3": {
     "ConnectScreen": "beg",
     "JoinScreen": "bgp",
+    "ServerData": "bkv",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bks",
@@ -1457,6 +1485,7 @@
   "1.9.4": {
     "ConnectScreen": "beg",
     "JoinScreen": "bgp",
+    "ServerData": "bkv",
     "joinMode": "constructor",
     "levelField": "f",
     "levelType": "bks",

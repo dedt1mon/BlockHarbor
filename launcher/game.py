@@ -1774,7 +1774,7 @@ def _start_java(
         if require_lan and lan_channel is None:
             raise ValueError("Не удалось проверить клиент для входа по локальной сети. Повтори запуск.")
         if (matching_id and lan_channel is None and loader in ("forge", "fabric", "quilt", "neoforge")
-                and product.profile().development and join_context is None):
+                and product.join_sync_enabled() and join_context is None):
             from . import friend_adapter
             try:
                 friend_channel = friend_adapter.prepare(instance, natives, game_version, loader, revision)

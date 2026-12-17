@@ -20,17 +20,9 @@
     "ja": "ゲームを起動する前に、フレンドにワンタイムコードを送るか、フレンドのコードを入力して不足している MOD をインストールします。Minecraft のバージョンと MOD ローダーは同じものを選んでください。",
     "ar": "قبل تشغيل اللعبة، أرسل رمزًا يُستخدم مرة واحدة إلى صديقك أو أدخل رمزه لتثبيت التعديلات الناقصة. يجب أن يتطابق إصدار Minecraft ومحمّل التعديلات."
   },
-  "Автоматически отправлять и устанавливать приватные моды через Steam": {
-    "en": "Automatically send and install private mods via Steam",
-    "de": "Private Mods automatisch über Steam senden und installieren",
-    "es": "Enviar e instalar automáticamente mods privados a través de Steam",
-    "fr": "Envoyer et installer automatiquement les mods privés via Steam",
-    "pt-BR": "Enviar e instalar mods privados automaticamente pelo Steam",
-    "pl": "Automatycznie wysyłaj i instaluj prywatne mody przez Steam",
-    "zh-CN": "通过 Steam 自动发送并安装私有模组",
-    "ja": "Steam 経由で非公開 MOD を自動送信・インストールする",
-    "ar": "إرسال التعديلات الخاصة وتثبيتها تلقائيًا عبر Steam"
-  },
+  "К другу · 1.8.9": {"en": "Join friend · 1.8.9", "de": "Zum Freund · 1.8.9", "es": "Unirse · 1.8.9", "fr": "Rejoindre · 1.8.9", "pt-BR": "Entrar · 1.8.9", "pl": "Dołącz · 1.8.9", "zh-CN": "加入好友 · 1.8.9", "ja": "フレンドに参加 · 1.8.9", "ar": "انضم إلى صديق · 1.8.9"},
+  "Войти в мир 1.8 через отдельный сетевой клиент 1.8.9": {"en": "Join a 1.8 world using a separate 1.8.9 client", "de": "Einer 1.8-Welt mit einem separaten 1.8.9-Client beitreten", "es": "Entrar en un mundo 1.8 con un cliente 1.8.9 independiente", "fr": "Rejoindre un monde 1.8 avec un client 1.8.9 séparé", "pt-BR": "Entrar em um mundo 1.8 com um cliente 1.8.9 separado", "pl": "Dołącz do świata 1.8 za pomocą osobnego klienta 1.8.9", "zh-CN": "使用独立的 1.8.9 客户端加入 1.8 世界", "ja": "別の 1.8.9 クライアントで 1.8 のワールドに参加", "ar": "انضم إلى عالم 1.8 باستخدام عميل 1.8.9 منفصل"},
+  "Обмениваться приватными модами через Steam при сверке по коду": {"en": "Share private mods via Steam when syncing by code", "de": "Private Mods beim Abgleich per Code über Steam austauschen", "es": "Compartir mods privados por Steam al sincronizar con código", "fr": "Échanger les mods privés via Steam lors de la synchronisation par code", "pt-BR": "Compartilhar mods privados pelo Steam ao sincronizar por código", "pl": "Wymieniaj prywatne mody przez Steam podczas synchronizacji kodem", "zh-CN": "通过代码同步时使用 Steam 交换私有模组", "ja": "コードで同期するときに Steam で非公開 MOD を共有", "ar": "تبادل التعديلات الخاصة عبر Steam عند المزامنة بالرمز"},
   "Доустанавливаем моды": {"en":"Installing missing mods","de":"Fehlende Mods installieren","es":"Instalando mods que faltan","fr":"Installation des mods manquants","pt-BR":"Instalando mods ausentes","pl":"Instalowanie brakujących modów","zh-CN":"正在安装缺少的模组","ja":"不足しているMODをインストール中","ar":"تثبيت الإضافات الناقصة"},
   "Время года": {"en": "Season", "de": "Jahreszeit", "es": "Estación del año", "fr": "Saison", "pt-BR": "Estação do ano", "pl": "Pora roku", "zh-CN": "季节", "ja": "季節", "ar": "الفصل"},
   "Авто": {"en": "Auto", "de": "Automatisch", "es": "Automático", "fr": "Auto", "pt-BR": "Automático", "pl": "Automatycznie", "zh-CN": "自动", "ja": "自動", "ar": "تلقائي"},

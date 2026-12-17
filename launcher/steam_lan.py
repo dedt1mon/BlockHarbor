@@ -460,6 +460,11 @@ class GameLan:
                     entries = link.tick(host, listening=observer.menu or False, discover=browsing)
                     if sync:
                         sync.step(link, observer, entries, now)
+                        if sync.transfer is not None:
+                            # Play now owns the transfer's cancellation. The
+                            # old JVM and its observer will go away during it.
+                            sync.transfer.drain(link)
+                            return
                     if channel and link.joining():
                         link.dispatch(channel)
                     elif channel and joining:

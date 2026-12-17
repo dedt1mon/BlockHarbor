@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -42,6 +43,41 @@ def downloads_directory():
     return folder
 
 
+def _candidates(folder, filename):
+    stem, suffix = Path(filename).stem, Path(filename).suffix
+    for number in range(10000):
+        tail = (f" ({number})" if number else "") + suffix
+        yield folder / (stem[:180 - len(tail)] + tail)
+    raise OSError("В папке «Загрузки» слишком много файлов с таким именем.")
+
+
+def _publish_verified(folder, filename, payload):
+    # Keep the final name invisible to readers until all bytes are durable
+    # and verified. Never replace an earlier export, even on a concurrent save.
+    descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=".blockharbor-", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w+b") as target:
+            target.write(payload)
+            target.flush()
+            os.fsync(target.fileno())
+            target.seek(0)
+            if target.read(len(payload) + 1) != payload:
+                raise OSError("Неполная запись файла.")
+        for candidate in _candidates(folder, filename):
+            try:
+                if os.name == "nt":
+                    os.rename(temporary, candidate)  # Windows refuses to replace.
+                    temporary = None
+                else:
+                    os.link(temporary, candidate)
+            except FileExistsError:
+                continue
+            return candidate
+    finally:
+        if temporary is not None:
+            os.unlink(temporary)
+
+
 def _save_stream(filename, source):
     clean_filename(filename)
     if platforms.flatpak():
@@ -56,10 +92,7 @@ def _save_stream(filename, source):
             os.fsync(target.fileno())
         return candidate
     folder = downloads_directory()
-    stem, suffix = Path(filename).stem, Path(filename).suffix
-    for number in range(10000):
-        tail = (f" ({number})" if number else "") + suffix
-        candidate = folder / (stem[:180 - len(tail)] + tail)
+    for candidate in _candidates(folder, filename):
         try:
             target = candidate.open("xb")
         except FileExistsError:
@@ -73,12 +106,15 @@ def _save_stream(filename, source):
         except BaseException:
             candidate.unlink(missing_ok=True)
             raise
-    raise OSError("В папке «Загрузки» слишком много файлов с таким именем.")
 
 
-def save_to_downloads(filename: str, payload: bytes) -> Path:
+def save_to_downloads(filename: str, payload: bytes, *, atomic=False) -> Path:
     if not isinstance(payload, bytes):
         raise TypeError("Для сохранения нужны байты файла.")
+    if atomic and not platforms.flatpak():
+        clean_filename(filename)
+        return _publish_verified(downloads_directory(), filename, payload)
+    # Flatpak grants access to a single chosen destination, not its parent.
     return _save_stream(filename, io.BytesIO(payload))
 
 

@@ -4,6 +4,7 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Доустановить моды": {"en":"Install missing mods","de":"Fehlende Mods installieren","es":"Instalar mods faltantes","fr":"Installer les mods manquants","pt-BR":"Instalar mods ausentes","pl":"Doinstaluj mody","zh-CN":"安装缺少的模组","ja":"不足するMODをインストール","ar":"تثبيت التعديلات الناقصة"},
   "Сверить моды": {"en":"Sync mods","de":"Mods abgleichen","es":"Sincronizar mods","fr":"Synchroniser les mods","pt-BR":"Sincronizar mods","pl":"Synchronizuj mody","zh-CN":"同步模组","ja":"MOD を同期","ar":"مزامنة التعديلات"},
   "Код друга": {"en":"Friend’s code","de":"Code des Freundes","es":"Código de tu amigo","fr":"Code de ton ami","pt-BR":"Código do amigo","pl":"Kod znajomego","zh-CN":"好友的代码","ja":"フレンドのコード","ar":"رمز الصديق"},
   "Получить моды": {"en":"Get mods","de":"Mods beziehen","es":"Obtener mods","fr":"Recevoir les mods","pt-BR":"Receber mods","pl":"Pobierz mody","zh-CN":"获取模组","ja":"MOD を取得","ar":"استلام التعديلات"},

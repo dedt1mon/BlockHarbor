@@ -33,11 +33,13 @@ jobs:
         run: go test -count=1 -timeout=2m -v -run 'TestWindows(WizardSeason|SQLiteSkinKeys)' ./...
       - name: Install pinned launcher and UI test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Check actual Development pre-login adapter in an isolated JVM
+        run: python tools/build_friend_sync.py --test
       - name: Check login ownership, world selection, mod publication and clean game shutdown
         env:
           PYTHONUTF8: '1'
           BH_MAX_PRIVATE: '1'
-        run: python -m unittest -v tests.test_friend_window tests.test_lan_login tests.test_friend_mods tests.test_steam_mod_sync tests.test_friend_world_title tests.test_friend_restart tests.test_private_mods tests.test_friend_preflight tests.test_large_manifest tests.test_large_private_sync tests.test_installer_seasons tests.test_installer_localization tests.test_installer_package tests.test_season_preferences
+        run: python -m unittest -v tests.test_friend_window tests.test_friend_session tests.test_friend_adapter tests.test_build_error_export tests.test_build_errors tests.test_lan_login tests.test_friend_mods tests.test_steam_mod_sync tests.test_friend_world_title tests.test_friend_restart tests.test_private_mods tests.test_friend_preflight tests.test_large_manifest tests.test_large_private_sync tests.test_installer_seasons tests.test_installer_localization tests.test_installer_package tests.test_season_preferences
       - name: Verify catalog downloads on real Modrinth files without running any JAR
         env:
           PYTHONUTF8: '1'
@@ -62,7 +64,7 @@ jobs:
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           $out = Join-Path $env:RUNNER_TEMP 'season-artifact'
           New-Item -ItemType Directory -Path $out | Out-Null
-          $setup = Join-Path $out "BlockHarbor-Development-AutoMods-Setup-$version.exe"
+          $setup = Join-Path $out "BlockHarbor-Development-Rejoin-Setup-$version.exe"
           $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
           $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
           $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'

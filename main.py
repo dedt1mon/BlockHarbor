@@ -527,6 +527,8 @@ class App:
             if downloads:
                 cleanup(downloads.close)
             for run in tuple(getattr(self, "launch_runs", {}).values()):
+                if run.get("friendAdapter"):
+                    cleanup(run["friendAdapter"].close)
                 if run.get("steamLan"):
                     cleanup(lambda: run["steamLan"].close(timeout=remaining(0.5)))
             room_exchange = getattr(self, "room_exchange", None)
@@ -843,7 +845,7 @@ class App:
         preflight = False
         if product.profile().development and active:
             from launcher import friend_preflight
-            preflight = friend_preflight.eligible(version, loader)
+            preflight = friend_preflight.manual_supported(version, loader)
         configured = settings.get("memory", "auto")
         estimated = automatic_heap()
         return {
@@ -1036,6 +1038,26 @@ class App:
                 retro = getattr(process, "blockharbor_retro_skins", None) if not prism else None
                 if retro is not None:
                     retro.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
+                launch = self.launch_runs[run_id]
+
+                def restart(resume, original, still_selected):
+                    from launcher.friend_join import Restart
+                    request = Restart(run_id, process, profile, launch["folder"], launch["joinPlayer"],
+                                      launch["joinMode"], resume, original)
+                    request.schedule(self, still_selected)
+
+                adapter = getattr(process, "blockharbor_friend", None) if not prism else None
+                if adapter is not None and product.profile().development:
+                    identity = self.coordinator.claims.get(run_id, {}).get("process")
+                    if identity and "joinPlayer" in launch and launch.get("slot") == 0:
+                        try:
+                            adapter.attach(self, process, identity, profile, launch["folder"], restart,
+                                           launch.pop("returnToWorld", None))
+                            launch["friendAdapter"] = adapter
+                        except (OSError, ValueError, RuntimeError):
+                            adapter.close()
+                    else:
+                        adapter.close()
                 if steam_lan.eligible(profile.get("version"), profile.get("loader")):
                     try:
                         channel = getattr(process, "blockharbor_lan", None) if not prism else None
@@ -1045,16 +1067,10 @@ class App:
                             # revoke sharing in another open launcher window.
                             appearance.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
                         sync = None
-                        launch = self.launch_runs[run_id]
                         if (product.profile().development and channel is not None
                                 and profile.get("loader") in ("forge", "fabric", "quilt", "neoforge", "vanilla")
                                 and "joinPlayer" in launch):
-                            from launcher.friend_join import FriendJoin, Restart
-                            def restart(resume, original, still_selected):
-                                request = Restart(run_id, process, profile, launch["folder"], launch["joinPlayer"],
-                                                  launch["joinMode"], resume, original)
-                                request.schedule(self, still_selected)
-
+                            from launcher.friend_join import FriendJoin
                             identity = self.coordinator.claims.get(run_id, {}).get("process")
                             if identity:
                                 sync = FriendJoin(launch["folder"], profile["version"], profile["loader"],
@@ -1120,12 +1136,20 @@ class App:
     def _game_finished(self, code, name, run_id=""):
         check_missing = False
         run = self.launch_runs.pop(run_id, {})
+        if run.get("friendAdapter"):
+            run["friendAdapter"].close()
         if run.get("steamLan"):
             run["steamLan"].close()
         pid = run.get("profile", run_id)
         slot = run.get("slot", 0)
         if pid:
             started = self.game_started_at.pop(run_id, None)
+            if (not code and started and run.get("folder") and product.profile().development
+                    and (run.get("friendAdapter") or run.get("steamLan")) and not self.closing.is_set()):
+                try:
+                    build_errors.record_world_rejection(self.store, pid, run["folder"], started)
+                except (OSError, ValueError, sqlite3.Error):
+                    pass
             if code and not self.closing.is_set():
                 try:
                     check_missing = build_errors.record_exit(
@@ -3486,6 +3510,10 @@ class App:
                         and record.get("cache") == str(cache.resolve())
                     ) else None
                 prepare_wardrobe(loader_version)
+                if friend_restart is not None:
+                    from launcher.friend_adapter import Selection
+                    if isinstance(friend_restart.resume.selection, Selection):
+                        launch_options["friend_return"] = True
                 memory = memory_for_launch()
                 if mode == "local":
                     if isinstance(skin_result, dict):
@@ -3512,7 +3540,8 @@ class App:
                                             **({"roomJoinId": join_id} if join_id is not None else {}),
                                             **({"guestPreparationId": guest_id} if guest_id is not None else {})},
                                   allow_running=True,
-                                  on_finish=(lambda final: join_service.failed(join_id) if not final.get("ok") else None)
+                                  on_finish=friend_restart.finish if friend_restart is not None else
+                                            (lambda final: join_service.failed(join_id) if not final.get("ok") else None)
                                             if join_service is not None else None)
         elif action in {"folder", "gameRunsFolder"}:
             s.profile(p["id"])

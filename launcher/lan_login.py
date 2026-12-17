@@ -115,7 +115,10 @@ class _Request:
 
     def alive(self):
         return (not self._done.is_set() and self._sock.fileno() >= 0
-                and time.monotonic() < self._deadline)
+                and self.remaining() > 0)
+
+    def remaining(self):
+        return self._deadline - time.monotonic()
 
     def confirmed(self):
         return self.alive() and owns_connection(self._identity, self._sock) and self.alive()

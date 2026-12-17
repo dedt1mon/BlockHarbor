@@ -16,6 +16,22 @@ class BuildErrorsTest(unittest.TestCase):
         self.store = Store(Path(temp.name))
         self.pid = self.store.create("С друзьями", "1.20.1", "forge")
 
+    def test_rejected_connection_is_recorded_without_game_crash_or_chat_input(self):
+        folder = self.store.folder(self.pid)
+        (folder / "logs").mkdir()
+        log = folder / "logs/latest.log"
+        log.write_text("[Render thread/WARN]: [CHAT] mismatched mod channel list\n", encoding="utf-8")
+        build_errors.record_world_rejection(self.store, self.pid, folder, time.time())
+        self.assertEqual(build_errors.history(self.store, self.pid)["groups"], [])
+        log.write_text("[Netty Client IO #3/ERROR] Disconnecting: mismatched mod channel list s-a-secret.steam",
+                       encoding="utf-8")
+        build_errors.record_world_rejection(self.store, self.pid, folder, time.time() + 20)
+        self.assertEqual(build_errors.history(self.store, self.pid)["groups"], [])
+        build_errors.record_world_rejection(self.store, self.pid, folder, time.time())
+        groups = build_errors.history(self.store, self.pid)["groups"]
+        self.assertIn("Доустановить моды", groups[0]["advice"])
+        self.assertNotIn("secret", str(groups))
+
     def test_profile_isolation_grouping_redaction_retention_and_reopen(self):
         other = self.store.create("Вторая", "1.20.1", "forge")
         for i in range(52):

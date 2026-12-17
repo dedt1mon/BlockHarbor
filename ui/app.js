@@ -710,7 +710,9 @@ function addons() {
     (bhAppText('<div class="tabs" aria-label="Содержимое сборки">')) + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">' + esc(bhAppText("Датапаки")) + '</button><button class="'  + (kind === "errors" ? "on" : "") + (bhAppText('" data-kind="errors">Ошибки сборки</button></div>')) +
     (kind === "errors"
       ? '<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>' + esc(bhAppText("Ошибки сборки")) +
-        '</h2><div class="build-error-actions"><button type="button" class="btn" data-experience="exportBuildErrors" data-experience-profile="' +
+        '</h2><div class="build-error-actions">' +
+        (canExchangeMods() ? btn("friendPreflight", bhAppText("Доустановить моды"), "download", "main") : "") +
+        '<button type="button" class="btn" data-experience="exportBuildErrors" data-experience-profile="' +
         esc(p.id) + '" title="' + esc(bhAppText("Сохранить отчёт об ошибках в папку «Загрузки»")) + '" hidden disabled>' +
         ic("upload") + esc(bhAppText("Выгрузить")) + '</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="' +
         esc(p.id) + '" disabled>' + ic("trash") + esc(bhAppText("Очистить")) + '</button></div></div><div data-error-list aria-live="polite">' +
@@ -724,11 +726,10 @@ function addons() {
         btn("add", kind === "mods" ? bhAppText("Добавить мод") : kind === "shaderpacks" ? bhAppText("Добавить шейдер") : bhAppText("Добавить ресурс-пак"), "plus") + btn("openCatalog", (bhAppText("Скачать")), "download", "main") + '</div></div>' +
         (window.BuildCareUI?.content(p, kind, state.contents[kind]) || (bhAppText('<div class="empty">Подготавливаем управление содержимым…</div>'))));
 }
-// Native e4steam owns the Steam connection during play. These builds pair
-// before launch. Keep one-time codes out of notifications and persisted state.
+// Manual recovery for either kind of Steam world. Keep one-time codes out of persisted state.
 let observeModExchange = null;
 function canExchangeMods() {
-  return kind === "mods" && state.buildProfile === "development" && state.steam?.preflight === true;
+  return (kind === "mods" || kind === "errors") && state.buildProfile === "development" && state.steam?.preflight === true;
 }
 function friendCode(value) {
   const text = typeof value === "string" ? value.trim() : "";
@@ -738,7 +739,7 @@ function friendCode(value) {
 function showModExchange() {
   const profile = active(), dialog = $("#dialog");
   if (!canExchangeMods() || view !== "addons" || !profile || dialog.open) return;
-  modal(bhAppText("Сверить моды"),
+  modal(bhAppText(kind === "errors" ? "Доустановить моды" : "Сверить моды"),
     '<section id="modExchange" class="stack"><strong>' + esc(profile.name) + ' · Minecraft ' +
     esc(profile.version) + ' · ' + esc(loaders[profile.loader]) + '</strong>' +
     '<form autocomplete="off" class="stack"><p>' +

@@ -133,6 +133,34 @@ def record_steam(store, pid, reason, message, attempts, hosting, detail=""):
           "BlockHarbor повторяет подключение автоматически.", stage, details)
 
 
+_WORLD_REJECTION = re.compile(
+    r"mismatched mod (?:channel )?list|mismatched (?:mod )?channels?"
+    r"|channels? .{1,360}rejected (?:their |its )?(?:client|server) side version"
+    r"|server requires .{1,220}(?:mods?|channels?) (?:that are )?missing"
+    r"|missing mods? (?:on|from) (?:the )?client|incompatible FML modded server"
+    r"|fml\.menu\.multiplayer\.incompatible|несовместим.{0,35}(?:набор|список) модов", re.I)
+
+
+def record_world_rejection(store, pid, folder, started):
+    # A connection error can return to Multiplayer without crashing the game.
+    # Treat untrusted log messages as diagnostic evidence only, never as an
+    # instruction to install files, close a JVM, or connect to any server.
+    lines = _recent_lines(Path(folder), "logs/latest.log", started)
+    found = [line for line in lines if re.search(r"/(?:ERROR|WARN)\]", line, re.I)
+             and "[CHAT]" not in line and _WORLD_REJECTION.search(line)]
+    if not found:
+        return
+    _save(store, pid, "world-mod-mismatch", "Состав модов при входе в мир различается",
+          "Сверь версию Minecraft и загрузчик. Нажми «Доустановить моды» и введи код друга.",
+          "Вход в сетевую игру", "\n".join("logs/latest.log · " + line[:520] for line in found[-4:]))
+
+
+def record_friend_mods(store, pid, reason):
+    _save(store, pid, "friend-mods", "Не удалось доустановить моды друга",
+          "Закройте Minecraft и нажмите «Доустановить моды» в ошибках сборки. Используйте код друга.",
+          "Проверка модов перед подключением через Steam", reason)
+
+
 def record_dependencies(store, pid, missing, errors):
     """Keep a failed automatic download visible in this build's history only."""
     def requirement(row):

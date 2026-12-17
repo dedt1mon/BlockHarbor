@@ -1,6 +1,8 @@
 """The export reads just the selected build's visible error history."""
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -106,3 +108,59 @@ class Export(unittest.TestCase):
         data, _ = self.save()
         self.assertEqual(data["count"], data["historyLimit"])
         self.assertEqual([row["stage"] for row in data["errors"]], [f"Этап {i}" for i in range(51,1,-1)])
+
+    def test_truncated_temporary_file_never_published_and_retry_preserves_history(self):
+        build_errors.record_operation(self.store, self.pid, "Запуск", "Сетевая ошибка")
+        before = build_errors.history(self.store, self.pid)
+        original = self.downloads / "previous.json"
+        original.write_bytes(b"original")
+
+        def interrupt(fd):
+            self.assertEqual(list(self.downloads.glob("*.json")), [original])
+            os.ftruncate(fd, 115)
+
+        with patch.object(file_exports.os, "fsync", side_effect=interrupt), self.assertRaisesRegex(ValueError, "Загрузки"):
+            self.save()
+        self.assertEqual(list(self.downloads.iterdir()), [original])
+        self.assertEqual(original.read_bytes(), b"original")
+        self.assertEqual(build_errors.history(self.store, self.pid), before)
+        report, _ = self.save()
+        self.assertEqual(len(report["errors"]), 1)
+
+    def test_truncation_after_publication_does_not_report_success(self):
+        build_errors.record_operation(self.store, self.pid, "Запуск", "Сетевая ошибка")
+        before = build_errors.history(self.store, self.pid)
+        publish = file_exports.save_to_downloads
+
+        def truncate(name, payload, **options):
+            path = publish(name, payload, **options)
+            path.write_bytes(payload.split(b'"revision"')[0])
+            return path
+
+        with patch.object(file_exports, "save_to_downloads", side_effect=truncate), \
+                self.assertRaisesRegex(ValueError, "проверить сохранённый отчёт"):
+            self.save()
+        self.assertEqual(build_errors.history(self.store, self.pid), before)
+        self.save()
+
+    def test_parallel_verified_saves_keep_original_and_each_complete_report(self):
+        original = self.downloads / "Сборка.json"
+        original.write_bytes(b"original")
+        payloads = [json.dumps({"errors": [n]}).encode() for n in range(8)]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            paths = list(pool.map(lambda data: file_exports.save_to_downloads(original.name, data, atomic=True), payloads))
+        self.assertEqual([path.read_bytes() for path in paths], payloads)
+        self.assertEqual(original.read_bytes(), b"original")
+        self.assertEqual(set(self.downloads.iterdir()), {original, *paths})
+
+    @unittest.skipIf(os.name == "nt", "Flatpak is Linux only")
+    def test_portal_report_reads_only_the_granted_file(self):
+        from launcher import portals
+        build_errors.record_operation(self.store, self.pid, "Запуск", "Сетевая ошибка")
+        destination = self.downloads / "Выбранное имя.json"
+        with patch.object(file_exports.platforms, "flatpak", return_value=True), \
+                patch.object(portals, "save_file", return_value=destination), \
+                patch.object(file_exports, "downloads_directory", side_effect=AssertionError("unexpected Downloads access")):
+            report, _ = self.save()
+        self.assertEqual(report["count"], 1)
+        self.assertEqual(list(self.downloads.iterdir()), [destination])

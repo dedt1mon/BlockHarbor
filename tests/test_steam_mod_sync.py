@@ -108,6 +108,132 @@ class ModHandshakeTests(unittest.TestCase):
         [(name, _)] = self.pump(discover=True)
         self.assertEqual(name, "Тест")
 
+    @unittest.skipUnless(sys.platform in {"win32", "linux"}, "Requires process-owned TCP sockets")
+    def test_manual_private_handoff_outlives_login_and_old_game_thread(self):
+        """Real Login socket, GameLan and staging. Never execute the inert fixture."""
+        from launcher import privacy, steam_lan
+        from tests.test_friend_mods import ModSyncTests, sha
+        from tests.test_large_private_sync import fixture
+        lib = ModSyncTests()
+        self.addCleanup(lib.doCleanups)
+        lib.setUp()
+        lib.loader, lib.version = "forge", "1.12"
+        lib.mods.mkdir()
+        data = fixture("custom", 1024 * 1024)
+        (lib.mods / "custom.jar").write_bytes(data)
+        folder = lib.root / "guest"
+        folder.mkdir()
+        identity = sessions.process_identity(os.getpid())
+        warnings = Mock()
+        host = friend_join.FriendJoin(lib.instance, "1.12", "forge", {}, Mock(), warnings, allowed=lambda: True)
+        host.scan.result(5)
+        host.attach(self.host)
+        self.addCleanup(host.disconnect)
+        handoffs = []
+        clients = []
+
+        def restart(ticket, original, selected):
+            self.assertTrue(selected())
+            self.assertIsNotNone(ticket.transfer)
+            self.assertFalse(ticket.transfer.exchange.done)
+            self.assertEqual(ticket.private, ())
+            self.assertEqual(ticket.required, {sha(data)})
+            self.assertEqual(original, ())
+            handoffs.append(ticket)
+            self.addCleanup(ticket.transfer.close)
+            # WM_CLOSE ended the first JVM before any file finished downloading.
+            clients[0].close()
+            guest.request._deadline = 0
+            worker.stop.set()
+
+        guest = friend_join.FriendJoin(folder, "1.12", "forge", identity, restart, warnings, allowed=lambda: True)
+        self.channel.world.return_value = None
+        self.channel.skins = None
+        worker = steam_lan.GameLan(None, "run", "1.12", identity, "ru", warnings,
+                                   channel=self.channel, sync=guest)
+        view = worker.discovery
+        view.attached = view.browsing = True
+        view.menu = self.menu
+        view.update = Mock()
+        priority = Mock()
+        priority.yield_idle.return_value = priority.helper_busy.return_value = False
+        self.enterContext(patch.object(steam_lan, "_PlayPriority", return_value=priority))
+        self.enterContext(patch.object(lan, "SteamLanLink", return_value=self.guest))
+        self.enterContext(patch.object(friend_join, "announce"))
+        deadline = time.monotonic() + 10
+        tick = self.guest.tick
+
+        def paired_tick(*args, **kwargs):
+            self.assertLess(time.monotonic(), deadline)
+            self.net.now += 0.05
+            self.host.tick(self.world)
+            entries = tick(*args, **kwargs)
+            if not clients and entries:
+                port = entries[0][1]
+                view.menu, view.browsing = None, False
+                client = socket.create_connection(("127.0.0.1", port), timeout=2)
+                self.addCleanup(client.close)
+                clients.append(client)
+                client.sendall(handshake(port))
+            return entries
+
+        self.guest.tick = paired_tick
+        worker._run()
+        self.assertEqual(len(handoffs), 1)
+        warnings.assert_not_called()
+        self.channel.join.assert_not_called()
+        self.assertEqual(self.host._leases[self.hp].tunnel.snapshot()["streams"], 0)
+        self.assertFalse((folder / "mods").exists())
+        profile = {"id": "fixture", "loader": "forge", "version": "1.12"}
+        job = friend_join.Restart("run", SimpleNamespace(poll=lambda: 0), profile, folder,
+                                  "Player", "local", handoffs[0], ())
+        self.assertIsNone(job.resume.transfer)
+        self.assertEqual(job.resume.private, ())
+        job.accepted = True
+        job.ready.set()
+        app = Mock()
+        app.closing.is_set.return_value = False
+        app.store.folder.return_value = folder
+        with patch.object(privacy, "private_mods_enabled", return_value=True):
+            plan = job.install(app, Mock())
+        self.addCleanup(plan.close)
+        self.assertEqual((folder / "mods" / "custom.jar").read_bytes(), data)
+        self.assertEqual(job.private, ())
+        self.assertEqual(job.transfer.files, ())
+        plan.rollback()
+        self.assertFalse((folder / "mods" / "custom.jar").exists())
+
+    def test_private_handoff_cancellation_replacement_and_consent_revocation(self):
+        from launcher import private_mods
+        payload = private_mods.Payload()
+        self.addCleanup(payload.close)
+        pending, link = object(), Mock()
+        exchange = Mock(done=False, files=(), error="")
+        transfer = friend_join._ManualTransfer(pending, exchange)
+        link.pending.return_value = object()
+        transfer.drain(link)
+        link.tick.assert_not_called()
+        exchange.close.assert_called_once()
+        with self.assertRaises(ValueError):
+            transfer.take(Mock(), lambda: False)
+        link.pending.return_value = pending
+        cancelled = friend_join._ManualTransfer(pending, exchange)
+        cancelled.close()
+        cancelled.drain(link)
+        link.tick.assert_not_called()
+        with self.assertRaises(ValueError):
+            cancelled.take(Mock(), lambda: False)
+        exchange.done = True
+        exchange.files = (SimpleNamespace(content=payload),)
+        completed = friend_join._ManualTransfer(pending, exchange)
+        completed.drain(link)
+        with self.assertRaisesRegex(ValueError, "отозвано"):
+            completed.take(Mock(), lambda: True)
+        completed.close()
+        completed.close()
+        self.assertEqual(completed.files, ())
+        self.assertTrue(payload._stream.closed)
+
     def test_steam_acceptance_is_held_until_exact_preflight_approved_once(self):
         p = self.clicked()
         self.assertEqual((p.peer_id, p.menu, p.hashes, p.manual), (HOST, self.menu, self.hashes, False))

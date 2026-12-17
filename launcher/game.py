@@ -1434,7 +1434,7 @@ def launch(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None,
+    on_tcp_world_prepared=None, friend_return=False,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1451,7 +1451,8 @@ def launch(
                             execution_factory=execution_factory, observe_world=observe_world,
                             join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
                             appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
-                            appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared)
+                            appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
+                            **({"friend_return": True} if friend_return else {}))
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1480,6 +1481,7 @@ def launch(
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
         appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
         appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
+        **({"friend_return": True} if friend_return else {}),
     )
 
 
@@ -1492,7 +1494,7 @@ def launch_local(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None, vanilla_skin=None,
+    on_tcp_world_prepared=None, vanilla_skin=None, friend_return=False,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1519,6 +1521,7 @@ def launch_local(
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
         appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
         appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
+        **({"friend_return": True} if friend_return else {}),
         **({"vanilla_skin": vanilla_skin} if vanilla_skin is not None else {}),
     )
 
@@ -1567,7 +1570,7 @@ def _start_java(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None, vanilla_skin=None,
+    on_tcp_world_prepared=None, vanilla_skin=None, friend_return=False,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1634,7 +1637,7 @@ def _start_java(
         from . import cleanroom
         options["jvmArguments"].extend(cleanroom.launch_options(record))
     lease = revision = None
-    lan_channel = None
+    lan_channel = friend_channel = None
     retro_exchange = None
     child_environment = None
     captured = None
@@ -1666,6 +1669,8 @@ def _start_java(
         return attempt.require_mod_inputs(prepared)
 
     def discard_unstarted():
+        if friend_channel is not None:
+            friend_channel.close()
         if lease is not None and not (lease.abort_before_spawn() or lease.discard_finished()):
             # A refused abort also protects DLLs outside the revision tree.
             # process=None alone is not proof that native creation never ran.
@@ -1739,7 +1744,7 @@ def _start_java(
                 child_environment = None
                 status("Этот способ запуска использует обычные библиотеки.")
         command = revision.command if revision is not None else _minecraft_command(installed, cache, options)
-        from . import steam_lan
+        from . import product, steam_lan
         game_version, loader = record.get("version"), record.get("loader")
         # Modded launch IDs describe the installed loader. Only the base
         # Minecraft release may select the bundled chat binding.
@@ -1765,6 +1770,24 @@ def _start_java(
             except (OSError, KeyError, ValueError):
                 lifecycle.check()
                 status("Приглашение из чата недоступно. Запускается Minecraft…")
+        if (matching_id and lan_channel is None and loader in ("forge", "fabric", "quilt", "neoforge")
+                and product.profile().development and join_context is None):
+            from . import friend_adapter
+            try:
+                friend_channel = friend_adapter.prepare(instance, natives, game_version, loader, revision)
+                if friend_channel is not None:
+                    candidate = [command[0], friend_channel.argument, *command[1:]]
+                    if revision is not None:
+                        execution_revision._windows_command(candidate)
+                    inherited = child_environment if child_environment is not None else os.environ
+                    child_environment = friend_channel.environment(inherited, friend_return)
+                    command = candidate
+            except (OSError, ValueError, RuntimeError):
+                if friend_channel is not None:
+                    friend_channel.close()
+                    friend_channel = None
+                lifecycle.check()
+                status("Автосверка недоступна. Сверить моды можно в настройках сборки.")
         if record.get("version") == "26.4":
             from . import csl_26
             if csl_26.required(instance, "26.4", record.get("loader")):
@@ -1920,6 +1943,8 @@ def _start_java(
         # its natives or lose the only Popen handle after a successful spawn.
     if lan_channel is not None:
         process.blockharbor_lan = lan_channel
+    if friend_channel is not None:
+        process.blockharbor_friend = friend_channel
     if retro_exchange is not None:
         process.blockharbor_retro_skins = retro_exchange
     scope = lifecycle.current_scope()

@@ -69,7 +69,13 @@ def save(store, pid):
     name = now.strftime("BlockHarbor-errors-%Y%m%d-%H%M%S.json")
     payload = (json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
     try:
-        path = file_exports.save_to_downloads(name, payload)
+        path = file_exports.save_to_downloads(name, payload, atomic=True)
+        # Check the delivered file too, including a user-selected portal path.
+        # A truncated or changed export must never be reported as successful.
+        with path.open("rb") as saved:
+            raw = saved.read(len(payload) + 1)
+        if raw != payload or json.loads(raw) != report:
+            raise ValueError("Не удалось проверить сохранённый отчёт. История ошибок сохранена. Повтори выгрузку.")
     except OSError as exc:
         raise ValueError("Не удалось сохранить отчёт. Проверь свободное место и доступ к папке «Загрузки».") from exc
     return {"ok": True, "name": path.name, "count": len(events)}

@@ -32,6 +32,11 @@ def eligible(version, loader):
             and e4steam.support(version, loader))
 
 
+def manual_supported(version, loader):
+    return eligible(version, loader) or (product.profile().development and loader in
+        ("forge", "fabric", "neoforge", "quilt") and steam_lan.eligible(version, loader))
+
+
 def _parse(value):
     if type(value) is str and value.isascii() and re.fullmatch(
             r"(?:[A-Za-z0-9]{16}|[A-Za-z0-9]{4}(?:-[A-Za-z0-9]{4}){3})?", value):
@@ -152,7 +157,7 @@ class _Pair:
         return frames
 
 
-def _exchange(app, pair, folder, version, loader, mine, status):
+def _exchange(app, pair, folder, version, loader, mine, status, *, client_only=False):
     session = None
     manifest = None
     answer = False
@@ -188,7 +193,12 @@ def _exchange(app, pair, folder, version, loader, mine, status):
                     unknown = []
                     if missing:
                         status("Сверяем моды с каталогом Modrinth…")
-                        friend_mods.resolve(missing, version, loader, app.closing.is_set, unknown=unknown)
+                        selected = friend_mods.resolve(missing, version, loader, app.closing.is_set, unknown=unknown)
+                        # A dedicated-server-only file is never part of the client's restart plan.
+                        if client_only:
+                            required = {item.digest for item in selected} | set(unknown)
+                            excluded = set(missing) - required
+                            manifest = tuple(d for d in manifest if d not in excluded)
                         pair.check()
                     if unknown:
                         if not allowed():
@@ -305,7 +315,7 @@ def start(app, params):
     pid, code = params["id"], _parse(params["code"])
     profile = app.store.profile(pid)
     version, loader = profile["version"], profile["loader"]
-    if not eligible(version, loader):
+    if not manual_supported(version, loader):
         raise ValueError("Для этой сборки ручная сверка модов недоступна.")
     return app.start_job(
         lambda status: _run(app, pid, version, loader, code, status), profile=pid, cancellable=True,

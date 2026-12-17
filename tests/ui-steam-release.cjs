@@ -79,13 +79,14 @@ function manualTcpMatrix() {
     ]};
 }
 
-test("pre-game pairing appears only on an eligible Development build's Mods tab", () => {
+test("manual pairing is available on Mods and Build errors only for supported Development builds", () => {
   const h = harness();
   h.run('state.contents={mods:[],shaderpacks:[],resourcepacks:[]}; state.buildProfile="development"');
   assert.doesNotMatch(h.run("addons()"), /friendPreflight/);
   h.steam({...supported, preflight:true});
   assert.match(h.run("addons()"), /data-act="friendPreflight".*Сверить моды/);
-  for (const tab of ["resourcepacks", "shaderpacks", "worlds", "errors"])
+  assert.match(h.run('kind="errors"; addons()'), /data-act="friendPreflight".*Доустановить моды/);
+  for (const tab of ["resourcepacks", "shaderpacks", "worlds"])
     assert.doesNotMatch(h.run(`kind="${tab}"; addons()`), /friendPreflight/);
   assert.doesNotMatch(h.run('kind="mods"; state.buildProfile="stable"; addons()'), /friendPreflight/);
 });

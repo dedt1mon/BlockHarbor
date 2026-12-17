@@ -44,11 +44,75 @@ def announce(entries, *, full_address=False):
                 sender.sendto(packet, ("127.0.0.1", 4445))
 
 
+class _ManualTransfer:
+    """Finish only the selected private download after handing off the owned login.
+
+    Minecraft times out an unanswered Login while a large JAR is in transit.
+    The Play job requests WM_CLOSE while the owned login is still live. The
+    original Steam thread then keeps only that authenticated selection alive,
+    independently of the old game window. It never approves the old socket.
+    """
+    def __init__(self, pending, exchange):
+        self.pending, self.exchange = pending, exchange
+        self.stopped = threading.Event()
+        self.finished = threading.Event()
+        self.lock = threading.Lock()
+        self.files = ()
+
+    def drain(self, link):
+        # Still on the GameLan thread. Never transfer provider ownership or
+        # handle unrelated invitations while the old game process exits.
+        link.skins = None
+        try:
+            while not self.stopped.is_set() and link.pending() is self.pending:
+                if self.exchange.done:
+                    with self.lock:
+                        if not self.stopped.is_set() and not self.exchange.error:
+                            self.files, self.exchange.files = self.exchange.files, ()
+                    break
+                link.tick(None, listening=False, discover=False)
+                self.stopped.wait(0.01)
+        except (OSError, RuntimeError, ValueError):
+            pass  # The waiting Play job reports lost authority without reconnecting.
+        finally:
+            self.exchange.close()
+            self.finished.set()
+
+    def take(self, status, revoked):
+        status("Получаем приватные моды через Steam…")
+        update = getattr(status, "progress", None)
+        deadline = time.monotonic() + private_mods.TRANSFER_SECONDS
+        while not self.finished.wait(0.1):
+            lifecycle.check()
+            if self.stopped.is_set() or revoked():
+                raise ValueError("Разрешение на установку отозвано.")
+            if time.monotonic() >= deadline:
+                raise ValueError("Время передачи модов истекло. Подключись заново.")
+            total = sum(item.size for item in self.exchange.files)
+            if total and callable(update):
+                update({"friendDownload": {"done": self.exchange.received, "total": total}})
+        lifecycle.check()
+        if revoked():
+            raise ValueError("Разрешение на установку отозвано.")
+        with self.lock:
+            if not self.files or self.stopped.is_set():
+                raise ValueError(self.exchange.error or "Связь с миром прервалась. Подключись заново.")
+            files, self.files = self.files, ()
+            return files
+
+    def close(self):
+        self.stopped.set()
+        with self.lock:
+            files, self.files = self.files, ()
+        private_mods.release(files)
+
+
 @dataclass(frozen=True)
 class ReturnToWorld:
     selection: object
     required: frozenset
     private: tuple = field(default=(), repr=False)
+    transfer: _ManualTransfer | None = field(default=None, repr=False)
 
 
 class FriendJoin:
@@ -57,6 +121,7 @@ class FriendJoin:
                  allowed=lambda: False):
         self.folder, self.allowed = folder, allowed
         self.exchange = None
+        self.transfer = None
         self.unknown = []
         self.version, self.loader = version, loader
         self.identity = identity
@@ -188,7 +253,7 @@ class FriendJoin:
                 return self._stop(link, str(exc))
             except Exception:
                 return self._stop(link, "Не удалось проверить моды в Modrinth. Попробуй ещё раз.")
-            private = ()
+            private, transfer = (), None
             if self.unknown:
                 if not self.exchange:
                     try:
@@ -198,24 +263,30 @@ class FriendJoin:
                     except (ValueError, OSError, RuntimeError) as exc:
                         return self._stop(link, str(exc))
                 if not self.exchange.done:
-                    return
-                if self.exchange.error or not self.exchange.files:
+                    # Normally wait for the host's approved file list. Slow
+                    # host staging must not consume the whole JVM Login window.
+                    if not pending.manual or (not self.exchange.files and self.request.remaining() > 8):
+                        return
+                    transfer = _ManualTransfer(pending, self.exchange)
+                elif self.exchange.error or not self.exchange.files:
                     return self._stop(link, self.exchange.error or "Обмен модами отменён.")
-                private = self.exchange.files
-                files = tuple(files) + private
-            if files:
+                else:
+                    private = self.exchange.files
+            if files or self.unknown:
                 # Bound to a live JVM Login or to Steam acceptance on this exact
                 # title/browser screen. A remote offer alone cannot close a game.
                 def still_selected():
                     channel = observer.channel
-                    return (link.pending() is pending and (not private or self.allowed()) and not channel.world()
+                    return (link.pending() is pending and (not self.unknown or self.allowed()) and not channel.world()
                             and (self.request.confirmed() if pending.manual else channel.menu() == pending.menu))
-                required = frozenset(mine) | frozenset(item.digest for item in files)
+                required = frozenset(mine) | frozenset(item.digest for item in files) | frozenset(self.unknown)
                 try:
-                    self.restart(ReturnToWorld(pending, required, private), mine, still_selected)
+                    self.restart(ReturnToWorld(pending, required, private, transfer), mine, still_selected)
                 except (ValueError, RuntimeError, OSError) as exc:
                     return self._stop(link, str(exc) or "Не удалось подготовить повторный запуск Minecraft.")
-                if self.exchange:
+                if transfer:
+                    self.transfer, self.exchange = transfer, None
+                elif self.exchange:
                     # Ownership of the verified temporary files passed to Restart.
                     self.exchange.files = ()
                 self.leaving = True
@@ -234,13 +305,16 @@ class Restart:
         self.profile, self.folder = dict(profile), folder
         self.player, self.mode = player, mode
         self.private = resume.private
+        self.transfer = getattr(resume, "transfer", None)
+        if self.transfer:
+            resume = replace(resume, transfer=None)
         self.resume, self.original = (replace(resume, private=()) if self.private else resume), original
         self.ready = threading.Event()
         self.accepted = False
 
     def schedule(self, app, still_selected):
         pid = self.profile["id"]
-        if not product.profile().development or not app.lock.acquire(blocking=False):
+        if not product.profile().development or not app.lock.acquire(timeout=0.25):
             raise ValueError("Повтори вход, когда лаунчер завершит текущую операцию.")
         try:
             with app.coordinator.operation():
@@ -272,8 +346,14 @@ class Restart:
         try:
             return self._install(app, status)
         finally:
-            private_mods.release(self.private)
-            self.private = ()
+            self.finish()
+
+    def finish(self, final=None):
+        # Also runs if cancellation or an account change prevented install().
+        if self.transfer:
+            self.transfer.close()
+        private_mods.release(self.private)
+        self.private = ()
 
     def _install(self, app, status):
         if not self.ready.wait(5) or not self.accepted:
@@ -295,8 +375,11 @@ class Restart:
                 or friend_mods.inventory(self.folder, version, loader) != self.original):
             raise ValueError("Сборка изменилась. Подключись к миру ещё раз.")
         def revoked():
-            return app.closing.is_set() or bool(self.private and not privacy.private_mods_enabled(app.store))
+            return app.closing.is_set() or bool((self.private or self.transfer)
+                                                and not privacy.private_mods_enabled(app.store))
 
+        if self.transfer:
+            self.private = self.transfer.take(status, revoked)
         status("Проверяем файлы сборки…")
         plan = friend_mods.prepare(self.folder, version, loader, self.resume.selection.hashes,
                                    status, revoked, private=self.private)

@@ -389,13 +389,23 @@ def verify_development_interface(address, build_id):
                             document.querySelector('#harborScene')?.dataset.season === season &&
                             document.querySelector('aside .season-shore')?.dataset.drawn === season;
                     }""", timeout=15000)
+                    page.wait_for_function("""() => {
+                        const badge = document.querySelector('#onlineSummary');
+                        const bell = document.querySelector('.notification-bell');
+                        return badge && !badge.hidden && ['local','global'].includes(badge.dataset.scope) &&
+                            badge.getBoundingClientRect().width > 0 &&
+                            badge.getBoundingClientRect().right <= bell.getBoundingClientRect().left &&
+                            document.querySelector('#onlineCount')?.textContent.trim().length > 0;
+                    }""", timeout=15000)
+                    scope = page.locator('#onlineSummary').get_attribute("data-scope")
                     page.locator('aside [data-view="settings"]').click()
+                    page.locator('#onlineSummary').wait_for(state="hidden")
                     page.locator('.appearance-settings + .season-settings').wait_for()
                     previews = page.locator('[data-season-choice] canvas[data-drawn]')
                     assert previews.count() == 4, "Season previews were not painted in the packaged interface"
                     assert page.locator('[data-season-choice="auto"][aria-pressed="true"]').count() == 1
                     results.append({"viewport": [width, height], "titleAndBuildId": True,
-                                    "brandAndVersionFit": True, "seasonPreviews": previews.count()})
+                                    "brandAndVersionFit": True, "onlineScope": scope, "seasonPreviews": previews.count()})
                 finally:
                     context.close()
         finally:

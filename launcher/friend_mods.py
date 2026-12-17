@@ -219,7 +219,7 @@ def resolve(missing, version, loader, cancelled):
     return tuple(selected)
 
 
-def _download(item, path, cancelled):
+def _download(item, path, cancelled, report):
     digest = hashlib.sha512()
     remaining = item.size
     with lifecycle.response(transfers.open_https(item.url, modrinth._CDN_HOSTS, timeout=15)) as src:
@@ -235,6 +235,7 @@ def _download(item, path, cancelled):
                 digest.update(data)
                 out.write(data)
                 remaining -= len(data)
+                report(item.size - remaining)
             if src.read(1) or digest.digest() != item.digest:
                 raise ValueError(_BAD_FILE)
 
@@ -385,12 +386,22 @@ def prepare(instance, version, loader, remote, progress, cancelled):
     plan.stage = Path(tempfile.mkdtemp(dir=instance, prefix=".bh-join-"))
     try:
         plan.stage_id = _identity(plan.stage, directory=True)
+        total, completed = sum(f.size for f in selected), 0
+        update = getattr(progress, "progress", None)
         for index, item in enumerate(selected, 1):
-            progress(f"Доустанавливаем моды · {index}/{len(selected)}…")
+            progress(f"{index}/{len(selected)} · {item.name}")
+            def report(received):
+                if callable(update):
+                    update({"friendDownload": {"done": completed + received, "total": total}})
+            report(0)
             _check(stopped)
             path = plan.stage / f"{index}.part"
             plan.files[path] = item
-            _download(item, path, stopped)
+            _download(item, path, stopped, report)
+            completed += item.size
+        if callable(update):
+            update({"friendDownload": None})
+        progress(f"{len(selected)}/{len(selected)} · Проверяем моды…")
         _check(stopped)
         _validate(snapshot, plan.files, version, loader)
         _check(stopped)

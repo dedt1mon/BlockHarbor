@@ -719,3 +719,17 @@ test("failed creations keep retry and dismiss bound to the selected ID, without 
   assert.equal(fields["[data-download-retry]"].hidden, false);
   assert.equal(h.ui.isActive(), false);
 });
+
+test("friend join uses the active panel, current file and measured total bytes", () => {
+  const h = harness();
+  const job = snapshot({busy:true, action:"play", kind:"friend-mods", message:"1/2 · api.jar",
+    friendDownload:{done:2048,total:8192}});
+  h.ui.observe(job);
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Доустанавливаем моды");
+  assert.equal(h.fields["[data-download-message]"].textContent, "1/2 · api.jar");
+  assert.equal(h.fields.progress.value, 2048);
+  assert.equal(h.fields.progress.max, 8192);
+  h.ui.observe({...job,busy:false});
+  assert.equal(h.panel.hidden, true);
+});

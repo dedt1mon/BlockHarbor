@@ -250,7 +250,7 @@ class Restart:
         if (self.folder != app.store.folder(pid).resolve()
                 or friend_mods.inventory(self.folder, version, loader) != self.original):
             raise ValueError("Сборка изменилась. Подключись к миру ещё раз.")
-        status("Доустанавливаем моды…")
+        status("Проверяем файлы сборки…")
         plan = friend_mods.prepare(self.folder, version, loader, self.resume.selection.hashes,
                                    status, app.closing.is_set)
         try:

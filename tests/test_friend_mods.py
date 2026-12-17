@@ -213,6 +213,20 @@ class ModSyncTests(Base):
         self.cdn.assert_not_called()
         self.clean()
 
+    def test_progress_reflects_all_verified_bytes_not_just_file_count(self):
+        one, two = self.add("first"), self.add("second")
+        seen = []
+        def status(message):
+            self.progress.append(message)
+        status.progress = lambda update: seen.append(update["friendDownload"])
+        plan = fm.prepare(self.instance, self.version, self.loader, (one, two), status, lambda: False)
+        self.addCleanup(plan.close)
+        total = sum(map(len, self.files.values()))
+        self.assertEqual(seen[0], {"done": 0, "total": total})
+        self.assertEqual(seen[-2], {"done": total, "total": total})
+        self.assertIsNone(seen[-1])
+        self.assertEqual(sum(".jar" in msg for msg in self.progress), 2)
+
     def test_preflight_selects_only_client_capable_files_before_game_exit(self):
         one, two = self.add("one"), self.add("two")
         self.projects["two"]["client_side"] = "unsupported"

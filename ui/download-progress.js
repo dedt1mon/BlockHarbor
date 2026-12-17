@@ -78,6 +78,17 @@ function bhDownloadProgressHtml(parts, ...values) {
     return result;
   }
   function describe(job) {
+    if (job?.busy && job.kind === "friend-mods") {
+      const total = finite(job.friendDownload?.total);
+      const done = Math.min(finite(job.friendDownload?.done), total);
+      return {
+        title: bhDownloadProgressText("Доустанавливаем моды"),
+        message: job.message || bhDownloadProgressText("Подготовка…"),
+        metric: total ? bytes(done) + " / " + bytes(total) : "",
+        summary: "", value: total ? done : null, maximum: total || 1,
+        details: "", cancel: null,
+      };
+    }
     if (job?.busy && job.kind === "run-guest-preparation") return {
       title: bhDownloadProgressText("Подготовка гостевой сборки"),
       message: job.message || bhDownloadProgressText("Подготовка…"),
@@ -130,7 +141,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (!task && !contentJob && !pending && !installingUpdate) return null;
     const catalog = contentJob && job.kind === "catalog-install";
     const result = {
-      title: job?.kind === "friend-mods" ? bhDownloadProgressText("Доустанавливаем моды") : snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : (catalog || job?.kind === "local-dependencies") ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
+      title: snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : (catalog || job?.kind === "local-dependencies") ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
       message: contentJob ? job.message || (bhDownloadProgressText("Установка файлов…")) : pending?.message || "",
       metric: "", summary: "", value: null, maximum: 1,
       details: "",

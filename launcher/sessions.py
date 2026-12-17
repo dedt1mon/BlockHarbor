@@ -437,6 +437,13 @@ class WindowStore(Store):
                     db.executemany("INSERT OR IGNORE INTO settings SELECT ?,value FROM settings WHERE key=?",
                                    [(self.player_key(key), key) for key in self.PLAYER_FIELDS])
         values = super().settings()
+        # Piggyback on the settings already read for this desktop slot. Only
+        # appearance keys may survive here, never session/account information.
+        self.opening_appearance = {
+            k: v for k, v in values.items()
+            if k in {"uiTheme", "uiAccent", "uiThemeColor", "uiAccentColor", "uiSurfaceColor",
+                     "uiTextColor", "uiSeason", "uiScale"} or k.startswith("uiDetail:")
+        }
         self.local = {key: values.get(self.player_key(key)) for key in self.LOCAL}
 
     def remember(self, values):

@@ -533,6 +533,18 @@
     "parseString": "a",
     "startConnecting": "a"
   },
+  "1.17+quilt": {
+    "ConnectScreen": "net.minecraft.class_412",
+    "JoinScreen": "net.minecraft.class_500",
+    "ServerAddress": "net.minecraft.class_639",
+    "ServerData": "net.minecraft.class_642",
+    "allowsMultiplayer": "method_29043",
+    "joinMode": "static4",
+    "levelField": "field_1687",
+    "levelType": "net.minecraft.class_638",
+    "parseString": "method_2950",
+    "startConnecting": "method_36877"
+  },
   "1.17.1": {
     "ConnectScreen": "dzq",
     "JoinScreen": "edc",

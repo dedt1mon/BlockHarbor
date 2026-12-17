@@ -4532,14 +4532,13 @@ async function tick(wake = false) {
         profileSubmission = null;
         window.ProfileUI?.flushPending();
       }
-      const ended =
-        j.ok &&
-        j.id === lastPlayJob &&
-        !j.gameRunning &&
-        j.message.startsWith("Запущен Minecraft");
-      if (firstCompletion && !failedLaunch(j)) {
+      // A fast exit may already have removed the process by this poll.
+      // Suppress the successful operation by identity, in every language.
+      const quiet = j.ok && (j.action === "play" || j.action === "afterGame" ||
+        j.id === lastPlayJob && j.kind !== "room-join");
+      if (firstCompletion && !quiet && !failedLaunch(j)) {
         const message = window.BatchUI?.message?.(j) ?? runSnapshotCopyMessage(j, j.message);
-        notice(ended ? bhAppText("Игра завершена.") : message, !j.ok);
+        notice(message, !j.ok);
       }
       if (j.id === lastPlayJob && j.ok && j.gameRunning)
         refreshAfterPlay = true;

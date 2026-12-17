@@ -372,7 +372,11 @@
   }
   function shore(canvas,season) {
     const g=canvas.getContext("2d");
-    if(g) g.drawImage(render(season,true),0,0);
+    if (!g) return;
+    // The treetops are translucent and separated by clear pixels. Always
+    // replace the previous shore, including its wider spring canopy.
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(render(season,true),0,0);
   }
   window.HarborArt = {draw, shore};
 })();

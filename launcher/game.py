@@ -593,12 +593,22 @@ def _library_files(cache: Path, metadata: dict) -> list[tuple[Path, dict]]:
 
     root = (cache / "libraries").resolve()
     files = []
+    declared = {}
 
     def add(entry: dict, fallback: Path) -> None:
         path = root / entry["path"] if entry.get("path") else fallback
         path = path.resolve()
         if not path.is_relative_to(root):
             raise ValueError("Некорректный путь библиотеки Minecraft.")
+        # Minecraft 1.14 repeats the exact LWJGL and text2speech artifacts
+        # alongside their native classifiers. Keep the first classpath slot
+        # and every distinct native. Only identical, hash-bound metadata
+        # may collapse; never case-fold or normalize two spellings together.
+        if entry.get("path") and (entry.get("sha1") or entry.get("sha256")):
+            key = str(path)
+            if declared.get(key) == entry:
+                return
+            declared[key] = entry
         files.append((path, entry))
 
     for library in metadata.get("libraries", []):
@@ -1750,13 +1760,22 @@ def _start_java(
         # Modded launch IDs describe the installed loader. Only the base
         # Minecraft release may select the bundled chat binding.
         matching_id = installed == game_version if loader == "vanilla" else installed != game_version
-        if matching_id and steam_lan.eligible(game_version, loader):
+        quilt_bridge = (matching_id and revision is None and steam_lan.quilt_bridge(game_version, loader))
+        if matching_id and (steam_lan.eligible(game_version, loader) or quilt_bridge):
             from . import lan_chat
             try:
+                # The isolated 1.8.9 guest has no host overlay. Keep the Steam
+                # callback queue in the helper that owns accepted invitations.
+                guest_189 = require_lan and game_version == "1.8.9" and loader == "vanilla"
                 channel = lan_chat.prepare(cache, instance, natives, game_version,
-                                           loader=loader, revision=revision)
-                if channel is not None:
-                    candidate = [command[0], channel.argument, *command[1:]]
+                                           loader=loader, revision=revision,
+                                           **({"guest_only": True} if guest_189 else {}))
+                extra = ()
+                if channel is not None and quilt_bridge:
+                    from . import quilt_lan
+                    extra = quilt_lan.arguments(instance, natives, command, record.get("loader_version"))
+                if channel is not None and extra is not None:
+                    candidate = [command[0], channel.argument, *extra, *command[1:]]
                     if revision is not None:
                         execution_revision._windows_command(candidate)
                     command, lan_channel = candidate, channel

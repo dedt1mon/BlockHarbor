@@ -2,7 +2,19 @@
 ((root, factory) => {
   const seasons = factory();
   if (typeof module === "object" && module.exports) module.exports = seasons;
-  else root.HarborSeasons = seasons;
+  else {
+    root.HarborSeasons = seasons;
+    // Before parsing the body, use the exact same palette as the settings UI.
+    // No timer, extra fetch, hidden body or dependency on the first state call.
+    const html = root.document?.documentElement;
+    if (html?.dataset?.openingPalette && root.AppearanceColors) {
+      const prefs = JSON.parse(html.dataset.openingPalette);
+      html.dataset.season = seasons.current(prefs.season);
+      root.AppearanceColors.apply(seasons.palette(prefs, html.dataset.season));
+      html.style.fontSize = (15 * (prefs.scale || 100) / 100) + "px";
+      delete html.dataset.openingPalette;
+    }
+  }
 })(globalThis, () => {
   "use strict";
   const names = {winter: "Зима", spring: "Весна", summer: "Лето", autumn: "Осень"};

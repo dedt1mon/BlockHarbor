@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from . import artifact_hashes, forge_install, lifecycle
+from . import artifact_hashes, forge_install, lifecycle, neoforge_pins
 from .io_errors import storage_message
 from .tls import context as tls_context
 from .version import VERSION
@@ -56,7 +56,9 @@ _NEO_INSTALLER_MIRROR = "https://neoforged.forgecdn.net/releases/"
 _NEO_INSTALLER_SHA1 = {
     "net/neoforged/neoforge/21.1.267/neoforge-21.1.267-installer.jar":
         "4565232f0bf231d0edfe512b949664dc5ff88fd8",
+    **{path: hashes[0] for path, hashes in neoforge_pins.INSTALLERS.items()},
 }
+_NEO_INSTALLER_SHA256 = {path: hashes[1] for path, hashes in neoforge_pins.INSTALLERS.items()}
 # These repositories are candidates, not authorities for file hashes. Only an
 # exact digest from the original metadata can authorize a fallback artifact.
 _NEO_MIRRORS = (
@@ -921,7 +923,7 @@ class Download:
                 temporary.unlink(missing_ok=True)
 
     @staticmethod
-    def _copy_installer(source, target, digest):
+    def _copy_installer(source, target, digest, *, sha256=None):
         """Verify the actual copied bytes before exposing a new vendor temp file."""
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
@@ -929,17 +931,18 @@ class Download:
             with source.open("rb") as src, tempfile.NamedTemporaryFile(
                     dir=target.parent, prefix=".blockharbor-download-", delete=False) as out:
                 temporary = Path(out.name)
-                # Preserve the upstream SHA-1 contract while copying a checked
-                # cache entry; this digest does not create a new trust authority.
-                checksum, count = hashlib.sha1(usedforsecurity=False), 0
+                expected = artifact_hashes.checksums(digest, sha256)
+                checks = {name: hashlib.new(name, usedforsecurity=False) for name in expected}
+                count = 0
                 while block := src.read(1024 * 1024):
                     lifecycle.check()
                     count += len(block)
                     if count > MAX_DOWNLOAD:
                         raise DownloadError("Сохранённый установщик превышает допустимый размер.")
-                    checksum.update(block)
+                    for checksum in checks.values():
+                        checksum.update(block)
                     out.write(block)
-            if checksum.hexdigest() != digest:
+            if not checks or any(check.hexdigest() != expected[name] for name, check in checks.items()):
                 raise DownloadError("Сохранённый установщик изменился во время проверки. Повтори подготовку.")
             with lifecycle.guard():
                 os.replace(temporary, target)
@@ -953,7 +956,12 @@ class Download:
         cached_digest = self._cached_installer_digest(paths[1], url) if paths else None
         if sha1 is not None and not (isinstance(sha1, str) and re.fullmatch(r"[a-fA-F0-9]{40}", sha1)):
             raise ValueError("Некорректная контрольная сумма установщика.")
-        sha1 = sha1.lower() if sha1 else _NEO_INSTALLER_SHA1.get(_neo_path(url)) or cached_digest
+        relative = _neo_path(url)
+        pinned = _NEO_INSTALLER_SHA1.get(relative)
+        sha256 = _NEO_INSTALLER_SHA256.get(relative)
+        if sha1 and pinned and sha1.lower() != pinned:
+            raise DownloadError("Контрольная сумма установщика не совпадает с выбранным выпуском NeoForge.", url=url)
+        sha1 = pinned or (sha1.lower() if sha1 else cached_digest)
         if not sha1:
             self.progress("Подготовка файлов NeoForge · проверяем контрольную сумму…")
             try:
@@ -962,20 +970,21 @@ class Download:
                 raise DownloadError("Не удалось проверить установщик NeoForge: ожидаемая контрольная сумма недоступна. "
                                     "Подготовка остановлена. " + str(error), url=error.url,
                                     status_code=error.status_code) from None
-        if not overwrite and _valid(path, sha1):
+        if not overwrite and _valid(path, sha1, sha256=sha256):
             return False
         if paths and sha1:
             cached, record = paths
             if cached_digest != sha1:
                 self._remember_installer_digest(record, url, sha1)
             self.progress("Подготовка файлов NeoForge · проверяем сохранённый установщик…")
-            if not _valid(cached, sha1):
-                self.fetch(url, cached, sha1, False, deadline=deadline, partial=cached.with_suffix(".part"))
+            if not _valid(cached, sha1, sha256=sha256):
+                self.fetch(url, cached, sha1, False, deadline=deadline,
+                           partial=cached.with_suffix(".part"), sha256=sha256)
             # The upstream provider creates and removes its own temp directory
             # on each attempt. Keep our verified source even if Java then fails.
-            self._copy_installer(cached, path, sha1)
+            self._copy_installer(cached, path, sha1, sha256=sha256)
             return True
-        return self.fetch(url, path, sha1, False, deadline=deadline)
+        return self.fetch(url, path, sha1, False, deadline=deadline, sha256=sha256)
 
     def _fetch_forge_installer(self, url, path, sha1, *, overwrite=False):
         deadline = time.monotonic() + INSTALLER_SECONDS
@@ -1189,7 +1198,7 @@ class Download:
                     packed = partial
                     # The final bytes can already be on disk after a cancelled
                     # EOF/verification step; the checksum is still mandatory.
-                    if _valid(partial, sha1):
+                    if _valid(partial, sha1, sha256=sha256):
                         resumable.stream.close()
                         with lifecycle.guard():
                             os.replace(partial, path)

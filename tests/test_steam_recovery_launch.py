@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from launcher import friend_join, game, privacy, product, steam_lan
+from launcher import friend_join, game, privacy, product, steam_lan, steam_lan_link
 from main import App
 
 
@@ -66,6 +66,66 @@ class SteamLaunchRecovery(unittest.TestCase):
         self.assertIs(args["channel"], self.children[-1].blockharbor_lan)
         self.assertTrue(callable(args["channel"].skins.allow_exchange))
         self.close.assert_not_called()
+
+    def test_ordinary_18_invitation_redirects_guest_once_without_mod_sync(self):
+        self.app.store.set("nickname", "HarborGuest")
+        self.play(self.pid)
+        self.assertEqual(self.install.call_args.args[:2], ("1.8", "vanilla"))
+        callback = self.transport.call_args.kwargs["legacy_restart"]
+        self.assertNotIn("legacy_resume", self.transport.call_args.kwargs)
+        invite = steam_lan_link.Pending("steam:76561198000000001", b"w" * 16, (), "a" * 32, False,
+                                        "1.8", "vanilla", time.monotonic() + 600)
+        with self.assertRaises(ValueError):
+            callback(invite, lambda: False)
+        self.close.assert_not_called()
+        self.assertEqual(len(self.children), 1)
+
+        def close_menu(child, identity, selected):
+            self.assertIs(child, self.children[0])
+            self.assertTrue(selected())
+            child.communicate(input=b"exit\n", timeout=8)
+            return True
+        self.close.side_effect = close_menu
+        callback(invite, lambda: True)
+        for _ in range(500):
+            state = self.app.job_snapshot()
+            if not state["busy"]:
+                break
+            time.sleep(.02)
+        self.assertFalse(state["busy"])
+        self.assertTrue(state["ok"], state["message"])
+        self.assertEqual(len(self.children), 2)
+        self.assertEqual(self.install.call_args.args[:2], ("1.8.9", "vanilla"))
+        self.assertTrue(self.launch.call_args.kwargs["require_lan"])
+        self.assertEqual(self.transport.call_args.args[2]["version"], "1.8")
+        self.assertIs(self.transport.call_args.kwargs["legacy_resume"], invite)
+        self.assertNotIn("legacy_restart", self.transport.call_args.kwargs)
+        self.assertNotIn("sync", self.transport.call_args.kwargs)
+        self.assertNotIn("steam:", str(self.app.ui_job_snapshot()))
+        self.assertEqual(self.world.read_bytes(), b"original")
+        self.close.assert_called_once()
+
+    def test_launch_and_automatic_after_game_success_do_not_notify_but_errors_do(self):
+        history = self.app.experience
+        before = history.notification_state()
+        self.play(self.pid)
+        self.cleanup()
+        self.assertEqual(history.notification_state(), before)
+        def run(task, action):
+            self.app.start_job(task, job_data={"action": action})
+            for _ in range(500):
+                if not self.app.job_snapshot()["busy"]:
+                    return
+                time.sleep(.02)
+            self.fail("Timeout waiting for job")
+        run(lambda _: "Game closed", "afterGame")
+        self.assertEqual(history.notification_state(), before)
+        run(lambda _: "Useful message", "other")
+        self.assertEqual(history.notification_unread(), before["notificationUnread"] + 1)
+        def fail(_):
+            raise ValueError("Test launch error")
+        run(fail, "play")
+        self.assertEqual(history.notification_unread(), before["notificationUnread"] + 2)
 
     def test_explicit_guest_uses_189_before_the_first_invite_and_keeps_host_on_18(self):
         self.assertTrue(self.app.state()["steam"]["vanilla18Guest"])

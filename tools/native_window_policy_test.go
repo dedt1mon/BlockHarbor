@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestOpeningBounds(t *testing.T) {
+	want := [4]int32{-2300, 90, 2040, 1260}
+	if got, ok := openingBounds("-2300,90,2040,1260"); !ok || got != want {
+		t.Fatalf("negative monitor: %v", got)
+	}
+	for _, raw := range []string{"", "-8,9,0,1", "0,0,5,-1", "0,2,3,4,5", "0,0,999999,4", "2147483647,0,1,1"} {
+		if _, ok := openingBounds(raw); ok {
+			t.Errorf("accepted malformed window bounds %q", raw)
+		}
+	}
+}
+
 func testLaunchAddress(t *testing.T) launchAddress {
 	t.Helper()
 	address, err := parseLaunchAddress("http://127.0.0.1:32123/?window=" + strings.Repeat("a", 24) + "#" + strings.Repeat("T", 64))

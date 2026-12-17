@@ -155,11 +155,19 @@ def default_root():
     return platforms.data_root()
 
 
-def launcher_html(payload):
+def launcher_html(payload, opening_appearance=None):
     """Render packaged product identity before the browser's title handshake."""
     if not product.profile().development:
         return payload
     text = payload.decode("utf-8")
+    if opening_appearance is not None:
+        # Provide the same resolved color inputs as /api/state on first paint,
+        # without a second settings query, inline CSS or inline scripts.
+        prefs = Experience.resolve_preferences(opening_appearance)
+        palette = {k: prefs[k] for k in ("theme", "accent", "themeColor", "surfaceColor",
+                   "textColor", "accentColor", "season", "detailColors", "scale") if k in prefs}
+        encoded = escape(json.dumps(palette, separators=(",", ":")), quote=True)
+        text = text.replace('<html lang="ru">', '<html lang="ru" data-opening-palette="' + encoded + '">')
     name = escape(product.profile().display_name)
     text = text.replace("<body>", '<body data-build-profile="development">')
     text = text.replace("<title>BlockHarbor</title>", "<title>" + name + "</title>")
@@ -1062,9 +1070,10 @@ class App:
                             adapter.close()
                     else:
                         adapter.close()
-                if steam_lan.eligible(profile.get("version"), profile.get("loader")):
+                channel = getattr(process, "blockharbor_lan", None) if not prism else None
+                if (steam_lan.eligible(profile.get("version"), profile.get("loader"))
+                        or channel is not None and steam_lan.quilt_bridge(profile.get("version"), profile.get("loader"))):
                     try:
-                        channel = getattr(process, "blockharbor_lan", None) if not prism else None
                         appearance = getattr(channel, "skins", None)
                         if appearance is not None:
                             # Recheck at every new peer handoff. The user can
@@ -1083,9 +1092,21 @@ class App:
                                                   allowed=lambda: privacy.private_mods_enabled(self.store),
                                                   local_18=(launch["joinMode"] == "local"
                                                             and not launch.get("lan189")))
+                        legacy = {}
+                        if channel is not None and launch.get("legacy18"):
+                            # Only a Steam acceptance from this game menu can initiate
+                            # the one-way switch. A guest never schedules a second jump.
+                            if launch.get("lan189"):
+                                if "legacyResume" in launch:
+                                    legacy["legacy_resume"] = launch.pop("legacyResume")
+                            else:
+                                def switch_guest(receipt, still_selected):
+                                    from launcher.friend_join import ReturnToWorld
+                                    restart(ReturnToWorld(receipt, frozenset(), lan_189=True), (), still_selected)
+                                legacy["legacy_restart"] = switch_guest
                         self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
                             self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
-                            channel=channel, **({"sync": sync} if sync else {}),
+                            channel=channel, **({"sync": sync} if sync else {}), **legacy,
                             report=lambda *args: build_errors.record_steam(self.store, profile["id"], *args))
                     except (OSError, RuntimeError, ValueError, sqlite3.Error):
                         pass  # Optional Steam discovery must never interrupt an already running JVM.
@@ -1227,14 +1248,16 @@ class App:
                     # Acquiring coordinator.operation performs shared recovery
                     # before the callback; an ended config lease may itself
                     # still reserve a profile until that recovery completes.
-                    self.start_job(lambda status: "Настройки завершённого запуска проверены.")
+                    self.start_job(lambda status: "Настройки завершённого запуска проверены.",
+                                   job_data={"action": "afterGame"})
                 except (ValueError, lifecycle.OperationCancelled):
                     self.pending_execution_recovery = True
             if self.pending_world_backups and not self.job_snapshot()["busy"] and not self.game_running():
                 pid = self.pending_world_backups.pop()
                 if any(p["id"] == pid for p in self.store.all()):
                     if not self.profile_running(pid):
-                        self.start_job(lambda status: self.care.backup_after_game(pid, status) or "Копии миров актуальны.", profile=pid)
+                        self.start_job(lambda status: self.care.backup_after_game(pid, status) or "Копии миров актуальны.",
+                                       profile=pid, job_data={"action": "afterGame"})
                     else:
                         self.pending_world_backups.add(pid)
         finally:
@@ -2462,7 +2485,8 @@ class App:
                 if final is None:
                     return
             try:
-                if not self.closing.is_set():
+                quiet = final["ok"] and (job_data or {}).get("action") in {"play", "afterGame"}
+                if not quiet and not self.closing.is_set():
                     self.experience.notify(final["message"], "success" if final["ok"] else "error")
             except (OSError, sqlite3.Error):
                 pass  # A history failure must not hide the operation's result.
@@ -3295,7 +3319,10 @@ class App:
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
             if friend_restart is not None:
-                if not product.join_sync_enabled():
+                if not product.join_sync_enabled() and not (
+                    friend_restart.lan_189 and steam_lan.eligible("1.8", "vanilla")
+                    and steam_lan.eligible("1.8.9", "vanilla")
+                ):
                     raise ValueError("Автоматическая сверка при входе отключена.")
                 friend_restart.verify(pro, mode, target)
             lan_189 = friend_restart is not None and friend_restart.lan_189
@@ -3380,6 +3407,14 @@ class App:
                         if product.join_sync_enabled() and mode in ("local", "direct") and guest_id is None:
                             self.launch_runs[run_id].update(joinPlayer=target, joinMode=mode, lan189=lan_189,
                                 returnToWorld=friend_restart.resume if friend_restart else None)
+                        elif (product.profile().development and mode == "local" and slot == 0
+                              and guest_id is None and join_service is None and not allow_without_steam
+                              and pro["version"] == "1.8" and pro["loader"] == "vanilla"
+                              and steam_lan.eligible("1.8.9", "vanilla")):
+                            self.launch_runs[run_id].update(legacy18=True, lan189=lan_189,
+                                                            joinPlayer=target, joinMode=mode)
+                            if friend_restart is not None:
+                                self.launch_runs[run_id]["legacyResume"] = friend_restart.resume.selection
                     return launch_claimed(status, run_id, folder, slot)
                 finally:
                     # Release only this attempt; another window can use the same build.
@@ -3882,7 +3917,13 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in STATIC:
                 path = HERE / "ui" / STATIC[u.path]
                 payload = path.read_bytes()
-                self.reply(200, launcher_html(payload) if u.path == "/" else payload, MIME[path.suffix])
+                if u.path == "/":
+                    opening = None
+                    if product.profile().development and re.fullmatch(r"window=[a-f0-9]{24}", u.query):
+                        if hmac.compare_digest(u.query[7:], self.app.window.marker):
+                            opening = self.app.store.opening_appearance
+                    payload = launcher_html(payload, opening)
+                self.reply(200, payload, MIME[path.suffix])
             elif u.path == "/api/state":
                 with self.app.lock:
                     state = self.app.state()

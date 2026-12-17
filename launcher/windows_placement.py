@@ -15,7 +15,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 
 from . import sessions
-from .window import MonitorInfo
+from .window import MonitorInfo, window_bounds
 
 
 def dismiss_splash():
@@ -48,6 +48,33 @@ def _coords(rect):
     return rect.left, rect.top, rect.right, rect.bottom
 
 
+def _monitor_dpi(monitor):
+    # The launcher is per-monitor aware inside physical_pixels(). Request the
+    # effective scaling of the intended screen, not the Python process default.
+    try:
+        get_dpi = ctypes.WinDLL("shcore").GetDpiForMonitor
+        get_dpi.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT)]
+        get_dpi.restype = ctypes.c_long
+        x, y = wintypes.UINT(), wintypes.UINT()
+        if get_dpi(monitor, 0, ctypes.byref(x), ctypes.byref(y)) == 0 and 48 <= x.value <= 768:
+            return x.value
+    except (AttributeError, OSError):
+        pass
+    return 96
+
+
+def _browser_bounds(rect, bounds, dpi, primary_dpi):
+    # Chromium's launch switches use DIP. In mixed-DPI desktops keep the edge
+    # facing the primary display anchored and scale only the local offset.
+    def position(start, end, value):
+        edge = end if end <= 0 else start if start >= 0 else 0
+        return round(edge * 96 / primary_dpi + (value - edge) * 96 / dpi)
+
+    x, y, w, h = bounds
+    return (position(rect[0], rect[2], x), position(rect[1], rect[3], y),
+            max(1, round(w * 96 / dpi)), max(1, round(h * 96 / dpi)))
+
+
 def _point(value):
     centre = value.get("centre")
     if (isinstance(centre, list) and len(centre) == 2
@@ -70,6 +97,7 @@ class Placement:
         user = self.user = frame.user
         hwnd = wintypes.HWND
         signatures = {
+            "GetCursorPos": (wintypes.BOOL, [ctypes.POINTER(wintypes.POINT)]),
             "MonitorFromPoint": (wintypes.HANDLE, [wintypes.POINT, wintypes.DWORD]),
             "IsWindowVisible": (wintypes.BOOL, [hwnd]),
             "GetForegroundWindow": (hwnd, []),
@@ -100,6 +128,28 @@ class Placement:
         if monitor and self.user.GetMonitorInfoW(monitor, ctypes.byref(info)):
             return _coords(info.rcWork)
         return None
+
+    def launch_bounds(self):
+        """Choose a window before the browser process owns any visible HWND."""
+        with self.physical_pixels():
+            primary = self.user.MonitorFromPoint(wintypes.POINT(0, 0), 1)
+            screen = self.user.MonitorFromPoint(wintypes.POINT(*self.saved), 0) if self.saved else None
+            if not screen:
+                cursor = wintypes.POINT()
+                if self.user.GetCursorPos(ctypes.byref(cursor)):
+                    screen = self.user.MonitorFromPoint(cursor, 2)
+                screen = screen or primary
+            info = MonitorInfo()
+            info.cbSize = ctypes.sizeof(info)
+            if not screen or not self.user.GetMonitorInfoW(screen, ctypes.byref(info)):
+                return None
+            dpi = _monitor_dpi(screen)
+            rect = _coords(info.rcMonitor)
+            physical = window_bounds(rect, _coords(info.rcWork), dpi, opening=True)
+            if not physical:
+                return None
+            primary_dpi = dpi if screen == primary else _monitor_dpi(primary)
+            return physical, _browser_bounds(rect, physical, dpi, primary_dpi)
 
     def remember(self, monitor):
         work = self.work_area(monitor)

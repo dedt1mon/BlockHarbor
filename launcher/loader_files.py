@@ -114,6 +114,14 @@ def _local_digest(cache: Path, url: str):
     return preparation.Download._cached_installer_digest(record, url) if _regular(record) else None
 
 
+def _matches_installer(url, actual, trusted):
+    # Imported ZIPs and previously warmed caches must meet the same second
+    # digest as a fresh network download, even if their own SHA-1 matches.
+    sha256 = preparation._NEO_INSTALLER_SHA256.get(preparation._neo_path(url))
+    return bool(actual and trusted and actual["sha1"] == trusted
+                and (sha256 is None or actual["sha256"] == sha256))
+
+
 def _bundled_source(url, sha1, *, expected_size=None):
     """Read a shipped input using the same independent digest as the cache."""
     if not sha1:
@@ -139,9 +147,10 @@ def _installer_source(cache: Path, url: str):
         actual = _hashes(installer)
     except OSError:
         actual = None
-    if actual and actual["sha1"] == trusted:
+    if _matches_installer(url, actual, trusted):
         return installer, actual
-    return _bundled_source(url, trusted)
+    source = _bundled_source(url, trusted)
+    return source if source and _matches_installer(url, source[1], trusted) else None
 
 
 def _document_name(name):
@@ -268,7 +277,7 @@ def prepare_export(store, pid, status=lambda *_: None):
         with tempfile.TemporaryDirectory(dir=cache, prefix=".blockharbor-export-") as folder:
             downloader(url, Path(folder) / "installer.jar")
         trusted, actual = _local_digest(cache, url), _hashes(installer)
-        ready = bool(trusted and actual and actual["sha1"] == trusted)
+        ready = _matches_installer(url, actual, trusted)
         if not ready:
             status("Сохранённые файлы NeoForge недоступны; выгружаем обычный ZIP сборки.")
         return ready
@@ -502,7 +511,7 @@ def apply(instance, cache, minecraft, loader, pin, status=lambda *_: None):
         expected = metadata["installer"]
         source = _contained(stage, "objects/" + expected["sha256"])
         actual = _hashes(source, expected_size=expected["size"])
-        if actual != expected or actual["sha1"] != trusted:
+        if actual != expected or not _matches_installer(url, actual, trusted):
             return 0
         from .neoforge_install import installer_artifacts
         declared = {entry["path"]: entry for entry in installer_artifacts(source, minecraft, pin)

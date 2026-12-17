@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from launcher import lifecycle, preparation
+from launcher import lifecycle, loader_files, preparation
 
 
 def jar(contents):
@@ -117,6 +117,61 @@ class NeoForgeInstallerTests(unittest.TestCase):
             self.assertTrue(self.downloader()(next_pin, self.root / "third" / target.name, sha1=self.digest))
         self.assertEqual(self.calls, [next_pin])
         self.assertEqual(len(list(self.cache.rglob("installer.jar"))), 2)
+
+    def test_261_cold_install_needs_no_remote_checksum_and_then_works_offline(self):
+        original = loader_files.installer_url("26.1.0.19-beta")
+        relative = preparation._neo_path(original)
+        self.assertEqual(preparation._NEO_INSTALLER_SHA1[relative],
+                         "7d9f928b8d34fcbb1ea7bad30f6c4849bab4aef7")
+        self.assertEqual(preparation._NEO_INSTALLER_SHA256[relative],
+                         "8fba9309b78ffb14a3791ed64a42b28a4bc924bb38942046949d8b0c7ebd6cc0")
+        # The published installer digests authorize neither another build nor
+        # the identically numbered legacy Forge coordinate.
+        self.assertNotIn(relative.replace("26.1.0.19", "26.1.0.999"), preparation._NEO_INSTALLER_SHA1)
+        self.assertNotIn(relative.replace("/neoforge/", "/forge/"), preparation._NEO_INSTALLER_SHA1)
+
+        def outage(url, output, *args, **kwargs):
+            self.calls.append(url)
+            if url == original:
+                raise ConnectionError("origin unavailable")
+            self.assertEqual(url, preparation._NEO_INSTALLER_MIRROR + relative)
+            output.write(self.payload)
+            return {}, url
+
+        target = self.root / "installer.jar"
+        with (patch.dict(preparation._NEO_INSTALLER_SHA1, {relative: self.digest}),
+              patch.dict(preparation._NEO_INSTALLER_SHA256, {relative: hashlib.sha256(self.payload).hexdigest()}),
+              patch.object(preparation, "_installer_checksum", side_effect=AssertionError("sidecar")),
+              patch.object(preparation, "_receive", side_effect=outage),
+              patch.object(preparation, "_receive_requests", side_effect=outage),
+              patch.object(lifecycle, "wait")):
+            self.assertTrue(self.downloader()(original, target))
+            self.assertEqual(target.read_bytes(), self.payload)
+            self.assertTrue(self.downloader()(original, self.root / "second.jar"))
+            self.assertEqual((self.root / "second.jar").read_bytes(), self.payload)
+        self.assertEqual(self.calls, [original, original, preparation._NEO_INSTALLER_MIRROR + relative])
+
+    def test_261_secondary_digest_is_required_for_cache_copy_and_mirror(self):
+        url = loader_files.installer_url("26.1.0.19-beta")
+        relative = preparation._neo_path(url)
+        target = self.root / "installer.jar"
+        target.write_bytes(b"keep")
+        wrong = "0" * 64
+        with (patch.dict(preparation._NEO_INSTALLER_SHA1, {relative: self.digest}),
+              patch.dict(preparation._NEO_INSTALLER_SHA256, {relative: wrong}),
+              patch.object(preparation, "_receive", side_effect=self.receive),
+              patch.object(preparation, "_receive_requests", side_effect=self.receive),
+              patch.object(lifecycle, "wait")):
+            cached, record = self.downloader()._installer_cache(url)
+            cached.write_bytes(self.payload)
+            preparation.Download._remember_installer_digest(record, url, self.digest)
+            self.assertIsNone(loader_files._installer_source(self.cache, url))
+            with self.assertRaises(preparation.DownloadError):
+                self.downloader()(url, target)
+            self.assertEqual(len(self.calls), 4)
+            with self.assertRaises(preparation.DownloadError):
+                preparation.Download._copy_installer(cached, target, self.digest, sha256=wrong)
+            self.assertEqual(target.read_bytes(), b"keep")
 
     def test_wrong_origin_receipt_cannot_authorize_cached_or_mirrored_bytes(self):
         with patch.object(preparation, "_receive", side_effect=self.receive):

@@ -509,6 +509,13 @@ func (h *host) settings() bool {
 	return true
 }
 
+func openingBackground() uintptr {
+	if productName == "development" {
+		return 0x151515
+	}
+	return 0x161510
+}
+
 func (h *host) controllerCreated(result, controller uintptr) uintptr {
 	h.record("controller-callback", result)
 	if h.closing {
@@ -527,7 +534,7 @@ func (h *host) controllerCreated(result, controller uintptr) uintptr {
 		return 0
 	}
 	if extended := comQuery(controller, "c979903e-d4ca-4228-92eb-47ee3fa96eab"); extended != 0 {
-		comCall(extended, controller2Background, 0x161510FF) // COREWEBVIEW2_COLOR {A,R,G,B}
+		comCall(extended, controller2Background, openingBackground()<<8|0xff) // COREWEBVIEW2_COLOR {A,R,G,B}
 		comCall(extended, 2)
 	}
 	if !h.settings() ||
@@ -911,7 +918,7 @@ func runHost() int {
 	instance, _, _ := getModule.Call(0)
 	className, title := wide(windowClass), wide(windowTitle)
 	cursor, _, _ := loadCursor.Call(0, 32512)
-	brush, _, _ := createBrush.Call(0x161510)
+	brush, _, _ := createBrush.Call(openingBackground())
 	defer deleteObject.Call(brush)
 	iconPath := wide(icon)
 	largeIcon, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(&iconPath[0])), 1, 256, 256, 0x10)
@@ -933,6 +940,18 @@ func runHost() int {
 		height = work.bottom - work.top
 	}
 	x, y := work.left+(work.right-work.left-width)/2, work.top+(work.bottom-work.top-height)/2
+	// Resolve the selected monitor again before showing the fallback host.
+	// Ignore stale bounds after a disconnect or a work area change.
+	if b, ok := openingBounds(os.Getenv("BLOCKHARBOR_WINDOW_BOUNDS")); productName == "development" && ok {
+		centre := uint64(uint32(b[0]+b[2]/2)) | uint64(uint32(b[1]+b[3]/2))<<32
+		monitor, _, _ := user.NewProc("MonitorFromPoint").Call(uintptr(centre), 0)
+		info := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		valid, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info)))
+		if valid != 0 && b[0] >= info.work.left && b[1] >= info.work.top &&
+			b[0]+b[2] <= info.work.right && b[1]+b[3] <= info.work.bottom {
+			x, y, width, height = b[0], b[1], b[2], b[3]
+		}
+	}
 	h.hwnd, _, _ = createWindow.Call(0x40000, uintptr(unsafe.Pointer(&className[0])), uintptr(unsafe.Pointer(&title[0])),
 		windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
 	if h.hwnd == 0 {

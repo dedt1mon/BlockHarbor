@@ -109,6 +109,16 @@ func splashText(pixels []uint32, width, height int) {
 	}
 }
 
+// The native loading indicator precedes the launcher database. Keep its
+// cube neutral until the selected seasonal palette takes over, without
+// opening SQLite or launching a second settings reader in the bootstrap.
+func neutralSplash(pixels []uint32) {
+	for i, px := range pixels {
+		y := (77*(px>>16&255) + 150*(px>>8&255) + 29*(px&255) + 128) >> 8
+		pixels[i] = px&0xff000000 | y*0x10101
+	}
+}
+
 func runSplash(done <-chan struct{}) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -171,6 +181,10 @@ func runSplash(done <-chan struct{}) {
 	if icon != 0 {
 		defer user.NewProc("DestroyIcon").Call(icon)
 		user.NewProc("DrawIconEx").Call(dc, (width-size)/2, 4, icon, size, size, 0, 0, 3)
+		if productName == "development" {
+			gdi.NewProc("GdiFlush").Call()
+			neutralSplash(unsafe.Slice((*uint32)(bits), width*(size+4)))
+		}
 	}
 	var origin [2]int32
 	extent := [2]int32{width, height}

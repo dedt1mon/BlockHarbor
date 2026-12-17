@@ -1,15 +1,16 @@
 {
   "file": "bundled/execution/blockharbor-vanilla-lan.jar",
-  "size": 516628,
-  "sha256": "c27f116ab0f16d525a0f6d5b7db78f6f687906b06e5f04250b1163ea6de1f741",
+  "size": 527323,
+  "sha256": "f218f2dd4b8db7cf591060b778b67eecd7ff97800bdf1671cee0e54ff56ea434",
   "sourceSha256": {
     "java/vanilla_lan/src/blockharbor/lan/ClientBindings.java": "0112e79ebc8d5aef03848fc1c21240f88c5a09ede5e014e1e49421575226dc26",
     "java/vanilla_lan/src/blockharbor/lan/GameOverlay.java": "fb2354b4a8a4b2bc0431c83c6fe5b2436d3858155f873b6510efc3fbe9c3c81b",
-    "java/vanilla_lan/src/blockharbor/lan/GuestJoin.java": "ab3cc742fa61851aee548ae1e5304ae81b0ac4340ccc53fdbd6c8f66611d8c75",
+    "java/vanilla_lan/src/blockharbor/lan/GuestJoin.java": "2ef5f3f1680611a83bb188f815af900a2e628d0ffeb255ddd51f1b770a6c7921",
     "java/vanilla_lan/src/blockharbor/lan/LanAgent.java": "88eca48b5e30955d73b9f16d2d09f8a64fb5b6081f5ce4a70fb0534afaadc586",
     "java/vanilla_lan/src/blockharbor/lan/LanSession.java": "234e2a95f89b5bce46c9a8117365951635fdf4bc0441d8dcb1eab7fc8d447cd0",
+    "java/vanilla_lan/src/blockharbor/lan/LegacyWorlds.java": "268e15756f10024b07ac362cfc7f47486c1dc2cec6f42588a5f69a4945ee38f9",
     "java/vanilla_lan/src/blockharbor/lan/LoaderBridge.java": "c6d1270a9a7fa2b7f485948c10d3f5a0c66ed0d80d71c7d14b09ed9d1c8134f0",
-    "java/vanilla_lan/join_bindings.json": "3d4603bcb8d5dc54b8880316d45165a83ecb6b42d9a8837db665149009980c07",
+    "java/vanilla_lan/join_bindings.json": "cabab8baa9271695be17eaa08b8e459db8d98077cb8b17398b0925ea75a1571e",
     "java/vanilla_lan/ASM-LICENSE.txt": "3d590b383ac641d856851775ed49145923207961efa6a8230393505f747a53c7",
     "tools/build_vanilla_lan.py": "742ec86add0de4daeb7cadcbf63547ad5901e51a437c9cafdcaef5969cf19a17"
   },
@@ -5668,6 +5669,42 @@
         "literal": "literal",
         "suggestType": "net.minecraft.network.chat.ClickEvent$SuggestCommand",
         "loader": "neoforge"
+      }
+    },
+    "1.17+quilt": {
+      "bindings": {
+        "Minecraft": "net.minecraft.class_310",
+        "TitleScreen": "net.minecraft.class_442",
+        "Screen": "net.minecraft.class_437",
+        "LocalPlayer": "net.minecraft.class_746",
+        "IntegratedServer": "net.minecraft.class_1132",
+        "Component": "net.minecraft.class_2561",
+        "Style": "net.minecraft.class_2583",
+        "ClickEvent": "net.minecraft.class_2558",
+        "ChatFormatting": "net.minecraft.class_124",
+        "clickOwner": "net.minecraft.class_437",
+        "tick": "method_1574",
+        "click": "method_25430",
+        "clickDesc": "(Lnet/minecraft/class_2583;)Z",
+        "player": "field_1724",
+        "server": "method_1576",
+        "port": "method_3756",
+        "published": "method_3860",
+        "textType": "net.minecraft.class_5250",
+        "append": "method_10852",
+        "setStyle": "method_10862",
+        "getClick": "method_10970",
+        "green": "field_1060",
+        "color": "method_10977",
+        "underline": "method_30938",
+        "withClick": "method_10958",
+        "screen": "field_1755",
+        "display": "method_7353",
+        "empty": "field_24360",
+        "TextComponent": "net.minecraft.class_2585",
+        "action": "net.minecraft.class_2558$class_2559",
+        "suggest": "field_11745",
+        "loader": "quilt"
       }
     }
   }

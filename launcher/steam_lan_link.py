@@ -23,6 +23,9 @@ from .room_tcp import RoomTcp, Tunnel
 # echoes its 16-byte query cookie and adds a fresh, per-friend 32-byte grant.
 _PREFIX = b"BHSL\x01"
 _SKIN = _PREFIX + b"s"
+# Optional follow-up to a normal version-only v1 grant. A 1.8 guest can
+# re-resolve that exact open world after switching to the 1.8.9 client.
+_LEGACY_WORLD = _PREFIX + b"w"
 _ASK = _PREFIX + b"m"
 _REPLY = _PREFIX + b"M"
 _PRIVATE = _PREFIX + b"p"
@@ -120,6 +123,7 @@ class Pending:
     _loader: str
     _expires: float
     _consumed: bool = False
+    _local_steam: str = ""
 
 
 @dataclass(eq=False)
@@ -136,6 +140,7 @@ class _Lease:
     world: bytes = b""
     title: str = ""
     title_until: float = 0.0
+    world_receipt: bytes = b""
     answer_after: float = 0.0
     answered: bytes = b""
     queued_challenge: bytes = b""
@@ -197,9 +202,18 @@ class SteamLanLink:
         self.title = ""
         self.login_gate = None
         self._loader = None
+        self._legacy18 = False
         self._world = b""
         self._menu = None
         self._failure = ""
+
+    def enable_legacy18(self, manual_gate=None):
+        # A login selector is needed only when a *1.8* JVM clicks the
+        # browser. Neither the compatible guest nor other releases use it.
+        if self._version != "1.8" or self.loader or self._endpoint or self._leases or self._tickets:
+            raise ValueError("Unexpected Vanilla 1.8 context")
+        self._legacy18 = True
+        self._tcp.login_gate = manual_gate
 
     @property
     def loader(self):
@@ -272,7 +286,7 @@ class SteamLanLink:
             self._drop(peer)
 
         lease = _Lease(self._clock, now + _LIFETIME, now + _IDLE_ROLLOVER)
-        if self.loader:
+        if self.loader or self._legacy18:
             # Some LAN browsers retain the first name observed for a port.
             # Allow one refresh for the host's own JVM announcement. Do not
             # delay an accepted Steam invitation or wait for the mod scan.
@@ -475,7 +489,47 @@ class SteamLanLink:
                     self._join.deadline = now + _INSTALL_SECONDS
                     self._join.pending._expires = now + _RESUME_SECONDS
 
+    def _legacy_grant(self, peer, data, now):
+        lease = self._leases.get(peer)
+        if (not lease or not lease.alive() or not lease.world_receipt
+                or not data.startswith(lease.world_receipt)
+                or not 16 <= len(data) - len(lease.world_receipt) <= 16 + _TITLE_BYTES
+                or lease.tunnel.snapshot()["closed"]):
+            return
+        meta = data[len(lease.world_receipt):]
+        lease.world_receipt = b""
+        try:
+            label = _title(meta[16:].decode("utf-8"))
+        except UnicodeError:
+            return
+        world = meta[:16]
+        if lease.world and lease.world != world:
+            self._drop(peer)
+            if self._target(peer):
+                self._cancel("host-changed")
+            return
+        lease.world, lease.title = world, label
+        if not self._target(peer):
+            return
+        job = self._join
+        if job.sent or not self._live(job):
+            return
+        if job.world and job.world != world:
+            self._cancel("host-changed")
+            return
+        job.world = world
+        if job.resume:
+            job.approved = True
+        elif self._tcp.login_gate is not None and job.pending is None:
+            local = self._transport.local_identity()
+            if local:
+                job.pending = Pending(peer.peer_id, world, (), job.menu, job.manual, "1.8", "vanilla",
+                                      now + _RESUME_SECONDS, _local_steam=local)
+
     def _control(self, peer, data, now):
+        if self._legacy18 and self._endpoint is None and data.startswith(_LEGACY_WORLD):
+            self._legacy_grant(peer, data, now)
+            return
         if self.loader and data.startswith(_PRIVATE):
             self._private(peer, data[len(_PRIVATE):], now)
             return
@@ -514,7 +568,12 @@ class SteamLanLink:
                 if self.loader:
                     title = _title(self.title or getattr(self._endpoint, "title", ""))
                     extra = self._world + title.encode("utf-8")
-                self._send(peer, self._offer + extra + ticket + tunnel.nonce)
+                granted = self._send(peer, self._offer + extra + ticket + tunnel.nonce)
+                if granted and self._legacy18:
+                    # The metadata contains no remote address and grants no
+                    # authority without the preceding challenge and exact lease.
+                    self._send(peer, _LEGACY_WORLD + ticket + tunnel.nonce + self._world +
+                               _title(self.title).encode("utf-8"))
         elif (self._discover or self._target(peer)) and data.startswith(self._offer):
             size = len(data) - len(self._offer) - 48
             if (not self.loader and size != 0
@@ -546,13 +605,16 @@ class SteamLanLink:
                 lease = self._leases[peer]
                 if self.loader:
                     lease.world, lease.title = world, title
+                elif self._legacy18:
+                    lease.world_receipt = _LEGACY_WORLD + search.cookie + tunnel.nonce
                 self._send_skin(peer, lease, now)
             if self._target(peer) and not self._join.sent:
-                if self.loader:
+                if self.loader or self._legacy18:
                     if self._join.tunnel and self._join.tunnel is not tunnel:
                         self._cancel("disconnected")
                         return
-                    self._join.world = world
+                    if self.loader:
+                        self._join.world = world
                 self._join.tunnel = tunnel
 
     def _poll(self, now):
@@ -587,15 +649,18 @@ class SteamLanLink:
         # A listing observed before the click is insufficient. Require the
         # chosen identity to answer a new challenge, even across a JVM restart.
         self._tickets.pop(peer, None)
+        if self._legacy18 and peer in self._leases:
+            self._leases[peer].world_receipt = b""
         self._next.pop(peer, None)
         self._failure = ""
-        duration = _PREFLIGHT_SECONDS if self.loader else _LIFETIME
+        duration = _PREFLIGHT_SECONDS if self.loader or self._legacy18 else _LIFETIME
         self._join = _Join(peer, menu, now + duration, manual=manual,
                            previous_menu=self._menu, world=world, resume=resume)
 
     def select(self, port, menu):
         """Called only for an owned JVM login waiting in the local socket gate."""
-        if (not self.loader or self._closed or self._endpoint or self._join
+        if (not (self.loader or self._legacy18 and self._tcp.login_gate is not None)
+                or self._closed or self._endpoint or self._join
                 or type(port) is not int or not menu):
             return False
         for peer, lease in self._leases.items():
@@ -609,10 +674,15 @@ class SteamLanLink:
     def resume(self, pending, menu):
         """Re-resolve the same authenticated host, never its previous port."""
         now = self._clock()
-        if (not self.loader or not menu or self._closed or self._endpoint or self._join
+        loader = "vanilla" if self._legacy18 else self.loader
+        if (not loader or not menu or self._closed or self._endpoint or self._join
                 or type(pending) is not Pending or pending._consumed or now >= pending._expires
-                or pending._version != self._version or pending._loader != self.loader
+                or pending._version != self._version or pending._loader != loader
                 or pending.hashes is False):
+            return False
+        if self._legacy18 and (self._tcp.login_gate is not None or pending.hashes != ()
+                               or len(pending.world) != _WORLD_BYTES or not pending._local_steam
+                               or pending._local_steam != self._transport.local_identity()):
             return False
         for peer in self._transport.peers():
             if peer.peer_id == pending.peer_id and self._transport.is_current(peer):
@@ -678,6 +748,7 @@ class SteamLanLink:
         """Hand the JVM only the locally allocated tunnel port, once per acceptance."""
         job = self._join
         if (not job or job.sent or job.manual or self.loader and not job.approved
+                or self._legacy18 and (self._tcp.login_gate is not None or job.resume and not job.approved)
                 or not self._live(job)):
             return False
         lease = self._leases.get(job.peer)
@@ -703,7 +774,7 @@ class SteamLanLink:
         if endpoint is not self._endpoint:
             self._clear()
             self._endpoint = endpoint
-            self._world = secrets.token_bytes(_WORLD_BYTES) if self.loader and endpoint else b""
+            self._world = secrets.token_bytes(_WORLD_BYTES) if (self.loader or self._legacy18) and endpoint else b""
         self._discover = discover
         self._menu = listening
         peers = self._transport.peers()
@@ -775,7 +846,9 @@ class SteamLanLink:
                     continue
                 address = lease.tunnel.address
                 if address is not None and address[0] == "127.0.0.1":
-                    label = (lease.title or f"Minecraft {self._version}") if self.loader else _name(peer)
+                    if self._legacy18 and not lease.world:
+                        continue
+                    label = (lease.title or f"Minecraft {self._version}") if self.loader or self._legacy18 else _name(peer)
                     entries.append((label, address[1]))
         return tuple(entries)
 

@@ -367,7 +367,9 @@ class Restart:
             ticket = self.resume.selection
             if (mode != "local" or profile.get("version") != "1.8" or profile.get("loader") != "vanilla"
                     or type(ticket) is not Pending or ticket._version != "1.8" or ticket._loader != "vanilla"
-                    or ticket._consumed or ticket.hashes != () or self.private or self.transfer
+                    or ticket._consumed or ticket._expires <= time.monotonic()
+                    or len(ticket.world) != 16 or not ticket.menu
+                    or ticket.hashes != () or self.private or self.transfer
                     or self.original != () or self.resume.required):
                 raise ValueError("Сетевой клиент 1.8.9 доступен только для выбранного мира Vanilla 1.8.")
 

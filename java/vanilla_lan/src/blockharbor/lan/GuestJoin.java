@@ -39,6 +39,7 @@ final class GuestJoin {
 
     private final SecretKeySpec secret;
     private final Class<?> browser;
+    private final LegacyWorlds worlds;
     private final MethodHandle level, allowed;
     private final Properties names;
     private final ClassLoader loader;
@@ -79,6 +80,7 @@ final class GuestJoin {
             bytes[i] = (byte) Integer.parseInt(key.substring(i * 2, i * 2 + 2), 16);
         secret = new SecretKeySpec(bytes, "HmacSHA256");
         browser = type("JoinScreen");
+        worlds = LegacyWorlds.create(browser, type("Minecraft"));
         level = PUBLIC.findGetter(type("Minecraft"), names.getProperty("levelField"), type("levelType"));
         allowed = names.containsKey("allowsMultiplayer") ? PUBLIC.findVirtual(type("Minecraft"),
                 names.getProperty("allowsMultiplayer"), MethodType.methodType(boolean.class)) : null;
@@ -96,6 +98,8 @@ final class GuestJoin {
     // Only the file worker reads requests. Ignore stale, partial or malformed records.
     void read(Path path) throws IOException {
         Menu current = menu;
+        if (worlds != null && current != null && browser.isInstance(current.screen))
+            worlds.read(path.resolveSibling("bh-lan.worlds"), current.nonce, secret);
         if (current == null || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return;
         byte[] data = new byte[120];
         int count = 0;
@@ -140,6 +144,7 @@ final class GuestJoin {
                 menu = new Menu(screen, random);
                 return;
             }
+            if (worlds != null && !title) worlds.tick(screen, menu.nonce);
             if (attempt == null || attempt.source != menu || !attempt.fresh()) return;
             menu = null;
             connect(client, screen, attempt.port);

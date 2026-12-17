@@ -27,7 +27,7 @@ _WORLD = re.compile(rb"([1-9][0-9]{0,4}) ([0-9a-f]{32})")
 _FRESH = 5
 
 
-def prepare(cache, instance, natives, version, *, loader="vanilla", revision=None):
+def prepare(cache, instance, natives, version, *, loader="vanilla", revision=None, guest_only=False):
     """Return a per-window channel only for an exact published client."""
     if not product.friends_paused() or not product.local_execution_enabled():
         return None
@@ -66,7 +66,7 @@ def prepare(cache, instance, natives, version, *, loader="vanilla", revision=Non
     with lifecycle.guard(), jar.open("xb") as stream:
         stream.write(raw)
     return Channel(natives, "-javaagent:" + str(jar.relative_to(instance)) + "=" + binding,
-                   overlay=_stage_overlay(natives))
+                   overlay=not guest_only and _stage_overlay(natives))
 
 
 def _stage_overlay(natives):
@@ -122,6 +122,35 @@ class Channel:
     def menu(self):
         nonce = self._read("menu")
         return nonce.decode("ascii") if nonce and re.fullmatch(rb"[0-9a-f]{32}", nonce) else None
+
+    def legacy_worlds(self, menu, entries):
+        # The per-JVM browser receives only local ports and plain display
+        # labels. It never multicasts a listener or changes servers.dat.
+        if (not self.argument.endswith(("=1.8", "=1.8.9")) or not menu
+                or self.menu() != menu or self.world() is not None):
+            return False
+        from .steam_lan_link import _title
+        lines = [f"BH18 {menu} {int(time.time() * 1000)}"]
+        for title, port in entries[:16]:
+            label = _title(title)
+            if label and type(port) is int and 1024 <= port <= 65535:
+                lines.append(f"{port} {label}")
+        message = "\n".join(lines).encode("utf-8")
+        signature = hmac.digest(self.join_key, message, "sha256").hex().encode("ascii")
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as out:
+                temporary = Path(out.name)
+                out.write(message + b"\n" + signature)
+            if self.menu() != menu or self.world() is not None:
+                return False
+            os.replace(temporary, self.root / "bh-lan.worlds")
+            return True
+        except OSError:
+            return False
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def join(self, menu, port):
         # A short-lived, single-use capability for this running game and menu.

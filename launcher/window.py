@@ -449,7 +449,7 @@ class NativeFrame:
                 opening=opening,
                 maximized=zoomed,
             )
-            if bounds:
+            if bounds and bounds != (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top):
                 self.user.SetWindowPos(
                     self.hwnd, None, *bounds, 0x0014
                 )  # NOZORDER | NOACTIVATE
@@ -476,6 +476,7 @@ class DesktopWindow:
         self._native_helper = False
         self._helper_fallback_used = False
         self.placement = None
+        self._opening_placement = None
 
     def track_game(self, process):
         with self.lock:
@@ -686,7 +687,17 @@ class DesktopWindow:
                     base, fragment = url.split("#", 1)
                     address = base + "?window=" + marker + "#" + fragment
                     profile = _private_profile(host_profile(self.profile, exe))
+                    self._opening_placement = None
+                    geometry, options = None, {}
+                    if product.profile().development and getattr(native, "windows_api_ready", False) is True:
+                        from .windows_placement import Placement
+                        with suppress(OSError, AttributeError, ValueError):
+                            self._opening_placement = Placement(native, self.profile.with_suffix(".monitor.json"))
+                            geometry = self._opening_placement.launch_bounds()
                     if native_helper:
+                        if geometry:
+                            x, y, w, h = geometry[0]
+                            options["env"] = dict(os.environ, BLOCKHARBOR_WINDOW_BOUNDS=f"{x},{y},{w},{h}")
                         command = [
                             str(exe),
                             "--url", address,
@@ -703,11 +714,13 @@ class DesktopWindow:
                             address,
                         ]
                     else:
+                        x, y, width, height = geometry[1] if geometry else (0, 0, WIDTH, HEIGHT)
                         command = [
                             str(exe),
                             "--user-data-dir=" + str(profile),
                             "--app=" + address,
-                            f"--window-size={WIDTH},{HEIGHT}",
+                            f"--window-size={width},{height}",
+                            *([f"--window-position={x},{y}"] if geometry else []),
                             "--no-first-run",
                             "--no-default-browser-check",
                             "--disable-background-mode",
@@ -720,6 +733,7 @@ class DesktopWindow:
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        **options,
                     )
                 except (OSError, AttributeError):
                     # A failed candidate must not retain a registration marker;
@@ -811,7 +825,8 @@ class DesktopWindow:
                 with suppress(OSError, AttributeError):
                     dismiss_splash()
                 with suppress(OSError, AttributeError, ValueError):
-                    self.placement = Placement(self.native, self.profile.with_suffix(".monitor.json"))
+                    self.placement = self._opening_placement or Placement(self.native, self.profile.with_suffix(".monitor.json"))
+                    self._opening_placement = None
                     self.placement.opening()
             return True
 

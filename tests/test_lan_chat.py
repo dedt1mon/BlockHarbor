@@ -185,7 +185,7 @@ class Chat(unittest.TestCase):
             with patch.object(steam_lan, "_platform", return_value=True):
                 eligible = {v if loader == "vanilla" else v + "+" + loader
                             for v in steam_lan._RELEASES for loader in steam_lan._LOADERS
-                            if steam_lan.eligible(v, loader)}
+                            if steam_lan.eligible(v, loader) or steam_lan.quilt_bridge(v, loader)}
             self.assertEqual(set(meta["releases"]) | set(meta["loaders"]), eligible)
             self.assertEqual(set(joins), eligible)
             for version in eligible:

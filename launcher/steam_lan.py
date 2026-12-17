@@ -53,6 +53,13 @@ def eligible(version, loader):
             and (loader == "vanilla" or version in _published()[loader]))
 
 
+def quilt_bridge(version, loader):
+    if version != "1.17" or loader != "quilt":
+        return False
+    from . import quilt_lan
+    return quilt_lan.supported(version, loader) and _platform()
+
+
 def _ports(data, family, pid):
     """Windows UDP_TABLE_OWNER_PID, with network-byte-order ports."""
     if family not in (2, 23) or len(data) < 4:
@@ -149,6 +156,7 @@ class _Discovery:
         self.full_address = version in _FULL_ADDRESS
         self.receiver = self.world = None
         self.browsing = False
+        self.private_browser = False
         self.channel = channel
         self.menu = None
         self.title = False
@@ -233,7 +241,11 @@ class _Discovery:
             self._forget()
             self.title = self.channel.title()
             self.menu = self.channel.menu()
-            if not self.title:
+            if self.private_browser:
+                # Only the title and the actual multiplayer screen publish a
+                # menu nonce. The in-process 1.8 list needs no multicast socket.
+                self.browsing = bool(self.menu and not self.title)
+            elif not self.title:
                 _, self.browsing = _udp_ports(self.identity["pid"])
             return
         port, nonce = published
@@ -326,11 +338,20 @@ class _PlayPriority:
 
 class GameLan:
     """One optional background worker, scoped to the launcher's owned JVM."""
-    def __init__(self, coordinator, run_id, version, identity, language, notify, *, channel=None, report=None, sync=None):
+    def __init__(self, coordinator, run_id, version, identity, language, notify, *, channel=None, report=None,
+                 sync=None, legacy_restart=None, legacy_resume=None):
         self.report = report
         self.sync = sync
         self.discovery = _Discovery(coordinator, run_id, identity, version, channel)
         self.version, self.language, self.notify = version, language, notify
+        self.legacy = None
+        if (channel is not None and version == "1.8" and sync is None and product.profile().development
+                and (legacy_restart or legacy_resume
+                     or isinstance(getattr(channel, "argument", None), str)
+                     and channel.argument.endswith(("=1.8", "=1.8.9")))):
+            from .steam_legacy18 import Legacy18
+            self.discovery.private_browser = True
+            self.legacy = Legacy18(self.discovery, notify, legacy_restart, legacy_resume)
         self.stop = threading.Event()
         self.worker = threading.Thread(target=self._run, name="bh-game-lan", daemon=True)
 
@@ -366,7 +387,9 @@ class GameLan:
         # The Development mod handoff is optional. Other launchers continue to
         # expose tunnels solely as targets for explicit Steam invitations.
         sync = self.sync
-        if sync:
+        legacy = self.legacy
+        flow = sync or legacy
+        if flow:
             from .friend_world_title import Title
             title = Title()
         invitations = Invites(self.language, self.version)
@@ -402,7 +425,7 @@ class GameLan:
                     last_browser = float("-inf")
                     guest_active = False
                 host = world if world is not None and not world.revoked.is_set() else None
-                if sync and not host and active_world is not None:
+                if flow and not host and active_world is not None:
                     title.close()
                 # Keep manual discovery independent from one explicitly accepted
                 # Steam invitation, even while Minecraft changes screens.
@@ -430,8 +453,8 @@ class GameLan:
                         invitations.close()
                         if channel:
                             channel.cancel_join()
-                        if sync:
-                            sync.disconnect()
+                        if flow:
+                            flow.disconnect()
                             title.close()
                         link.close()
                         link = None
@@ -449,15 +472,17 @@ class GameLan:
                             raise OSError("Another window owns the helper")
                         link = SteamLanLink(self.version)
                         link.skins = getattr(channel, "skins", None)
-                        if sync:
-                            sync.attach(link)
+                        if flow:
+                            flow.attach(link)
                         if not link.start():
                             raise OSError("Steam was not ready")
                         next_check = 0
                         continue  # recheck process, UDP socket and world after blocking startup
-                    if sync and host and now >= next_ui:
+                    if flow and host and now >= next_ui:
                         link.title = title.read(observer)
                     entries = link.tick(host, listening=observer.menu or False, discover=browsing)
+                    if legacy:
+                        legacy.step(link, entries, now)
                     if sync:
                         sync.step(link, observer, entries, now)
                         if sync.transfer is not None:
@@ -489,8 +514,8 @@ class GameLan:
                     if reason not in _REASONS:
                         reason = "initialization-failed"
                     if link is not None:
-                        if sync:
-                            sync.disconnect()
+                        if flow:
+                            flow.disconnect()
                             title.close()
                         link.close()
                         link = None
@@ -524,8 +549,8 @@ class GameLan:
                 self.stop.wait(0.05 if not active else 0.01)
         finally:
             priority.close()
-            if sync:
-                sync.disconnect()
+            if flow:
+                flow.disconnect()
                 title.close()
             invitations.close()
             if channel:
@@ -536,9 +561,10 @@ class GameLan:
                 link.close()
 
 
-def attach(coordinator, run_id, profile, language, notify, *, channel=None, report=None, sync=None):
+def attach(coordinator, run_id, profile, language, notify, *, channel=None, report=None, sync=None,
+           legacy_restart=None, legacy_resume=None):
     version, loader = profile.get("version"), profile.get("loader")
-    if not eligible(version, loader):
+    if not eligible(version, loader) and not (channel is not None and quilt_bridge(version, loader)):
         return None
     with coordinator.record_lock:
         row = coordinator.claims.get(run_id)
@@ -547,5 +573,8 @@ def attach(coordinator, run_id, profile, language, notify, *, channel=None, repo
         identity = dict(row.get("process") or {})
     if type(identity.get("pid")) is not int or identity.get("birth") in (None, "unknown", ""):
         return None
+    options = {}
+    if loader == "vanilla" and version == "1.8" and (legacy_restart or legacy_resume):
+        options.update(legacy_restart=legacy_restart, legacy_resume=legacy_resume)
     return GameLan(coordinator, run_id, version, identity, language, notify,
-                   channel=channel, report=report, sync=sync).start()
+                   channel=channel, report=report, sync=sync, **options).start()

@@ -203,3 +203,18 @@ test("legacy running-profile snapshots still allow another launch without claimi
   assert.equal(h.play.disabled,false);
   assert.equal(h.play.dataset.label,"Запустить ещё");
 });
+
+test("play, fast exit and automatic post-game work stay out of history in any language", async () => {
+  const h = harness();
+  for (const [action, message, running] of [["play","Started",true],["play","Игра завершена.",false],
+      ["afterGame","Einstellungen geprüft",false]]) {
+    h.run("lastJob='job'; lastPlayJob='other'");
+    await h.poll({action,id:"job", message, gameRunning:running});
+  }
+  assert.deepEqual(h.notices, []);
+  h.run("lastJob='task'");
+  await h.poll({action:"backup", id:"task", message:"Backup complete"});
+  h.run("lastJob='failure'");
+  await h.poll({action:"afterGame", id:"failure", ok:false, message:"Backup failed"});
+  assert.deepEqual(h.notices, [{message:"Backup complete",bad:false},{message:"Backup failed",bad:true}]);
+});

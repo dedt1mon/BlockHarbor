@@ -13,6 +13,24 @@ var windowMarkerPattern = regexp.MustCompile(`^[a-f0-9]{24}$`)
 var windowTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
 var runtimeVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
 
+func openingBounds(raw string) (b [4]int32, ok bool) {
+	if len(raw) > 48 {
+		return b, false
+	}
+	fields := strings.Split(raw, ",")
+	if len(fields) != len(b) {
+		return b, false
+	}
+	for i, v := range fields {
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || n < -1000000 || n > 1000000 {
+			return b, false
+		}
+		b[i] = int32(n)
+	}
+	return b, b[2] > 0 && b[3] > 0 && b[2] <= 1360*8 && b[3] <= 840*8
+}
+
 type launchAddress struct {
 	raw, origin, marker string
 }

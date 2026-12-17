@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import minecraft_launcher_lib as mc
 
-from launcher import game, lifecycle, preparation
+from launcher import execution_revision, game, lifecycle, preparation
 
 
 class GameLibraryTests(unittest.TestCase):
@@ -173,6 +173,46 @@ class GameLibraryTests(unittest.TestCase):
                     self.assertNotIn(str(plain), self._classpath(command))
                     self.assertEqual(command[command.index("--username") + 1], "Fixture")
                 self.assertTrue((self.instance / game.STAMP).is_file())
+
+    def test_fabric_114_repeated_base_artifacts_keep_the_windows_natives_and_freeze_once(self):
+        self.version = self.metadata["id"] = "1.14"
+        self.jar = game._manifest_path(self.cache, self.version).with_suffix(".jar")
+        installed = "fabric-loader-0.20.1-1.14"
+        coordinates = ["org.lwjgl:lwjgl" + suffix + ":3.2.1"
+                       for suffix in ("", "-jemalloc", "-openal", "-opengl", "-glfw", "-stb")]
+        coordinates.append("com.mojang:text2speech:1.11.3")
+        # Mojang publishes these base JARs both alone and with classifiers.
+        bases = [self._artifact_library(name) for name in coordinates]
+        natives = [self._native_library(name, artifact=True) for name in coordinates]
+        self._write_metadata(bases + natives)
+        self.jar.write_bytes(self.artifact_bytes)
+        expected = [self._put(lib["downloads"]["artifact"], self.artifact_bytes) for lib in bases]
+        expected += [self._put(lib["downloads"]["classifiers"]["natives-windows"], self.native_bytes)
+                     for lib in natives]
+        game._atomic_json(game._manifest_path(self.cache, installed), {
+            "id": installed, "inheritsFrom": self.version, "jar": self.version,
+            "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient", "libraries": [],
+        })
+        self.assertEqual(self._classpath(self._command(installed)), list(map(str, expected + [self.jar])))
+        directory = self.root / "revision"
+        directory.mkdir()
+        options = {"jvmArguments": [], "gameDirectory": str(self.instance),
+                   "nativesDirectory": str(self.root / "natives"), "executablePath": "java"}
+        revision = execution_revision.prepare(
+            directory, self.cache, lambda frozen: game._execution_command(installed, self.cache, frozen, options),
+            runtime={"minecraft": self.version, "loader": "fabric", "loaderVersion": "0.20.1",
+                     "installedId": installed}, environment={}, classpath_separator=mc.command.get_classpath_separator())
+        revision.verify()
+        self.assertEqual(len(revision.manifest["classpath"]), 15)
+
+    def test_similar_but_different_artifacts_are_not_silently_collapsed(self):
+        name = "example:library:1"
+        first = self._artifact_library(name)
+        for change in ({"sha1": "1" * 40}, {"path": self._maven_relative(name).upper()}):
+            second = self._artifact_library(name)
+            second["downloads"]["artifact"].update(change)
+            rows = game._library_files(self.cache, {"libraries": [first, second]})
+            self.assertEqual(len(rows), 2)
 
     def test_artifact_path_is_authoritative_for_validation_and_command(self):
         name = "org.example:client:1"

@@ -87,7 +87,10 @@ class Experience:
             return {row["profile"]: dict(row) for row in db.execute("SELECT * FROM build_details")}
 
     def preferences(self):
-        settings = self.store.settings()
+        return self.resolve_preferences(self.store.settings())
+
+    @staticmethod
+    def resolve_preferences(settings):
         scale = settings.get("uiScale", "100")
         family = settings.get("uiFont", "")
         theme, accent = settings.get("uiTheme", "dark"), settings.get("uiAccent", "green")

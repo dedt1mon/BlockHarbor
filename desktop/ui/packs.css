@@ -138,7 +138,6 @@
   background:var(--card);color:var(--panel-text);border:1px solid var(--control-border);
   overflow:hidden auto;overscroll-behavior:contain;box-shadow:0 8px 22px #0005;
   scrollbar-gutter:auto;scroll-snap-type:y mandatory;
-  scrollbar-color:var(--scrollbar-thumb) transparent;scrollbar-width:thin;
 }
 .pack-choice-group {
   content-visibility:auto;

@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("es", {
     "No se pudo aplicar el tema. Se ha conservado la configuración anterior.",
     "El tema ha cambiado. Vuelve a importar el archivo.",
     "No se puede leer la skin. Comprueba que sea un PNG estático válido de hasta 2048×2048.",
-    "Arrastra el borde del menú de BlockHarbor o pulsa la flecha para ver solo los iconos.",
-    "Las listas ya no se desplazan al cambiar de pestaña y las cargas rápidas ya no muestran mensajes fugaces.",
-    "En Mapas, pulsa el lápiz para cambiar el nombre de un mundo o la papelera para eliminarlo."
+    "Haz clic en el tirador fino del menú de BlockHarbor o arrástralo. Ya no aparecen sugerencias al pasar el cursor.",
+    "Los mods, shaders, paquetes de recursos y mapas comparten el mismo fondo. Las barras de desplazamiento ya no tienen flechas.",
+    "Quitamos los avisos de compatibilidad de colores. Las líneas de separación siguen visibles."
   ],
   "coop": {
     "testing": "Probando el túnel…",

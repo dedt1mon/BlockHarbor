@@ -28,61 +28,27 @@ html[data-layout] body[data-sidebar-icons] aside :is(.tab-label,.season-shore,.a
 html[data-layout] body[data-sidebar-icons] aside .aside-bottom {margin-top:auto}
 body[data-sidebar-icons] aside .nav.sel > i {color:var(--tab-label)}
 
-#sidebarHint {
-  position:fixed;
-  inset-inline-start:calc(var(--sidebar-width) + 14px);
-  transform:translateY(-50%);
-  z-index:805;
-  max-width:calc(100vw - var(--sidebar-width) - 32px);
-  padding:7px 11px;
-  border-radius:var(--control-radius);
-  background:var(--card2);
-  color:var(--panel-text);
-  border:1px solid var(--control-border);
-  box-shadow:0 5px 16px #0003;
-  font-size:.9rem;
-  pointer-events:none;
-}
+/* The visible grip itself is the entire hit target. */
 #sidebarResize {
   position:fixed;
   inset-block:36px 0;
-  inset-inline-start:calc(var(--sidebar-width) - 9px);
-  width:18px;
+  margin-block:auto;
+  inset-inline-start:calc(var(--sidebar-width) - 2.5px);
+  width:5px;
+  height:28px;
+  border-radius:3px;
+  background:var(--sidebar-muted);
   z-index:3;
-  display:grid;
-  place-items:center;
   cursor:col-resize;
   touch-action:none;
   user-select:none;
-  color:var(--sidebar-muted);
 }
-#sidebarResize::before, #sidebarResize::after {
-  content:"";
-  grid-area:1/1;
-}
-#sidebarResize::before {
-  width:14px;
-  height:36px;
-  border:1px solid var(--line);
-  border-radius:8px;
-  background:var(--sidebar-fill);
-}
-#sidebarResize::after {
-  width:5px;
-  height:5px;
-  border-inline-start:1.5px solid;
-  border-top:1.5px solid;
-  transform:rotate(-45deg);
-}
-[dir=rtl] #sidebarResize::after {transform:rotate(45deg)}
-[data-sidebar-icons] #sidebarResize::after {transform:rotate(135deg)}
-[dir=rtl] [data-sidebar-icons] #sidebarResize::after {transform:rotate(225deg)}
 #sidebarResize:is(:hover,:focus-visible,[data-dragging]) {
-  color:var(--tab-label);
-  background:linear-gradient(currentColor,currentColor) center / 2px 100% no-repeat;
+  background:var(--tab-label);
 }
-#sidebarResize:is(:hover,:focus-visible,[data-dragging])::before {
-  border-color:currentColor;
+#sidebarResize:focus-visible {
+  outline:2px solid var(--focus-ring);
+  outline-offset:2px;
 }
 body:has(#sidebarResize[data-dragging]) {
   cursor:col-resize;

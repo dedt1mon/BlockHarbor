@@ -44,7 +44,6 @@
 .mod-info small, .mod-change small { display: block; color: var(--panel-muted); }
 .mod-info .mod-meta { display: flex; }
 .mod-info .mod-file { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin-top: 2px; }
-.mod-info .mod-issue { color: var(--panel-danger-text); margin-top: 3px; font-size: .89rem; }
 .mod-toggle {
   background: transparent; padding: 8px 0; display: flex; gap: 8px; align-items: center;
   font-size: .85rem; width: 122px; flex: none; color: var(--panel-muted);

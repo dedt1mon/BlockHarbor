@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "Przeciągnij krawędź menu BlockHarbor lub kliknij strzałkę, aby zostawić same ikony.",
-    "Listy nie przesuwają się przy zmianie kart. Przy szybkim wczytywaniu komunikat już nie miga.",
-    "W zakładce Mapy kliknij ołówek, aby zmienić nazwę świata, lub kosz, aby go usunąć."
+    "Kliknij lub przeciągnij wąski uchwyt przy krawędzi menu BlockHarbor. Usunęliśmy dymki z podpowiedziami.",
+    "Mody, shadery, paczki zasobów i mapy mają wspólne tło. Paski przewijania nie mają już strzałek.",
+    "Usunęliśmy z list kolorowe komunikaty o zgodności. Cienkie linie nadal oddzielają wiersze."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

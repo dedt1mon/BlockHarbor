@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("en", {
     "Could not apply the theme. Your previous settings are unchanged.",
     "The theme has changed. Import the file again.",
     "Cannot read the skin. Check that it is a valid static PNG up to 2048×2048.",
-    "Drag the edge of the BlockHarbor sidebar or click the arrow to show only icons.",
-    "Lists stay aligned when you switch tabs. Fast loads no longer flash a message.",
-    "In Maps, click the pencil to rename a world or the trash can to delete it."
+    "Click or drag the slim handle at the edge of the BlockHarbor sidebar. Menu tooltips are gone.",
+    "Mods, shaders, resource packs and maps now share a background. Scrollbars no longer have arrows.",
+    "Lists keep their thin dividers without the colored compatibility messages."
   ],
   "coop": {
     "testing": "Testing tunnel…",

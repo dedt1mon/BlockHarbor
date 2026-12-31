@@ -338,7 +338,6 @@ const Maps = (() => {
     const meta=node("p","",details(item));
     meta.dataset.userText="";
     copy.append(meta);
-    if (item.warning) copy.append(node("small","mod-issue",item.warning));
     controls(item,card,copy);
     return card;
   }

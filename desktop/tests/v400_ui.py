@@ -1,4 +1,4 @@
-"""BlockHarbor 4.0.4 offline UI check. Run from source or pass desktop/ui as argument.
+"""BlockHarbor 4.0.5 offline UI check. Run from source or pass desktop/ui as argument.
 Optional --browser uses Playwright and the launcher tests/ui.py mock IPC.
 """
 import argparse, json, os, re, sys
@@ -31,9 +31,9 @@ def verify(root):
     tags = CheckTags()
     tags.feed((root/'index.html').read_text(encoding='utf-8'))
     assert tags.fields['title'] == tags.fields['window-name'] == 'BlockHarbor'
-    assert tags.fields['appversion'] == '4.0.4'
+    assert tags.fields['appversion'] == '4.0.5'
     feed = (root/'transfers.js').read_text(encoding='utf-8')
-    assert 'key:"4.0.4", version:"4.0.4"' in feed
+    assert 'key:"4.0.5", version:"4.0.5"' in feed
     assert 'R74.5' not in feed and '3.1.0' not in feed
     labels = {code:read_labels(root,code) for code in ('ru','en','fr','de','es','pt-BR','ja','zh-Hans','pl','ar')}
     idx = labels['ru'].index(tags.fields['updateExplanation'])
@@ -44,7 +44,7 @@ def verify(root):
     assert 'следующем запуске' in labels['ru'][idx]
     assert all('BlockHarbor' in x[-3] for x in labels.values())
     assert all(feed.count(s)==1 for s in labels['ru'][-3:])
-    print('PASS 4.0.4 HTML, version, localized news and automatic update description in 10 locales')
+    print('PASS 4.0.5 HTML, version, localized news and automatic update description in 10 locales')
     return labels, idx
 
 def browser_harness(src, labels, idx, path):
@@ -55,13 +55,13 @@ def browser_harness(src, labels, idx, path):
         p, errors = ui.setup(browser, classic=True)
         p.wait_for_function('() => !!model')
         assert p.title() == 'BlockHarbor'
-        assert p.locator('.appversion').first.text_content() == '4.0.4'
-        p.evaluate("localStorage.setItem('bh4:releases:cleared:4.0.3','1')")
+        assert p.locator('.appversion').first.text_content() == '4.0.5'
+        p.evaluate("localStorage.setItem('bh4:releases:cleared:4.0.4','1')")
         p.reload()
         p.wait_for_function('() => !!model')
         ui.expect(p.locator('#alerts span')).to_be_visible()
         p.locator('#alerts').click()
-        ui.expect(p.locator('#notices article strong')).to_have_text('BlockHarbor 4.0.4')
+        ui.expect(p.locator('#notices article strong')).to_have_text('BlockHarbor 4.0.5')
         for lang,text in labels.items():
             p.evaluate('code => BlockHarborLanguage.set(code)',lang)
             ui.expect(p.locator('#notices li')).to_have_text(text[-3:])
@@ -70,7 +70,7 @@ def browser_harness(src, labels, idx, path):
         p.reload()
         p.wait_for_function('() => !!model')
         ui.expect(p.locator('#alerts span')).to_be_hidden()
-        assert p.evaluate("localStorage.getItem('bh4:releases:cleared:4.0.4')")=='1'
+        assert p.evaluate("localStorage.getItem('bh4:releases:cleared:4.0.5')")=='1'
         assert not errors,errors
         print('PASS Chromium, version and release notes in 10 locales, dismiss and reopen')
 

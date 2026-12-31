@@ -342,8 +342,6 @@ html:not([data-pointing]) .appearance-color-square:focus-within .appearance-colo
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-    scrollbar-width: thin;
     scrollbar-gutter: auto;
   }
   select optgroup {

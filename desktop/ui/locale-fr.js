@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("fr", {
     "Impossible d’appliquer le thème. Tes réglages précédents sont conservés.",
     "Le thème a changé. Importe à nouveau le fichier.",
     "Impossible de lire le skin. Vérifie que le PNG est valide, fixe et limité à 2048×2048.",
-    "Fais glisser le bord du menu de BlockHarbor ou clique sur la flèche pour ne garder que les icônes.",
-    "Les listes restent alignées quand tu changes d’onglet. Si le chargement est rapide, aucun message ne clignote.",
-    "Dans Cartes, clique sur le crayon pour renommer un monde ou sur la corbeille pour le supprimer."
+    "Clique sur la fine poignée au bord du menu BlockHarbor ou fais-la glisser. Les infobulles ont été retirées.",
+    "Mods, shaders, packs de ressources et cartes partagent le même fond. Les barres de défilement ont perdu leurs flèches.",
+    "Les messages de compatibilité colorés ont été retirés des listes. Les lignes de séparation restent visibles."
   ],
   "coop": {
     "testing": "Test du tunnel…",

@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pt-BR", {
     "Não foi possível aplicar o tema. As configurações anteriores foram mantidas.",
     "O tema mudou. Importe o arquivo novamente.",
     "Não foi possível ler a skin. Confira se é um PNG estático válido de até 2048×2048.",
-    "Arraste a borda do menu do BlockHarbor ou clique na seta para ver só os ícones.",
-    "As listas não mudam de posição ao trocar de aba. O aviso de carregamento não pisca quando a lista abre rápido.",
-    "Em Mapas, clique no lápis para renomear um mundo ou na lixeira para excluí-lo."
+    "Clique na alça fina na borda do menu do BlockHarbor ou arraste-a. Removemos as dicas do menu.",
+    "Mods, shaders, pacotes de recursos e mapas usam o mesmo fundo. As barras de rolagem não têm mais setas.",
+    "As listas mantêm os separadores finos sem os avisos coloridos de compatibilidade."
   ],
   "coop": {
     "testing": "Testando o túnel…",

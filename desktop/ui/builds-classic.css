@@ -167,22 +167,32 @@ html[data-layout=classic] :is(#modTools,#visualTools,#dataTools).addon-actions {
 #modTools:has(#modUpdates[aria-pressed=true]) #modOpen {display:none}
 #modCatalog #modManage {flex:none}
 #modCatalog #modManage > :not(:last-child), #modTools #modManage > i:last-child {display:none}
-#visualInfo:not(:has(#visualWarning:not(:empty))) {display:none}
-:is(#modRows,#visualRows):not(:empty) {border:1px solid var(--line);border-radius:var(--surface-radius);overflow:hidden;margin-top:0}
+#visualInfo:not(:has(#visualWarning:not(:empty),button:not([hidden]))) {display:none}
+/* Paint the reserved scrollbar gutter with the same surface as the rows.
+   A real border keeps the separator visible under the selection tint. */
+:is(#modRows,#visualRows,#dataRows,#mapRows):not(:empty) {
+  background:var(--card);color:var(--panel-text);
+  border:1px solid var(--line);border-radius:var(--surface-radius);overflow:hidden;margin-top:0
+}
+:is(#modRows,#visualRows,#dataRows,#mapRows) > :is(.mod-row,.map-local) {
+  background:var(--card);color:var(--panel-text);
+  border:0;border-radius:0;margin:0;
+}
+:is(#modRows,#visualRows,#dataRows,#mapRows) > :not([hidden]) ~ :is(.mod-row,.map-local):not([hidden]) {
+  border-block-start:1px solid var(--inventory-divider,#ffffff70)
+}
 :is(#modRows,#visualRows) .mod-row {
   display:grid;grid-template-columns:var(--installed-art) minmax(0,1fr) minmax(72px,145px) 68px 36px 36px;
   padding:13px 16px;gap:12px;align-items:center;
-  border:none;border-bottom:1px solid var(--line);border-radius:0;margin:0;
   contain-intrinsic-size:auto calc(var(--installed-art) + 27px)
 }
-:is(#modRows,#visualRows) .mod-row:last-child {border-bottom:none}
-:is(#modRows,#visualRows,#dataRows) .mod-row.disabled {background:var(--bg);color:var(--muted)}
+:is(#modRows,#visualRows,#dataRows) .mod-row.disabled {color:var(--panel-muted)}
 .mod-row > :is(img,.visual-icon,.mod-badge) {
   grid-column:1;width:var(--installed-art);height:var(--installed-art);object-fit:contain
 }
 .mod-row > :is(.visual-icon,.mod-badge) img {width:100%;height:100%;object-fit:contain}
 .mod-row > :is(.visual-icon,.mod-badge) svg {width:60%;height:60%}
-.mod-row .mod-info strong,.mod-row .mod-info p:not(.mod-issue) {
+.mod-row .mod-info strong,.mod-row .mod-info p {
   max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
 .mod-row .mod-info strong {font-weight:600;font-size:14px}
@@ -228,8 +238,8 @@ html[data-layout=classic] :is(#modTools,#visualTools,#dataTools).addon-actions {
 :is(#mods,#visual,#worlds) .empty {min-width:0;max-width:none;padding:24px 18px;border:1px dashed var(--line);border-radius:9px}
 :is(#mods,#visual,#worlds) .empty p {font-size:14px;margin:0}
 :is(#mods,#visual,#worlds) .empty button {margin-top:12px}
-#visualRows .mod-row .mod-info p:not(.mod-issue) {font-size:11px;color:var(--muted);white-space:nowrap}
-#visualRows .mod-row .mod-info:has(p:not(.mod-issue)) .mod-file {display:none}
+#visualRows .mod-row .mod-info p {font-size:11px;color:var(--panel-muted);white-space:nowrap}
+#visualRows .mod-row .mod-info:has(p) .mod-file {display:none}
 @container (max-width:820px) {
   :is(#modRows,#visualRows) .mod-row {grid-template-columns:var(--installed-art) minmax(0,1fr) minmax(68px,118px) 36px 36px;gap:9px;padding-inline:12px}
   .mod-row .addon-size {display:none}

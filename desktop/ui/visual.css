@@ -35,8 +35,6 @@
 #visualRows .mod-row { gap: 13px; }
 #visualRows .mod-toggle { width: 117px; }
 #visualRows .mod-info p { margin-top: 3px; white-space: pre-line; font-size: .89rem; }
-#visualRows .mod-issue { color: var(--panel-warning-text); }
-.visual-selected { color: var(--panel-lime); font-weight: 550; font-size: .84rem; }
 .visual-icon {
   display: grid; width: 47px; height: 47px; flex: none; place-items: center;
   border-radius: 9px; color: var(--panel-lime); overflow: hidden;

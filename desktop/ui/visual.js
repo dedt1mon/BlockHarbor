@@ -36,7 +36,6 @@ const Visual = (() => {
   const editable = item => !item.folder && !!item.sha512;
   const bytes = size => size < 1024 ? count.format(size) + " Б" : size < 1048576
     ? short.format(size / 1024) + " КиБ" : short.format(size / 1048576) + " МиБ";
-  const format = value => value ? "Формат " + value : "";
   const selectionHint = (type = kind) => type === "resource"
     ? "Выбери ресурс-пак в игре в разделе «Настройки» → «Наборы ресурсов»."
     : inventory?.shaderMod ? "Выбери шейдер в настройках графики в игре."
@@ -192,7 +191,6 @@ const Visual = (() => {
       const shader = kind === "shader";
       window.Classic?.inventoryCount(id, shader ? "shaderpacks" : "resourcepacks", list.items.length);
       if (shader) shaderHint(id);
-      else $("#visualWarning").textContent = list.warnings.join("\n");
       if (!catalog) tab(false);
       else if (!preserveHits && when === ticket) tab(true);
       else for (const row of $("#visualHits").children) markInstalled(row);
@@ -240,7 +238,6 @@ const Visual = (() => {
     const info = el("div", "", "mod-info");
     const header = el("div", "", "mod-label");
     header.append(el("strong", item.name || item.file));
-    if (item.selected && item.enabled) header.append(el("span", "Выбран в игре", "visual-selected"));
     info.append(header);
     if (item.name && item.file !== item.name) {
       const file = el("small", item.file, "mod-file");
@@ -252,10 +249,8 @@ const Visual = (() => {
       preview.title = item.description;
       info.append(preview);
     }
-    for (const line of item.warnings) info.append(el("p", line, "mod-issue"));
     const version = el("small", [item.folder && "Папка", item.project && (item.github ? "GitHub" : "Modrinth"),
       item.version].filter(Boolean).join(" · ") || "Локальный файл", "addon-version");
-    if (item.format) version.append(el("small", format(item.format)));
     row.append(InstalledIcons.mount(item,badge(null,item.folder),owner,kind), info, version, el("small", bytes(item.size), "addon-size"));
     if (editable(item)) {
       const toggle = button(item.enabled ? "Доступен" : "Выключен", "mod-toggle",
@@ -410,7 +405,7 @@ const Visual = (() => {
     if (!needed) shaderErrors.delete(id);
     shaderButton.hidden = !needed || preparing === id;
     $("#visualWarning").textContent = !needed ? "" : preparing === id ? "Подготавливаем шейдеры…" :
-      shaderErrors.get(id) || "Для шейдеров нужен совместимый мод.";
+      shaderErrors.get(id) || "";
   }
   // Run inside the existing writer queue, strictly after ZIP confirmation:
   // cancelled imports must not install a mod, and a linked dependency may

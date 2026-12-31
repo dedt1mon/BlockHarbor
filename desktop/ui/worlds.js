@@ -62,7 +62,6 @@ const Worlds = (() => {
       description.dataset.userText = "";
       info.append(description);
     }
-    if (item.warning) info.append(el("small", item.warning, "mod-issue"));
     const enabled = item.enabled !== false;
     row.classList.toggle("disabled", !enabled);
     const toggle = el("button", "", "mod-toggle");
@@ -106,10 +105,8 @@ const Worlds = (() => {
       status("");
     }
     $("#dataAdd").disabled = true;
-    $("#dataWorldInfo").textContent = target ?
-      [target.warning,
-        target.locked ? (!!gameFor(current) ? "Изменения применятся после выхода из игры." :
-          "Мир открыт в другом процессе.") : ""].filter(Boolean).join(" · ") :
+    $("#dataWorldInfo").textContent = target?.locked ?
+      (gameFor(current) ? "Изменения применятся после выхода из игры." : "Мир открыт в другом процессе.") :
       "";
     $("#dataWorldInfo").hidden = !$("#dataWorldInfo").textContent;
     for (const row of $("#dataHits").children) mark(row);

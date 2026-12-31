@@ -506,6 +506,8 @@
     const resolved = resolveForDisplay(preferences);
     element.dataset.theme = resolved.mode;
     element.dataset.panelTheme = contrast("#000000", resolved.colors["--card"]) >= contrast("#ffffff", resolved.colors["--card"]) ? "light" : "dark";
+    element.style.setProperty("--inventory-divider", normalizeHex(preferences?.detailColors?.divider)
+      || (element.dataset.panelTheme === "light" ? "#00000059" : "#ffffff70"));
     element.dataset.accent = "custom";
     for (const key of ["hover", "choice", "pressed"]) {
       if (resolved.colors["--"+key+"-color"]) element.dataset[key+"Tone"]="";

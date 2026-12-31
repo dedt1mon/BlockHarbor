@@ -4,7 +4,6 @@
   min-width:0;padding:0 4px;border:1px solid var(--control-border);border-radius:var(--surface-radius);
   font:inherit;color:var(--panel-text,var(--text));background:var(--card);
   overflow:hidden auto;scrollbar-gutter:auto;scroll-snap-type:y mandatory;
-  scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) transparent;
   overscroll-behavior:contain;box-shadow:0 8px 22px #0005;
 }
 #legacyPicker [role=option] {

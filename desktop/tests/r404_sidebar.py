@@ -36,19 +36,59 @@ def check_sidebar(browser):
         if compact:
             assert not (result["artwork"] or result["version"]), result
 
+    def no_hints():
+        for node in [*q('aside .nav').all(), split]:
+            node.hover()
+            assert node.get_attribute('aria-label')
+            assert ev("""() => !document.querySelector(
+                '#sidebarHint, aside [title], aside svg title, #sidebarResize[title], [role=tooltip]:not([hidden])'
+            )""")
+
+    def grip_only(width, compact=False):
+        box = split.bounding_box()
+        assert (box['width'], box['height']) == (5, 28), box
+        assert split.evaluate("""handle =>
+            getComputedStyle(handle).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            ['::before','::after'].every(p => getComputedStyle(handle,p).content === 'none')
+        """)
+        x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+        for dx, dy in [(0, -16), (0, 16), (-5, 0), (5, 0), (0, -85)]:
+            mouse.move(x + dx, y + dy)
+            verify(width, compact)
+            mouse.click(x + dx, y + dy)
+            verify(width, compact)
+        # Start in empty space next to the grip, then cross it while dragging.
+        mouse.move(x, y - 22)
+        mouse.down()
+        mouse.move(x, y)
+        mouse.move(x + (130 if compact else -130), y, steps=6)
+        mouse.up()
+        verify(width, compact)
+        # Pointer capture should not turn a release just outside into a click.
+        mouse.move(x + 1, y)
+        mouse.down()
+        mouse.move(x + 4, y)
+        mouse.up()
+        verify(width, compact)
+
     try:
         expect(q('#classicWelcome')).to_be_visible()
         verify(226)
+        no_hints()
+        grip_only(226)
         p.set_viewport_size(dict(width=900, height=700))
         drag(100)
         verify(226)
         p.set_viewport_size(dict(width=1280, height=780))
         drag(-50)
         verify(176)
+        no_hints()
         drag(-125, cancel=True)
         verify(176)
         drag(-125)
         verify(65, True)
+        no_hints()
+        grip_only(65, True)
         q('aside [data-view=builds]').click()
         expect(q('#buildHeading')).to_be_visible()
         p.reload()
@@ -73,16 +113,11 @@ def check_sidebar(browser):
             assert ev("lang=>BlockHarborLanguage.set(lang)", lang)
             expect(q("html")).to_have_attribute("lang", lang)
             verify(65, True)
-            home = q("aside [data-view=home]")
-            home.hover()
-            expect(q("#sidebarHint")).to_have_text(home.get_attribute("aria-label"))
-            split.hover()
-            expect(q("#sidebarHint")).to_be_visible()
-            label, action = q("#sidebarHint").text_content().split(" · ")
-            assert label == split.get_attribute("aria-label")
-            assert label != "Боковое меню" and action != "Развернуть"
+            no_hints()
+            assert split.get_attribute("aria-label") != "Боковое меню"
         drag(-130)
         verify(195)
+        no_hints()
         split.press("ArrowRight")
         verify(183)
         p.set_viewport_size(dict(width=680, height=440))
@@ -91,7 +126,7 @@ def check_sidebar(browser):
         p.set_viewport_size(dict(width=1280, height=780))
         verify(183)
         assert not errors, errors
-        print("PASS sidebar resize, cancel, compact navigation, persistence, keyboard, 10 languages, RTL, 150% text")
+        print("PASS grip-only resize, no hints, cancel, compact navigation, persistence, keyboard, 10 languages, RTL, 150% text")
     finally:
         p.close()
 

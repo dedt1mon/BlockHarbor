@@ -563,7 +563,6 @@ const Mods = (() => {
     const file = el("small", m.file, "mod-file");
     file.title = m.file;
     info.append(file);
-    for (const issue of m.issues) info.append(el("p", issue, "mod-issue"));
     const editOne = mode => prepare("edit", {files: [m.file], mode});
     const toggle = btn(m.enabled ? "Включён" : "Выключен", "mod-toggle",
       () => editOne(m.enabled ? "disable" : "enable"));

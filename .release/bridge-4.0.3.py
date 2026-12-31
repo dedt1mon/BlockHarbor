@@ -114,9 +114,9 @@ def wizard(executable):
     proc = subprocess.Popen([str(executable)], cwd=executable.parent)
     try:
         diagnostic = []
-        for page in ("LanguagePrompt", "WelcomeBody", "DirectoryBody", "DesktopShortcut", "Launch"):
-            deadline = time.monotonic() + (130 if page == "Launch" else 45)
-            labels = {table[page].strip() for table in LANGS.values()}
+        for page in ("LanguagePrompt", "WelcomeBody", "DirectoryBody", "DesktopShortcut", "Completed", "Launch"):
+            deadline = time.monotonic() + (130 if page == "Completed" else 45)
+            labels = set() if page == "Completed" else {table[page].strip() for table in LANGS.values()}
             if page == "WelcomeBody":
                 labels.update(table["WelcomeTitle"].strip() for table in LANGS.values())
             while time.monotonic() < deadline:
@@ -143,6 +143,13 @@ def wizard(executable):
                         if not paths:
                             continue
                         assert any(Path(path) == INSTALL for path in paths), paths
+                    elif page == "Completed":
+                        if not any(cls == "msctls_progress32" for cls, _ in controls.values()):
+                            continue
+                        # Standard NSIS installation status page. Wait for successful
+                        # completion and use the enabled Next button before Finish.
+                        if not any(text == "Setup was completed successfully." for _, text in controls.values()):
+                            continue
                     elif not matched:
                         continue
                     if page == "Launch":

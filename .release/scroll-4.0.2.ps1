@@ -72,16 +72,18 @@ Invoke-LauncherButton '^(Сборки|Instances)$'
 Invoke-LauncherButton '^(Настройки|Settings) · Сборка 1$'
 Invoke-LauncherButton '^(Выбрать все|Select all)$'
 $toolbar = @(
-    Find-LauncherButton '^(Выбрано|selected) 4[01]$'
+    Find-LauncherButton '^(Выбрано|selected) 41
     Find-LauncherButton '^(Выключить|Disable)$'
     Find-LauncherButton '^(Удалить|Delete)$'
 )
-$rows = @(Get-LauncherButtons | Where-Object { $_.Current.Name -match 'sample\d+\.jar$' })
-if ($rows.Count -ne 40) {
-    Write-Host 'Mod controls:' ((Get-LauncherButtons | ForEach-Object { $_.Current.Name }) -join ' | ')
-    throw "Expected 40 mod file controls, got $($rows.Count)"
-}
-function Get-ToolbarState {
+# WebView2 virtualizes distant rows (content-visibility:auto). Re-query the
+# accessibility tree at each scroll position and collect all 40 fixture names.
+$seen = [System.Collections.Generic.HashSet[string]]::new()
+function Get-ModViewport {
+    $visible = @()
+    foreach ($item in (Get-LauncherButtons)) {
+        $info = $item.Current
+        if ($info.Name -notmatch ' (sample\d+|m)\.jar {
     foreach ($node in $toolbar) {
         $info = $node.Current
         if (!$info.IsEnabled -or !(Test-ButtonCenter $node)) { throw "Obscured or inactive: $($info.Name)" }
@@ -90,30 +92,36 @@ function Get-ToolbarState {
 }
 $expected = (Get-ToolbarState) -join ' | '
 Write-Host 'Selected toolbar:' $expected
-if (!(Test-ButtonCenter $rows[0])) { throw 'First mod must be visible initially' }
-$firstY = $rows[0].Current.BoundingRectangle.Y
 $rect = $window.Current.BoundingRectangle
 $barBottom = $toolbar[0].Current.BoundingRectangle.Bottom
+$top = @(Get-ModViewport)[0]
+if ($top.File -ne 'm' -or !(Test-ButtonCenter $top.Node)) { throw 'First mod must be visible initially' }
 if (![ScrollTest]::SetCursorPos($rect.X+$rect.Width/2, ($barBottom+$rect.Bottom)/2)) {
     throw 'Unable to position mouse on the mod list'
 }
 Start-Sleep -Milliseconds 250
-foreach ($ticks in @(-3, -120, 120)) {
+function Move-ModList([int]$ticks) {
     [ScrollTest]::mouse_event(0x0800, 0, 0, 120*$ticks, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 1000
+    Start-Sleep -Milliseconds 650
     $now = (Get-ToolbarState) -join ' | '
-    Write-Host "Wheel $ticks - $now"
-    Write-Host 'First and last mod:' $rows[0].Current.BoundingRectangle $rows[-1].Current.BoundingRectangle
+    $view = @(Get-ModViewport)
+    Write-Host "Wheel $ticks - $now - viewport:" ($view.File -join ',') "seen:" $seen.Count
     if ($now -cne $expected) { throw 'Selected count or toolbar geometry changed' }
-    if ($ticks -eq -3) {
-        if ((Test-ButtonCenter $rows[0]) -and $rows[0].Current.BoundingRectangle.Y -ge $firstY) {
-            throw 'Mod list did not move'
-        }
-        if (Test-ButtonCenter $rows[-1]) { throw 'Skipped intermediate scroll position' }
-    } elseif ($ticks -lt 0) {
-        if (!(Test-ButtonCenter $rows[-1]) -or (Test-ButtonCenter $rows[0])) { throw 'Did not reach last mod' }
-    } elseif (!(Test-ButtonCenter $rows[0]) -or $rows[0].Current.BoundingRectangle.Y -ne $firstY) {
-        throw 'Did not return to first mod'
-    }
+    return $view
 }
-Write-Host 'PASS installed 4.0.2 WebView2, 40 mod fixtures, selection and button positions invariant at middle, end and top'
+$middle = @(Move-ModList -2)
+if ($middle[0].File -eq $top.File -and $middle[0].Y -ge $top.Y) { throw 'Mod list did not move' }
+if ($middle[-1].File -eq 'sample9') { throw 'Skipped intermediate scroll position' }
+for ($i=0; $i -lt 20 -and $seen.Count -lt 40; $i++) {
+    $null = Move-ModList -4
+}
+$end = @(Move-ModList -120)
+# The launcher sorts filenames lexicographically: sample9 follows sample39 and sample8.
+if ($seen.Count -ne 40 -or $end[-1].File -ne 'sample9' -or !(Test-ButtonCenter $end[-1].Node)) {
+    throw 'Did not reach all 40 mod fixtures and the last row'
+}
+$back = @(Move-ModList 120)
+if ($back[0].File -ne $top.File -or $back[0].Y -ne $top.Y -or !(Test-ButtonCenter $back[0].Node)) {
+    throw 'Did not return to first mod'
+}
+Write-Host 'PASS installed 4.0.2 WebView2, 41 files selected, toolbar positions invariant at middle, end and top'

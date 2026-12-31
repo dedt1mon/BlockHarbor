@@ -1,4 +1,4 @@
-"""Build the signed-payload per-user BlockHarbor 4 installer. NSIS 3.13 + Python 3.11."""
+"""Build the signed-payload per-user BlockHarbor installer. NSIS 3.13 + Python 3.11."""
 from pathlib import Path
 import argparse
 from datetime import date

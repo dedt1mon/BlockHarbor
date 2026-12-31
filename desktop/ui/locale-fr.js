@@ -1279,9 +1279,9 @@ BlockHarborLocales.register("fr", {
     "Impossible d’appliquer le thème. Tes réglages précédents sont conservés.",
     "Le thème a changé. Importe à nouveau le fichier.",
     "Impossible de lire le skin. Vérifie que le PNG est valide, fixe et limité à 2048×2048.",
-    "BlockHarbor recherche les mises à jour au démarrage puis toutes les cinq minutes.",
-    "Le lanceur télécharge et vérifie la mise à jour, puis redémarre tout seul une fois les jeux et téléchargements terminés.",
-    "Effacer vide l’historique des téléchargements. Les tâches en cours et les fichiers sont conservés."
+    "Le programme d’installation et la liste des applications Windows affichent désormais BlockHarbor.",
+    "Dans les paramètres, les téléchargements apparaissent juste sous le dossier d’installation.",
+    "Effacer reste à côté du titre de l’historique des téléchargements."
   ],
   "coop": {
     "testing": "Test du tunnel…",

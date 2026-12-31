@@ -6,7 +6,7 @@ from ui import expect, setup, sync_playwright
 def open_downloads(p):
     p.wait_for_function("() => !!model")
     p.evaluate("""() => {
-        window.journal = {version:"4.0.6", previous:"4.0.5", automatic:true, online:true,
+        window.journal = {version:"4.0.7", previous:"4.0.6", automatic:true, online:true,
                           channel:"stable", notice:"Обновление применено."};
         mock.maintenance = op => {
             if (op.action === "settings") journal.automatic = op.automatic;
@@ -36,17 +36,29 @@ def exercise(browser):
     clear, entries = q("#clearTransfers"), q("#transferList")
     expect(clear).to_have_text("Очистить")
     expect(clear).to_be_enabled()
-    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.6")
+    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.7")
     expect(entries.locator("bdi")).to_have_count(6)
-    assert ev("document.querySelector('[data-pref-panel=downloads]').firstElementChild.id === 'transferPanel'")
+    expect(q("[data-pref-panel=downloads] > #maintEmbedded + #starterPanel + .install-dir + #transferPanel")).to_have_count(1)
     for width in [1280, 840, 560]:
         p.set_viewport_size(dict(width=width, height=670))
+        assert ev("""() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const directory = rect(".install-dir"), history = rect("#transferPanel");
+            return directory.top > Math.max(rect("#maintEmbedded").bottom, rect("#starterPanel").bottom) &&
+                   history.top > directory.bottom && Math.abs(history.width - directory.width) < 1;
+        }"""), width
         assert clear.evaluate("""b => {
             const rect = n => n.getBoundingClientRect();
             const button = rect(b), heading = rect(b.parentElement), title = rect(b.previousElementSibling);
             return button.left > title.right && Math.abs(button.right - heading.right) < 1 &&
                    Math.abs(button.top + button.bottom - title.top - title.bottom) < 2;
         }"""), width
+    entries.scroll_into_view_if_needed()
+    assert entries.evaluate("""list => {
+        list.scrollTop = list.scrollHeight;
+        return list.scrollTop > 0;
+    }""")
+    expect(entries.locator(".transfer-row").last).to_be_in_viewport()
     p.set_viewport_size(dict(width=1280, height=780))
 
     # An old local snapshot resolving after clear must not restore the completed items.
@@ -67,7 +79,7 @@ def exercise(browser):
     ev("releaseRead()")
     expect(entries.locator("strong")).to_have_count(0)
     expect(entries.locator("bdi")).to_have_text(["queued.jar", "downloading.jar", "verifying.jar"])
-    assert ev("journal.previous === '4.0.5' && journal.automatic && mock.transfers.length === 3")
+    assert ev("journal.previous === '4.0.6' && journal.automatic && mock.transfers.length === 3")
     expect(clear).to_be_disabled()
     expect(q("#alerts span")).to_be_visible()
     ev("mock.transfers.forEach(t => t.state = 'done')")
@@ -85,15 +97,15 @@ def exercise(browser):
     ev("""() => {
         mock.transfers = [{state:"done", title:"BlockHarbor.bhupdate"}];
         window.dispatchEvent(new Event("bh-tray-state"));
-        updaterEvent("start", "4.0.7");
+        updaterEvent("start", "4.0.8");
     }""")
     expect(switch).to_be_focused()
     expect(toast).to_be_visible()
-    expect(toast).to_contain_text("BlockHarbor 4.0.7")
+    expect(toast).to_contain_text("BlockHarbor 4.0.8")
     assert toast.evaluate("n => getComputedStyle(n).pointerEvents === 'none'")
     expect(entries.locator("bdi")).to_have_text("BlockHarbor.bhupdate")
     clear.click()
-    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.7")
+    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.8")
     expect(entries.locator(".pill")).to_have_text("Загрузка…")
     expect(clear).to_be_disabled()
     ev('updaterEvent("start", "")')
@@ -101,15 +113,15 @@ def exercise(browser):
     expect(entries.locator(".empty")).to_be_visible()
 
     ev("""() => {
-        updaterEvent("start", "4.0.7");
-        journal.pending = {version:"4.0.7", rollback:false};
+        updaterEvent("start", "4.0.8");
+        journal.pending = {version:"4.0.8", rollback:false};
         journal.notice = "Автообновление подготовлено.";
-        updaterEvent("ready", "4.0.7");
+        updaterEvent("ready", "4.0.8");
     }""")
     expect(switch).to_be_disabled()
     expect(entries.locator(".pill")).to_have_text("Установится после перезапуска")
     count = ev("mock.calls.filter(([cmd]) => cmd === 'maintenance').length")
-    ev('updaterEvent("ready", "4.0.7")')
+    ev('updaterEvent("ready", "4.0.8")')
     assert ev("mock.calls.filter(([cmd]) => cmd === 'maintenance').length") == count
     expect(entries.locator("strong")).to_have_count(1)
     expect(q("#maintEmbedded")).not_to_contain_text("Автообновление подготовлено.")
@@ -118,10 +130,10 @@ def exercise(browser):
 
     # A different installed version is visible even after dismissing its predecessor.
     ev("""async () => {
-        Object.assign(journal, {version:"4.0.7", previous:"4.0.6", pending:null, online:false});
+        Object.assign(journal, {version:"4.0.8", previous:"4.0.7", pending:null, online:false});
         await ReleaseNews.refresh();
     }""")
-    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.7")
+    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.8")
     expect(clear).to_be_enabled()
     ev("BlockHarborLanguage.set('en')")
     expect(clear).to_have_text("Clear")

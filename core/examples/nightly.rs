@@ -659,7 +659,7 @@ mod windows {
         ok &= clean && !results.is_empty();
         println!(
             "{}",
-            json!({"version":VERSION,"mode":"local-profile-window","revision":"v4.0.6","startedUnix":start,
+            json!({"version":VERSION,"mode":"local-profile-window","revision":"v4.0.7","startedUnix":start,
             "fullMatrix":filter.is_none(),"cleanShutdown":clean,"passed":ok,"rows":results})
         );
         if ok {

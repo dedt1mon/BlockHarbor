@@ -110,7 +110,7 @@
       </nav>
       <div class="aside-bottom">
         <button data-view="settings" class="nav" aria-label="Настройки"><i data-icon="settings"></i><span class="tab-label">Настройки</span></button>
-        <div class="appversion" dir="ltr">4.0.6</div>
+        <div class="appversion" dir="ltr">4.0.7</div>
       </div>
     </aside>
     <div id="sidebarResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar"
@@ -725,13 +725,6 @@
               
             </div>
             <div data-pref-panel="downloads" hidden>
-              <section id="transferPanel" class="panel transfer-panel" aria-labelledby="transfersHeading">
-                <div class="transfer-heading">
-                  <h2 id="transfersHeading">Загрузки</h2>
-                  <button type="button" class="btn" id="clearTransfers" aria-controls="transferList" disabled>Очистить</button>
-                </div>
-                <div id="transferList"></div>
-              </section>
               <section id="maintEmbedded" class="panel" aria-label="Обновление лаунчера">
                 <div id="maintBody" tabindex="-1">
                   <p id="maintStatus" role="status" hidden></p>
@@ -759,6 +752,13 @@
                 <input class="field" id="installationDirectory" type="text" readonly spellcheck="false" dir="ltr" value="—">
                 <button type="button" class="btn" id="changeDirectory">Поменять директорию</button>
                 <p id="directoryStatus" role="status" hidden></p>
+              </section>
+              <section id="transferPanel" class="panel transfer-panel" aria-labelledby="transfersHeading">
+                <div class="transfer-heading">
+                  <h2 id="transfersHeading">Загрузки</h2>
+                  <button type="button" class="btn" id="clearTransfers" aria-controls="transferList" disabled>Очистить</button>
+                </div>
+                <div id="transferList"></div>
               </section>
             </div>
             <div data-pref-panel="support" hidden>

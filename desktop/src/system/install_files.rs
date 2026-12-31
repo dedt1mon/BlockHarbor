@@ -2,12 +2,21 @@
 //! Validate its ancestry once per lookup. Nothing here is cached across
 //! calls, in particular when an uninstall is requested later.
 use std::{
+    ffi::OsStr,
     fs,
     io::Read,
     path::{Path, PathBuf},
 };
 
 const MARKER: &[u8] = b"dev.dedtimon.blockharbor.v4/install/1\n";
+
+// A name is only a candidate. Check the v4 marker for installations and
+// the actual destination of every shortcut before making any changes.
+pub(super) const NAMES: [&str; 2] = ["BlockHarbor", "BlockHarbor 4"];
+
+pub(super) fn launcher_name(stem: &OsStr) -> bool {
+    NAMES.iter().any(|name| stem.eq_ignore_ascii_case(OsStr::new(name)))
+}
 
 fn regular_file(path: &Path) -> Option<fs::Metadata> {
     let meta = fs::symlink_metadata(path).ok()?;
@@ -47,6 +56,16 @@ pub(super) fn wizard_exe(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_and_legacy_install_names_are_exact() {
+        for name in ["BlockHarbor", "BLOCKHARBOR 4"] {
+            assert!(launcher_name(OsStr::new(name)));
+        }
+        for name in ["BlockHarbor 3", "BlockHarbor-4", "BlockHarbor 4 copy", "BlockHarbor."] {
+            assert!(!launcher_name(OsStr::new(name)));
+        }
+    }
 
     #[test]
     fn installed_files_are_checked_again_before_uninstall() {

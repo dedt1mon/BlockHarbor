@@ -4,6 +4,7 @@
 //! target, run it, or replace a user's own choice of icon.
 use super::{
     icon_schedule::{Queue, Step, Wake},
+    install_files,
     taskbar,
 };
 use bh_core::seasonal::{
@@ -980,6 +981,12 @@ fn refresh_resources(art: &Artwork, index: usize, generation: usize) {
 // before touching it, and never persist these paths in diagnostics.
 static PINS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+fn default_links(folder: &Option<PathBuf>) -> impl Iterator<Item = PathBuf> + '_ {
+    folder.iter().flat_map(|dir| {
+        install_files::NAMES.into_iter().map(move |stem| dir.join(stem).with_extension("lnk"))
+    })
+}
+
 fn refresh_links(
     art: &Artwork,
     generation: usize,
@@ -1004,9 +1011,6 @@ fn refresh_links(
     let desktop = known(&FOLDERID_Desktop).or_else(|| dirs::home_dir().map(|p| p.join("Desktop")));
     let programs = known(&FOLDERID_Programs)
         .or_else(|| dirs::config_dir().map(|p| p.join(r"Microsoft\Windows\Start Menu\Programs")));
-    let setup_link = desktop
-        .as_ref()
-        .map(|p| p.join("BlockHarbor 4.lnk"));
     let pinned = known(&FOLDERID_UserPinned).or_else(|| {
         known(&FOLDERID_RoamingAppData)
             .map(|p| p.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned"))
@@ -1067,17 +1071,13 @@ fn refresh_links(
     let mut direct = std::collections::BTreeSet::new();
     let mut locked = Vec::new();
     let known_pins = PINS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let default_pin = taskbar
-        .as_ref()
-        .map(|p| p.join("BlockHarbor 4.lnk"));
-    for file in setup_link
-        .iter()
-        .chain(start.iter())
-        .chain(default_pin.iter())
-        .chain(known_pins.iter().filter(|p| under(p, &taskbar)))
+    for file in default_links(&desktop)
+        .chain(start)
+        .chain(default_links(&taskbar))
+        .chain(known_pins.into_iter().filter(|p| under(p, &taskbar)))
     {
-        if direct.insert(file.clone()) && attempt(file) {
-            locked.push(file.clone());
+        if direct.insert(file.clone()) && attempt(&file) {
+            locked.push(file);
         }
     }
     let mut folders = vec![
@@ -1425,14 +1425,12 @@ pub(super) fn move_links(old: &Path, new: &Path) -> bool {
                 {
                     continue;
                 }
-                let owned = file
-                    .file_stem()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(OsStr::new("BlockHarbor 4")));
-                if owned && local_link(&file) != Some(true) {
+                let expected_name = file.file_stem().is_some_and(install_files::launcher_name);
+                if expected_name && local_link(&file) != Some(true) {
                     ok = false;
                     continue;
                 }
-                if update(&file, old, new).is_err() && owned {
+                if update(&file, old, new).is_err() && expected_name {
                     ok = false
                 }
             }

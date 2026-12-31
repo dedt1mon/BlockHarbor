@@ -11,9 +11,9 @@ fn mock(dir: &Path) {
 #[test]
 fn no_takeover_of_foreign_folders() {
     let t = tempdir().unwrap();
-    let dest = t.path().join(DIR);
+    let dest = t.path().join("Programs").join(DIR);
     for other in [
-        t.path().join("BlockHarbor"),
+        t.path().join("Other"),
         t.path().join("BlockHarbor").join(DIR),
         t.path().join("BlockHarbor-4").join(DIR),
         t.path().join("child").join("..").join(DIR),
@@ -21,7 +21,7 @@ fn no_takeover_of_foreign_folders() {
     ] {
         assert!(inspect(&other, true).is_err());
     }
-    fs::create_dir(&dest).unwrap();
+    fs::create_dir_all(&dest).unwrap();
     assert!(inspect(&dest, true).unwrap());
     assert!(inspect(&dest, false).is_err());
     fs::write(dest.join("Uninstall.exe"), b"other").unwrap();
@@ -34,11 +34,28 @@ fn no_takeover_of_foreign_folders() {
 }
 
 #[test]
+fn new_name_keeps_old_repairs_and_never_uses_legacy_data() {
+    let t = tempdir().unwrap();
+    let local = t.path();
+    let legacy = local.join("BlockHarbor");
+    assert_eq!(install(local, &legacy, &local.join("BlockHarbor-4")), Err(PATH));
+    assert!(!legacy.exists());
+    mock(&legacy);
+    assert_eq!(remove(&legacy, local, true), Err(PATH));
+    assert!(legacy.join(ID).exists());
+    let old = local.join("Programs/BlockHarbor 4");
+    mock(&old);
+    assert!(inspect(&old, true).unwrap());
+    remove(&old, local, false).unwrap();
+    assert!(!old.exists());
+}
+
+#[test]
 fn application_only_keeps_worlds_full_removal_excludes_stable() {
     for purge in [false, true] {
         let t = tempdir().unwrap();
         let base = t.path();
-        let dest = base.join(DIR);
+        let dest = base.join("Programs").join(DIR);
         let data = base.join("BlockHarbor-4");
         let stable = base.join("BlockHarbor");
         let browser = base.join("dev.dedtimon.blockharbor.v4/WebView2");
@@ -62,7 +79,7 @@ fn application_only_keeps_worlds_full_removal_excludes_stable() {
 #[test]
 fn invalid_bundle_does_not_replace_program() {
     let t = tempdir().unwrap();
-    let dest = t.path().join(DIR);
+    let dest = t.path().join("Programs").join(DIR);
     mock(&dest);
     fs::write(t.path().join("development.bhupdate"), b"BHUPD1\r\nbad").unwrap();
     assert_eq!(
@@ -106,7 +123,8 @@ fn repair_and_failed_rename_preserve_previous_program() {
 fn reject_redirected_directory_and_nested_symlink() {
     let t = tempdir().unwrap();
     let base = t.path();
-    let dest = base.join(DIR);
+    let dest = base.join("Programs").join(DIR);
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
     let data = base.join("BlockHarbor-4");
     let other = base.join("other");
     mock(&other);
@@ -382,7 +400,7 @@ fn legacy_never_overwrites_a_program_within_either_data_tree() {
     let local = temp.path();
     let new = local.join("Programs").join(DIR);
     let digest = hex::encode(Sha256::digest(b"test"));
-    for sub in ["BlockHarbor", "BlockHarbor-4", "Programs/BlockHarbor 4"] {
+    for sub in ["BlockHarbor", "BlockHarbor-4", "Programs/BlockHarbor"] {
         let old = local.join(sub).join("nested program");
         fs::create_dir_all(&old).unwrap();
         let exe = old.join(legacy::APP);

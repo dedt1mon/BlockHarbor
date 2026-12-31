@@ -418,7 +418,7 @@ fn update(hwnd: HWND, target: &Path, resource: &str, id: &str) -> Option<()> {
     // Avoid clearing and recreating a live group twice per click. Reapply
     // all fields if Explorer has lost any of them or the resource changed.
     let command = format!("\"{target}\"");
-    const TITLE: &str = "BlockHarbor 4";
+    const TITLE: &str = "BlockHarbor";
     // SAFETY: the property store belongs to this attached window and STA.
     unsafe {
         if store

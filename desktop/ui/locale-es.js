@@ -1279,9 +1279,9 @@ BlockHarborLocales.register("es", {
     "No se pudo aplicar el tema. Se ha conservado la configuración anterior.",
     "El tema ha cambiado. Vuelve a importar el archivo.",
     "No se puede leer la skin. Comprueba que sea un PNG estático válido de hasta 2048×2048.",
-    "BlockHarbor busca actualizaciones al iniciarse y cada cinco minutos mientras está abierto.",
-    "El lanzador descarga y verifica la actualización y se reinicia solo cuando finalizan las partidas y descargas.",
-    "Limpiar borra el historial de descargas. Las tareas en curso y los archivos se conservan."
+    "El instalador y la lista de aplicaciones de Windows ahora muestran el nombre BlockHarbor.",
+    "En Ajustes, Descargas aparece justo debajo del directorio de instalación.",
+    "Limpiar sigue junto al título del historial de descargas."
   ],
   "coop": {
     "testing": "Probando el túnel…",

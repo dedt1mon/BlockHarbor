@@ -1279,9 +1279,9 @@ BlockHarborLocales.register("de", {
     "Das Design konnte nicht übernommen werden. Deine bisherigen Einstellungen bleiben erhalten.",
     "Das Design hat sich geändert. Importiere die Datei erneut.",
     "Der Skin muss eine gültige statische PNG-Datei bis 2048×2048 sein.",
-    "BlockHarbor sucht beim Start und danach alle fünf Minuten nach Updates.",
-    "Der Launcher lädt das Update, prüft es und startet nach dem Ende aller Spiele und Downloads automatisch neu.",
-    "Leeren entfernt den Downloadverlauf. Aktive Aufgaben und Dateien bleiben erhalten."
+    "Im Installationsprogramm und in der Windows-App-Liste heißt der Launcher jetzt BlockHarbor.",
+    "Downloads steht in den Einstellungen direkt unter dem Verzeichnis.",
+    "Leeren bleibt neben der Überschrift des Downloadverlaufs."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

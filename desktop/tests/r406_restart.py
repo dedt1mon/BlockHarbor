@@ -12,7 +12,7 @@ def exercise(browser):
         // Only the restart decision belongs to this test. Provide a local journal
         // for the separate news/history listener and record the native operations.
         mock.maintenance = () => ({
-            version:"4.0.6", automatic:true, pending:{version:"4.0.7", rollback:false}
+            version:"4.0.7", automatic:true, pending:{version:"4.0.8", rollback:false}
         });
         const bridge = window.__TAURI_INTERNALS__, original = bridge.invoke;
         window.handoff = {attempts:[], closed:0, flushes:0, result:false};
@@ -34,7 +34,7 @@ def exercise(browser):
             handoff.lastFlush = performance.now();
             if (handoff.holdFlush) await new Promise(r => handoff.releaseFlush = r);
         };
-        window.readyUpdate = (detail = {version:"4.0.7"}) =>
+        window.readyUpdate = (detail = {version:"4.0.8"}) =>
             window.dispatchEvent(new CustomEvent("bh-update-ready", {detail}));
         window.settle = () => new Promise(resolve => setTimeout(resolve, 0));
     }""")
@@ -73,7 +73,7 @@ def exercise(browser):
     ev("""() => {
         handoff.holdFlush = true;
         handoff.started = performance.now();
-        window.dispatchEvent(new CustomEvent("bh-update-start", {detail:{version:"4.0.7"}}));
+        window.dispatchEvent(new CustomEvent("bh-update-start", {detail:{version:"4.0.8"}}));
         readyUpdate();
     }""")
     p.wait_for_function("() => !!handoff.releaseFlush")

@@ -1279,9 +1279,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "BlockHarbor sprawdza aktualizacje przy uruchomieniu i co pięć minut podczas pracy.",
-    "Program pobiera i weryfikuje aktualizację. Po zakończeniu gier i pobierania uruchamia się ponownie.",
-    "Wyczyść usuwa historię pobierania. Aktywne zadania i pobrane pliki pozostają bez zmian."
+    "Instalator i lista aplikacji Windows wyświetlają teraz nazwę BlockHarbor.",
+    "W ustawieniach pobieranie znajduje się tuż pod katalogiem instalacji.",
+    "Przycisk czyszczenia pozostaje obok nagłówka historii pobierania."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

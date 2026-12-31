@@ -1,0 +1,338 @@
+"""On isolated Windows runners exercise the original 4.0.6 client, either
+installed directly or running from its official signed slot under 4.0.5.
+Only --offline supplies a 4.0.7 package. Live runs use the built-in updater.
+"""
+import argparse
+import contextlib
+import ctypes as C
+from ctypes import wintypes as W
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import zipfile
+
+if (sys.platform != "win32" or C.sizeof(C.c_void_p) != 8 or not __debug__
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("GITHUB_REPOSITORY") != "dedt1mon/BlockHarbor"
+        or os.environ.get("BH_RUNNER") != "github-hosted"):
+    raise SystemExit("Requires an isolated GitHub-hosted Windows x64 runner and Python assertions")
+
+ROOT = Path(os.environ["RUNNER_TEMP"])
+LOCAL = Path(os.environ["LOCALAPPDATA"])
+DATA = LOCAL / "BlockHarbor-4"
+DB = DATA / "settings.sqlite3"
+UPDATES = DATA / "updates"
+LEDGER = UPDATES / "state-400-v1.json"
+INBOX = UPDATES / "inbox" / "development.bhupdate"
+CHAIN = os.environ.get("BH_ROUTE", "direct") == "chain"
+PORTABLE = ROOT / "stock"
+BASE = PORTABLE / "BlockHarbor 4"
+OLD = "4.0.5" if CHAIN else "4.0.6"
+BASE_SLOT = {"version": OLD, "id": None}
+NEW = "4.0.7"
+ZIP_HASH = ("38f05dd764256f54114e34257ba157be761a0904e164f34af480e1db7e617639" if CHAIN else
+            "2e650265ac15c7a4b19c7789617d42e2fe9cb0af44101ee19c1babf36b432f4b")
+VERSION_406 = "03a486408e6fc92bf8196f8e39ffeb40637a0cf831b6f8120a6a5bec5ddd7579"
+ORIGINAL = "552cfb0a800554f8d8da6ba7f1b49b360b1240c114c1eaa8ba75640375008940" if CHAIN else VERSION_406
+EXPECTED = "ec791118d07f3bf5bd891bc2cf75220f00e3c2c337703679e9ba3123c4ad705c"
+FILES = {"BlockHarbor.exe", "BlockHarbor-Steam.exe", "WebView2Loader.dll",
+         "steam_api64.dll", "steam_appid.txt"}
+PROFILE = ("b4000000000000000000000000000404", "Тест автообновления", "1.21.1", "fabric")
+SETTINGS = {"active": PROFILE[0], "uiSeason": "summer"}
+INSTANCE = DATA / "instances" / PROFILE[0]
+FIXTURES = {
+    "saves/Остров/level.dat": b"world 404",
+    "saves/Остров/region/r.-1.0.mca": b"region 404",
+    "config/example.toml": b"enabled=true\n",
+    "options.txt": b"fov:0.6\n",
+    "screenshots/Example.png": b"fixture 404",
+}
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verify_inventory(folder, version, expected):
+    # The shipping client authenticates the archive and its inventory. Separately
+    # verify the selected path, the reviewed executable and each inventory digest.
+    raw = (folder / "release.json").read_bytes()
+    if folder != BASE:
+        assert hashlib.sha256(raw).hexdigest() == folder.name
+        assert {p.name for p in folder.iterdir()} == FILES | {"release.json", "release.json.sig"}
+    meta = json.loads(raw)
+    assert meta["format"] == "blockharbor.portable/1" and meta["target"] == "windows-x86_64"
+    assert meta["version"] == version and meta["channel"] == "development"
+    assert (folder / "release.json.sig").stat().st_size > 0
+    assert len(meta["files"]) == len(FILES) and {e["name"] for e in meta["files"]} == FILES
+    for entry in meta["files"]:
+        p = folder / entry["name"]
+        assert p.stat().st_size == entry["size"] and digest(p) == entry["sha256"], p
+        if p.name == "BlockHarbor.exe":
+            assert entry["sha256"] == expected
+    print("PASS inventory and launcher SHA-256", version, expected, flush=True)
+    return folder / "BlockHarbor.exe"
+
+
+def fetch_base():
+    PORTABLE.mkdir()
+    archive = PORTABLE / f"BlockHarbor-{OLD}-Win64.zip"
+    subprocess.run(["curl.exe", "--fail", "--show-error", "--silent", "--location",
+                    "--proto", "=https", "--proto-redir", "=https", "--retry", "4",
+                    "-o", str(archive),
+                    f"https://github.com/dedt1mon/BlockHarbor/releases/download/v{OLD}/" + archive.name],
+                   check=True, timeout=180)
+    assert digest(archive) == ZIP_HASH
+    with zipfile.ZipFile(archive) as z:
+        assert all(Path(name).parts[0] == BASE.name and ".." not in Path(name).parts
+                   for name in z.namelist())
+        z.extractall(PORTABLE)
+    return verify_inventory(BASE, OLD, ORIGINAL)
+
+
+def seed():
+    # Minimal player data only. The product creates every update state file.
+    for directory in ("mods", "shaderpacks", "resourcepacks"):
+        (INSTANCE / directory).mkdir(parents=True)
+    for name, content in FIXTURES.items():
+        path = INSTANCE / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    with contextlib.closing(sqlite3.connect(DB)) as db:
+        db.executescript("""
+            CREATE TABLE profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL);
+            CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        """)
+        db.execute("INSERT INTO profiles VALUES (?,?,?,?)", PROFILE)
+        db.executemany("INSERT INTO settings VALUES (?,?)", SETTINGS.items())
+        db.commit()
+
+
+def verify_player():
+    with contextlib.closing(sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+        assert db.execute("SELECT id,name,version,loader FROM profiles WHERE id=?", [PROFILE[0]]).fetchone() == PROFILE
+        prefs = dict(db.execute("SELECT key,value FROM settings"))
+        assert all(prefs.get(k) == v for k, v in SETTINGS.items())
+        assert prefs.get("steamStarterAdded") == "1"  # 4.x opened the actual fixture
+    for name, content in FIXTURES.items():
+        assert (INSTANCE / name).read_bytes() == content, name
+    print("PASS active Fabric profile, season, world, region, config, options and screenshot", flush=True)
+
+
+USER = C.WinDLL("user32", use_last_error=True)
+KERNEL = C.WinDLL("kernel32", use_last_error=True)
+CALLBACK = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+
+
+def api(dll, name, result, *args):
+    f = getattr(dll, name)
+    f.restype, f.argtypes = result, args
+    return f
+
+
+enumerate_windows = api(USER, "EnumWindows", W.BOOL, CALLBACK, W.LPARAM)
+visible = api(USER, "IsWindowVisible", W.BOOL, W.HWND)
+caption = api(USER, "GetWindowTextW", C.c_int, W.HWND, W.LPWSTR, C.c_int)
+owner = api(USER, "GetWindowThreadProcessId", W.DWORD, W.HWND, C.POINTER(W.DWORD))
+post = api(USER, "PostMessageW", W.BOOL, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
+open_process = api(KERNEL, "OpenProcess", W.HANDLE, W.DWORD, W.BOOL, W.DWORD)
+image_name = api(KERNEL, "QueryFullProcessImageNameW", W.BOOL, W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD))
+wait_process = api(KERNEL, "WaitForSingleObject", W.DWORD, W.HANDLE, W.DWORD)
+exit_code = api(KERNEL, "GetExitCodeProcess", W.BOOL, W.HANDLE, C.POINTER(W.DWORD))
+close_handle = api(KERNEL, "CloseHandle", W.BOOL, W.HANDLE)
+
+
+def get_pid(hwnd):
+    value = W.DWORD()
+    owner(hwnd, C.byref(value))
+    return value.value
+
+
+@contextlib.contextmanager
+def desktop(exe, version, expected_pid=None, *, unattended_timeout=None):
+    # Bind a visible top-level window to the exact executable in the verified slot.
+    # Never send WM_CLOSE or any other message to an unrelated process.
+    found = []
+
+    @CALLBACK
+    def visit(hwnd, _):
+        title = C.create_unicode_buffer(128)
+        if visible(hwnd) and caption(hwnd, title, len(title)) and title.value == "BlockHarbor " + version:
+            found.append((hwnd, get_pid(hwnd)))
+        return True
+
+    deadline = time.monotonic() + 100
+    while time.monotonic() < deadline:
+        found.clear()
+        enumerate_windows(visit, 0)
+        for hwnd, pid in found:
+            if not pid or (expected_pid is not None and pid != expected_pid):
+                continue
+            handle = open_process(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE, QUERY_LIMITED_INFORMATION
+            if not handle:
+                continue
+            try:
+                buf = C.create_unicode_buffer(32768)
+                size = W.DWORD(len(buf))
+                if not image_name(handle, 0, buf, C.byref(size)) or Path(buf.value) != exe:
+                    continue
+                print("PASS visible window", version, "PID", pid, "at", exe, flush=True)
+                if unattended_timeout is not None:
+                    # Do not send WM_CLOSE to 4.0.6. Observe its own shutdown
+                    # after a successful handoff, even from a managed slot.
+                    yield
+                    assert wait_process(handle, unattended_timeout * 1000) == 0, "No automatic restart"
+                    print("PASS automatic shutdown from", version, "PID", pid, flush=True)
+                else:
+                    try:
+                        yield
+                    finally:
+                        assert visible(hwnd) and get_pid(hwnd) == pid
+                        assert post(hwnd, 0x0010, 0, 0)  # normal WM_CLOSE
+                        assert wait_process(handle, 40000) == 0, "Window did not close normally"
+                code = W.DWORD()
+                assert exit_code(handle, C.byref(code)) and code.value == 0, code.value
+                return
+            finally:
+                close_handle(handle)
+        time.sleep(.25)
+    raise TimeoutError(f"No visible {version} window at {exe}")
+
+
+def state():
+    data = json.loads(LEDGER.read_bytes())
+    assert data["base"] == OLD and data["schema"] == 1 and data["automatic"] is True
+    assert data["channel"] == "development"
+    return data
+
+
+def wait_intermediate():
+    # The 4.0.5 bootstrap applies its staged 4.0.6 only on a normal reopen.
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if LEDGER.exists():
+            data = state()
+            assert data["active"] == BASE_SLOT and data["previous"] is None
+            pending = data["pending"]
+            if pending is not None:
+                assert data["attempts"] == 0
+                assert pending["rollback"] is False and data["notice"] == "Staged"
+                target = pending["target"]
+                assert target["version"] == "4.0.6" and re.fullmatch(r"[0-9a-f]{64}", target["id"])
+                return target
+        time.sleep(.5)
+    raise TimeoutError("Stock 4.0.5 did not stage 4.0.6")
+
+
+def wait_ack(target, previous):
+    deadline = time.monotonic() + 75
+    while time.monotonic() < deadline:
+        current = state()
+        assert current["active"] == target and current["pending"] is None
+        assert current["previous"] == previous and current["notice"] == "Applied"
+        if current["attempts"] == 0:
+            return
+        assert current["attempts"] == 1
+        time.sleep(.4)
+    raise TimeoutError(target["version"] + " did not acknowledge the visible window")
+
+
+def prepare_chain(base_exe):
+    # Recreate an installation upgraded with the genuine historical package.
+    INBOX.parent.mkdir(parents=True)
+    subprocess.run(["curl.exe", "--fail", "--show-error", "--silent", "--location",
+                    "--proto", "=https", "--proto-redir", "=https", "--retry", "4",
+                    "-o", str(INBOX),
+                    "https://github.com/dedt1mon/BlockHarbor/releases/download/v4.0.6/BlockHarbor-4.0.6.bhupdate"],
+                   check=True, timeout=180)
+    assert digest(INBOX) == "924194a53541532d213ff2084359610e71b87ed12a6043ab4839480dc6b2d44a"
+    with subprocess.Popen([str(base_exe)], cwd=BASE) as first:
+        try:
+            with desktop(base_exe, OLD, first.pid):
+                target = wait_intermediate()
+                child = verify_inventory(UPDATES / "versions" / target["id"], target["version"], VERSION_406)
+                time.sleep(2)
+            assert first.wait(timeout=10) == 0
+        finally:
+            if first.poll() is None:
+                first.kill()
+    verify_player()
+    assert state()["pending"]["target"] == target and digest(base_exe) == ORIGINAL
+    INBOX.unlink()
+    INBOX.parent.rmdir()
+    return target, child
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--offline", action="store_true")
+    offline = parser.parse_args().offline
+    assert LOCAL.is_absolute() and ROOT.is_absolute() and re.fullmatch("[0-9a-f]{64}", EXPECTED)
+    assert not any(p.exists() for p in (DATA, PORTABLE, LOCAL / "BlockHarbor",
+                                        LOCAL / "Programs" / "BlockHarbor 4", LOCAL / "Programs" / "BlockHarbor"))
+    base_exe = fetch_base()
+    seed()
+    assert not UPDATES.exists()
+    active, source = prepare_chain(base_exe) if CHAIN else (BASE_SLOT, base_exe)
+    package = ROOT / "dist407" / "BlockHarbor-4.0.7.bhupdate"
+    target = None
+    if offline:
+        spec = json.loads(Path(".release/v4.0.7.json").read_bytes())[package.name]
+        assert package.stat().st_size == spec["size"] and digest(package) == spec["sha256"]
+        with zipfile.ZipFile(package) as archive:
+            raw = archive.read("release.json")
+        assert json.loads(raw)["version"] == NEW
+        target = {"version": NEW, "id": hashlib.sha256(raw).hexdigest()}
+        INBOX.parent.mkdir(parents=True)
+        shutil.copyfile(package, INBOX)
+        assert digest(INBOX) == spec["sha256"]
+        print("Preflight via local signed package", spec["sha256"], flush=True)
+    else:
+        assert not INBOX.parent.exists() and not package.exists()
+        print("Public verification from stock 4.0.6 without a local package or inbox", flush=True)
+
+    # Start the original portable EXE only once. In the chain scenario it
+    # redirects to the staged 4.0.6. Its own updater must launch 4.0.7.
+    with subprocess.Popen([str(base_exe)], cwd=BASE) as startup:
+        try:
+            with desktop(source, "4.0.6", None if CHAIN else startup.pid,
+                         unattended_timeout=150 if offline else 690):
+                if CHAIN:
+                    wait_ack(active, BASE_SLOT)
+            assert startup.wait(timeout=15) == 0
+        finally:
+            if startup.poll() is None:
+                startup.kill()  # Failure cleanup only. Never start the replacement here.
+
+    selected = state()["active"]
+    assert selected["version"] == NEW and re.fullmatch(r"[0-9a-f]{64}", selected["id"])
+    if offline:
+        assert selected == target
+    else:
+        assert not INBOX.parent.exists() and not package.exists()
+    child = verify_inventory(UPDATES / "versions" / selected["id"], NEW, EXPECTED)
+    with desktop(child, NEW):
+        wait_ack(selected, active)
+        time.sleep(3)
+        wait_ack(selected, active)
+    wait_ack(selected, active)
+    verify_player()
+    if CHAIN:
+        verify_inventory(UPDATES / "versions" / active["id"], "4.0.6", VERSION_406)
+    assert digest(base_exe) == ORIGINAL and INBOX.exists() is offline
+    print("PASS", "4.0.5 -> 4.0.6 -> 4.0.7" if CHAIN else "4.0.6 -> 4.0.7",
+          "via", "local preflight" if offline else "live automatic update",
+          "with unattended restart, visible window acknowledged, launcher intact and rollback retained", flush=True)
+
+
+if __name__ == "__main__":
+    main()

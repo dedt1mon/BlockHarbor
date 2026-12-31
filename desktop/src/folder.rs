@@ -21,7 +21,7 @@ fn dialog(moving: bool) -> windows::core::Result<Option<PathBuf>> {
         )?;
         if moving {
             picker.SetTitle(w!(
-                "Выбери папку для BlockHarbor 4. Лаунчер перезапустится."
+                "Выбери папку для BlockHarbor. Лаунчер перезапустится."
             ))?;
             picker.SetOkButtonLabel(w!("Перенести"))?;
         } else {

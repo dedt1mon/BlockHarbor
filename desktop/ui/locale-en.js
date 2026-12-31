@@ -1279,9 +1279,9 @@ BlockHarborLocales.register("en", {
     "Could not apply the theme. Your previous settings are unchanged.",
     "The theme has changed. Import the file again.",
     "Cannot read the skin. Check that it is a valid static PNG up to 2048×2048.",
-    "BlockHarbor checks for updates at startup and every five minutes while open.",
-    "The launcher downloads and verifies the update, then restarts automatically when games and downloads finish.",
-    "Clear removes download history. Active tasks and downloaded files stay in place."
+    "The installer and Windows app list now show the name BlockHarbor.",
+    "Downloads now sits directly below Directory in Settings.",
+    "Clear stays next to the download history heading."
   ],
   "coop": {
     "testing": "Testing tunnel…",

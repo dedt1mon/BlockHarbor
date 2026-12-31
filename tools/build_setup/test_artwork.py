@@ -24,9 +24,15 @@ class WizardTests(unittest.TestCase):
         theme = (HERE / "theme.c").read_text(encoding="utf-8")
         installer = (HERE / "installer.nsi").read_text(encoding="utf-8")
         self.assertEqual(len(copies), 10)
+        self.assertIn('!define NAME "BlockHarbor"', installer)
+        self.assertIn('VIAddVersionKey "ProductName" "${NAME}"', installer)
+        self.assertIn('WriteRegStr HKCU "${ARP}" "DisplayName" "${NAME}"', installer)
         for language, strings in copies.items():
             with self.subTest(language=language):
                 self.assertEqual(strings.keys(), copies["English"].keys())
+                self.assertNotIn("BlockHarbor 4", " ".join(strings.values()))
+                self.assertIn("BlockHarbor", strings["WelcomeTitle"])
+                self.assertIn(r"%LOCALAPPDATA%\BlockHarbor-4", strings["DataLocation"])
                 self.assertTrue(all(value.strip() for value in strings.values()))
                 self.assertFalse({"Purge", "RemoveAllSummary", "ShortcutSubtitle",
                                   "ShortcutBody", "PinTitle", "PinTaskbarAction"} & strings.keys())

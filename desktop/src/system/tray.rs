@@ -134,7 +134,7 @@ fn publish(hwnd: HWND, operation: u32) -> bool {
     for (dst, ch) in data
         .szTip
         .iter_mut()
-        .zip("BlockHarbor 4".encode_utf16())
+        .zip("BlockHarbor".encode_utf16())
     {
         *dst = ch;
     }

@@ -8,7 +8,22 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub const NAME: &str = "BlockHarbor 4";
+pub const NAME: &str = "BlockHarbor";
+pub const OLD_NAME: &str = "BlockHarbor 4";
+
+// The unversioned application name also names the legacy user data
+// directory. Never use that directory as an installation, even when empty.
+pub fn overlaps_legacy_data(dest: &Path, data: &Path) -> bool {
+    let (Some(parent), Some(local)) = (dest.parent(), data.parent()) else {
+        return true;
+    };
+    if !dest.file_name().is_some_and(|s| s.eq_ignore_ascii_case(NAME)) {
+        return false;
+    }
+    parent.as_os_str().eq_ignore_ascii_case(local.as_os_str())
+        || fs::canonicalize(parent).ok().zip(fs::canonicalize(local).ok())
+            .is_some_and(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
+}
 pub const APP: &str = package::EXE;
 const MARKER: &str = "install-v4.id";
 const OWNED: &[u8] = b"dev.dedtimon.blockharbor.v4/install/1\n";
@@ -32,7 +47,10 @@ pub fn destination(source: &Path, chosen: &Path, data: &Path) -> Result<PathBuf>
     } else {
         chosen.join(NAME)
     };
-    for part in dest.components() {
+    if overlaps_legacy_data(&dest, data) {
+        return Err(INVALID.into());
+    }
+    for part in dest.parent().ok_or(INVALID)?.components() {
         match part {
             Component::Normal(s) => {
                 let name = s.to_str().ok_or(INVALID)?;
@@ -171,7 +189,7 @@ pub fn copy(src: &Path, dest: &Path, installed: bool) -> Result<CopyGuard> {
 /// Called only after the new installed window is visible and the previous
 /// process has exited. Unknown and changed files always stay in place.
 pub fn retire(old: &Path, new: &Path) -> Result<()> {
-    if old.file_name() != Some(NAME.as_ref())
+    if !old.file_name().is_some_and(|s| s == NAME || s == OLD_NAME)
         || new.file_name() != Some(NAME.as_ref())
         || fs::canonicalize(old).map_err(disk)? == fs::canonicalize(new).map_err(disk)?
     {
@@ -212,6 +230,8 @@ mod tests {
             fs::create_dir(d).unwrap()
         }
         let dest = destination(&source, &selected, &data).unwrap();
+        assert!(destination(&source, root, &data).is_err());
+        assert!(destination(&source, &root.join(NAME), &data).is_err());
         assert_eq!(dest, selected.join(NAME));
         fs::create_dir(&dest).unwrap();
         assert_eq!(destination(&source, &dest, &data).unwrap(), dest);
@@ -255,7 +275,7 @@ mod tests {
     #[ignore = "R66 signed setup fixture"]
     fn signed_move_and_retire() {
         let t = tempfile::tempdir().unwrap();
-        let old = t.path().join(NAME);
+        let old = t.path().join(OLD_NAME);
         let staged = super::super::stage_setup(
             t.path(),
             &PathBuf::from(std::env::var_os("BH_SETUP_FIXTURE").unwrap()),

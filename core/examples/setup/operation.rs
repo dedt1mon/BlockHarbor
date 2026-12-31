@@ -2,7 +2,7 @@ use bh_core::{ensure_real, maintenance, manager::Manager, safe_part};
 use std::fs;
 use std::path::{Component, Path};
 
-pub const DIR: &str = "BlockHarbor 4";
+pub const DIR: &str = maintenance::relocate::NAME;
 const ID: &str = "install-v4.id";
 const OWNED: &[u8] = b"dev.dedtimon.blockharbor.v4/install/1\n";
 const EXTRAS: &[&str] = &["Uninstall.exe", "LICENSE", "THIRD_PARTY.txt"];
@@ -24,7 +24,9 @@ pub const IO: u8 = 13;
 pub type Result<T> = std::result::Result<T, u8>;
 
 fn valid_destination(dest: &Path) -> bool {
-    if !dest.is_absolute() || dest.file_name() != Some(DIR.as_ref()) {
+    if !dest.is_absolute()
+        || !dest.file_name().is_some_and(|name| name == DIR || name == maintenance::relocate::OLD_NAME)
+    {
         return false;
     }
     #[cfg(windows)]
@@ -34,7 +36,8 @@ fn valid_destination(dest: &Path) -> bool {
     ) {
         return false;
     }
-    for c in dest.components() {
+    let Some(parent) = dest.parent() else { return false };
+    for c in parent.components() {
         match c {
             Component::Normal(name) => {
                 let Some(text) = name.to_str() else {
@@ -152,6 +155,9 @@ pub fn preferred_season(data: &Path) -> Option<String> {
 }
 
 pub fn install(src: &Path, dest: &Path, data: &Path) -> Result<()> {
+    if maintenance::relocate::overlaps_legacy_data(dest, data) {
+        return Err(PATH);
+    }
     inspect(dest, true)?;
     let parent = dest.parent().ok_or(PATH)?;
     ensure_real(src).map_err(|_| PATH)?;
@@ -222,8 +228,11 @@ fn inspect_tree(root: &Path) -> Result<()> {
 }
 
 pub fn remove(dest: &Path, local: &Path, purge: bool) -> Result<()> {
-    inspect(dest, false)?;
     let data = local.join("BlockHarbor-4");
+    if maintenance::relocate::overlaps_legacy_data(dest, &data) {
+        return Err(PATH);
+    }
+    inspect(dest, false)?;
     let cache = local
         .join("dev.dedtimon.blockharbor.v4")
         .join("WebView2");

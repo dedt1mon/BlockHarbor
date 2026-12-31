@@ -140,7 +140,7 @@ struct Wizard {
 fn wizard() -> Option<Wizard> {
     use std::path::{Component, Prefix};
     let dir = PathBuf::from(registered(Registration::Location)?);
-    if dir.file_name()? != "BlockHarbor 4"
+    if !install_files::launcher_name(dir.file_name()?)
         || !dir.is_absolute()
         || !matches!(dir.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)))
         || dir
@@ -179,9 +179,7 @@ fn installed_launcher(install: Option<&Wizard>) -> Option<PathBuf> {
     if !exe
         .file_name()?
         .eq_ignore_ascii_case(std::ffi::OsStr::new("BlockHarbor.exe"))
-        || !dir
-            .file_name()?
-            .eq_ignore_ascii_case(std::ffi::OsStr::new("BlockHarbor 4"))
+        || !install_files::launcher_name(dir.file_name()?)
     {
         return None;
     }

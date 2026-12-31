@@ -480,7 +480,7 @@ fn message(text: &str) {
         let _ = MessageBoxW(
             None,
             PCWSTR(text.as_ptr()),
-            w!("BlockHarbor 4"),
+            w!("BlockHarbor"),
             MB_OK | MB_ICONINFORMATION,
         );
     }
@@ -499,7 +499,7 @@ fn open(app: &AppHandle, setup_language: Option<&str>) -> tauri::Result<()> {
     };
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .window_classname(system::LAUNCHER_CLASS)
-        .title("BlockHarbor 4.0.6")
+        .title("BlockHarbor 4.0.7")
         .inner_size(w, h)
         .min_inner_size(w.min(680.), h.min(440.))
         .center()
@@ -732,6 +732,6 @@ fn main() {
         })
         .run(context);
     if let Err(e) = result {
-        message(&format!("Ошибка запуска BlockHarbor 4.\n{e}"));
+        message(&format!("Ошибка запуска BlockHarbor.\n{e}"));
     }
 }

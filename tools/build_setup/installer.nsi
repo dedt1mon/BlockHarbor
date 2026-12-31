@@ -15,7 +15,8 @@ ManifestDPIAware true
 !include "x64.nsh"
 !include "version.nsh"
 
-!define NAME "BlockHarbor 4"
+!define NAME "BlockHarbor"
+!define OLDNAME "BlockHarbor 4"
 !define APP "BlockHarbor.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\DedTimon.BlockHarbor.V4"
 !define WV "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -281,6 +282,13 @@ Function .onInit
         StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
     ${EndIf}
     Call BeginWizard
+    ${If} $Existing == ""
+    ${AndIf} $INSTDIR == "$LOCALAPPDATA\Programs\${NAME}"
+    ${AndIf} ${FileExists} "$INSTDIR\*.*"
+        ; A 3.x installation can already own this folder. Leave it intact,
+        ; including the executable that its update helper will relaunch.
+        StrCpy $INSTDIR "$LOCALAPPDATA\Programs\DedTimon\${NAME}"
+    ${EndIf}
     ${If} $Existing != ""
         StrCpy $INSTDIR "$Existing"
         ReadRegStr $0 HKCU "${ARP}" "Language"
@@ -532,7 +540,10 @@ FunctionEnd
 
 Function ValidateFolder
   ${GetFileName} "$INSTDIR" $0
+  ; Repair earlier installations in place. Do not silently nest a new
+  ; install directory under an earlier registered program directory.
   ${If} $0 S!= "${NAME}"
+  ${AndIf} $INSTDIR != $Existing
     StrCpy $INSTDIR "$INSTDIR\${NAME}"
     !insertmacro BHMessageBox MB_ICONINFORMATION|MB_OKCANCEL "$INSTDIR" "IDOK valid_folder"
     Abort
@@ -576,24 +587,38 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-!macro CheckShortcut Location Flag
+!macro CheckLink Location Flag Base
     ; A stale registry value alone is not proof of shortcut ownership.
     ; $0 is set only for a link pointing at this installation with no arguments.
     StrCpy $0 0
+    StrCpy $1 0
     ReadRegDWORD $1 HKCU "${ARP}" "${Flag}"
     ${If} $1 == 1
     ${AndIf} $ThemeModule != 0
-    ${AndIf} ${FileExists} "${Location}\${NAME}.lnk"
-        System::Call '::$ThemeLinkProc(w "${Location}\${NAME}.lnk", w "$INSTDIR\${APP}") i .r0'
+    ${AndIf} ${FileExists} "${Location}\${Base}.lnk"
+        System::Call '::$ThemeLinkProc(w "${Location}\${Base}.lnk", w "$INSTDIR\${APP}") i .r0'
+    ${EndIf}
+!macroend
+
+!macro CheckShortcut Location Flag
+    !insertmacro CheckLink "${Location}" "${Flag}" "${NAME}"
+!macroend
+
+!macro CleanupOldLink Location Flag
+    !insertmacro CheckLink "${Location}" "${Flag}" "${OLDNAME}"
+    ${If} $0 == 1
+        Delete "${Location}\${OLDNAME}.lnk"
     ${EndIf}
 !macroend
 
 !macro CleanupShortcut Location Flag
+    !insertmacro CleanupOldLink "${Location}" "${Flag}"
     !insertmacro CheckShortcut "${Location}" "${Flag}"
     ${If} $0 == 1
         Delete "${Location}\${NAME}.lnk"
     ${EndIf}
     ${IfNot} ${FileExists} "${Location}\${NAME}.lnk"
+    ${AndIfNot} ${FileExists} "${Location}\${OLDNAME}.lnk"
         DeleteRegValue HKCU "${ARP}" "${Flag}"
     ${EndIf}
 !macroend
@@ -665,9 +690,12 @@ Section "Development"
   SetOutPath "$INSTDIR"
   ; Add an entry to All apps only for a requested pin. Refresh an existing
   ; owned shortcut on repair so the seasonal icon remains current.
+  !insertmacro CheckLink "$SMPROGRAMS" "BHMenu" "${OLDNAME}"
+  StrCpy $2 $0
   !insertmacro CheckShortcut "$SMPROGRAMS" "BHMenu"
   ${If} $StartPin == 1
   ${OrIf} $TaskbarPin == 1
+  ${OrIf} $2 == 1
   ${OrIf} $0 == 1
     ${If} $0 == 1
     ${OrIfNot} ${FileExists} "$SMPROGRAMS\${NAME}.lnk"
@@ -677,6 +705,7 @@ Section "Development"
         ${If} $ThemeModule != 0
             System::Call '::$ThemeIdentifyProc(w "$SMPROGRAMS\${NAME}.lnk", w "$INSTDIR\${APP}") i .r0'
         ${EndIf}
+        !insertmacro CleanupOldLink "$SMPROGRAMS" "BHMenu"
         WriteRegDWORD HKCU "${ARP}" "BHMenu" 1
         StrCpy $PinPath "$SMPROGRAMS\${NAME}.lnk"
       ${EndIf}
@@ -694,6 +723,7 @@ Section "Development"
         ${If} $ThemeModule != 0
             System::Call '::$ThemeIdentifyProc(w "$DESKTOP\${NAME}.lnk", w "$INSTDIR\${APP}") i .r0'
         ${EndIf}
+        !insertmacro CleanupOldLink "$DESKTOP" "BHDesktop"
         WriteRegDWORD HKCU "${ARP}" "BHDesktop" 1
       ${EndIf}
     ${Else}

@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("fr", {
     "Impossible d’appliquer le thème. Tes réglages précédents sont conservés.",
     "Le thème a changé. Importe à nouveau le fichier.",
     "Impossible de lire le skin. Vérifie que le PNG est valide, fixe et limité à 2048×2048.",
-    "BlockHarbor détecte et télécharge automatiquement les nouvelles versions stables.",
-    "Avant l’installation, le lanceur vérifie la signature du paquet et l’intégrité des fichiers.",
-    "Continue à jouer. La mise à jour s’appliquera à la prochaine ouverture du lanceur."
+    "Fais glisser le bord du menu de BlockHarbor ou clique sur la flèche pour ne garder que les icônes.",
+    "Les listes restent alignées quand tu changes d’onglet. Si le chargement est rapide, aucun message ne clignote.",
+    "Dans Cartes, clique sur le crayon pour renommer un monde ou sur la corbeille pour le supprimer."
   ],
   "coop": {
     "testing": "Test du tunnel…",

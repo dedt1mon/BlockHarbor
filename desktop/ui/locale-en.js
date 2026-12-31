@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("en", {
     "Could not apply the theme. Your previous settings are unchanged.",
     "The theme has changed. Import the file again.",
     "Cannot read the skin. Check that it is a valid static PNG up to 2048×2048.",
-    "BlockHarbor now finds and downloads new stable releases automatically.",
-    "Before installing an update, the launcher checks the package signature and file integrity.",
-    "Keep playing. The update takes effect the next time you open the launcher."
+    "Drag the edge of the BlockHarbor sidebar or click the arrow to show only icons.",
+    "Lists stay aligned when you switch tabs. Fast loads no longer flash a message.",
+    "In Maps, click the pencil to rename a world or the trash can to delete it."
   ],
   "coop": {
     "testing": "Testing tunnel…",

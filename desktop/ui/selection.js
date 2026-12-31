@@ -1,5 +1,13 @@
 "use strict";
 
+// Start each read immediately. Only slow requests get a visible status.
+// Callers check their current tab and generation before painting it.
+async function readInventory(request, onSlow) {
+  const timer = setTimeout(onSlow, 250);
+  try { return await request; }
+  finally { clearTimeout(timer); }
+}
+
 // A selection stays inside one rendered list. The owners keep their existing
 // sets of profile IDs or filenames, so scrolling never changes the launch target.
 window.PickRows = (() => {

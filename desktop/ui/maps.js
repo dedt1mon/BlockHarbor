@@ -199,26 +199,18 @@ const Maps = (() => {
   function controls(item,card,copy) {
     const id=current, world=item.folder, title=copy.firstElementChild;
     const group=node("div","map-controls");
-    // The two captions share one grid track. Its size includes both labels
-    // in the current locale, even when Save is longer than Rename.
-    function control(primary,alternate,op,style) {
-      const button=action("",op,style);
-      const label=node("span","map-action-label");
-      label.append(node("span","",tr(primary)));
-      label.dataset.reserve=tr(alternate);
-      button.append(label);
-      group.append(button);
-      return button;
+    const rename=action("",begin), remove=action("",()=>change(id,"trash",[item]));
+    function icon(button,glyph,label,style) {
+      button.className="tool "+style;
+      button.replaceChildren(Authors.glyph(glyph));
+      button.setAttribute("aria-label",tr(label));
     }
-    function switchLabel(button,style) {
-      const label=button.firstElementChild;
-      const previous=label.firstElementChild.textContent;
-      label.firstElementChild.textContent=label.dataset.reserve;
-      label.dataset.reserve=previous;
-      button.className="btn "+style;
+    function actions() {
+      icon(rename,"pencil","Переименовать","pencil map-edit");
+      icon(remove,"trash","Удалить","trash danger");
     }
-    const rename=control("Переименовать","Сохранить",begin,"map-edit");
-    const remove=control("Удалить","Отмена",()=>change(id,"trash",[item]),"danger");
+    actions();
+    group.append(rename,remove);
     if (!editable(item)) rename.disabled=remove.disabled=true;
     card.append(saveBadge(item),copy,group);
     function begin() {
@@ -232,16 +224,15 @@ const Maps = (() => {
       field.spellcheck=false;
       const draft=edit={cancel};
       title.replaceChildren(field);
-      switchLabel(rename,"main");
-      switchLabel(remove,"map-cancel");
+      icon(rename,"check","Сохранить","map-save");
+      icon(remove,"close","Отмена","map-cancel");
       rename.onclick=save;
       remove.onclick=()=>cancel(true);
       function cancel(focus=true) {
         if (draft!==edit) return;
         edit=null;
         title.textContent=item.name || world;
-        switchLabel(rename,"map-edit");
-        switchLabel(remove,"danger");
+        actions();
         rename.onclick=begin;
         remove.onclick=()=>change(id,"trash",[item]);
         rename.disabled=remove.disabled=!editable(item);
@@ -795,9 +786,10 @@ const Maps = (() => {
       count=shown.length;
     }
     undo();
-    $("#mapStatus").hidden=!!count;
     const message=browsing?data.catalogMessage:data.worldMessage;
-    $("#mapStatus p").textContent=count?"":message || (list.length || query || kind?"Ничего не найдено.":
+    const awaitingList=!(browsing?data.catalog:data.worlds) && !message;
+    $("#mapStatus").hidden=!!count || awaitingList;
+    $("#mapStatus p").textContent=count || awaitingList?"":message || (list.length || query || kind?"Ничего не найдено.":
       browsing?"Для этой версии Minecraft пока нет карт в каталоге. Можно добавить карту из ZIP.":
         "В сборке пока нет карт. Выбери карту в каталоге или перетащи сюда ZIP-архив мира.");
     $("#mapAdd").disabled=pending.has(current+"|");
@@ -846,7 +838,7 @@ const Maps = (() => {
     input.setAttribute("aria-label",input.placeholder);
     if (!browsing && data.dirty) {
       data.worlds=null;
-      data.worldMessage="Загружаем миры…";
+      data.worldMessage="";
       loadWorlds(current);
     }
     render();
@@ -860,7 +852,12 @@ const Maps = (() => {
     // successful response supersedes that read, never a failed request.
     const valid=()=>snapshot===data && stamp>snapshot.committed && visible(id);
     try {
-      const result=await call(id,"mapCatalog");
+      const result=await readInventory(call(id,"mapCatalog"),()=>{
+        if (valid() && !data.catalog && !background) {
+          data.catalogMessage="Загрузка…";
+          if (browsing) render();
+        }
+      });
       if (!valid()) return;
       snapshot.committed=stamp;
       data.catalog=result.catalog;
@@ -886,7 +883,12 @@ const Maps = (() => {
     data.dirty=false;
     data.added.clear();
     try {
-      const result=await call(id,"installedWorlds");
+      const result=await readInventory(call(id,"installedWorlds"),()=>{
+        if (valid() && !data.worlds) {
+          data.worldMessage="Загружаем миры…";
+          if (!browsing) render();
+        }
+      });
       if (!valid()) return;
       data.worlds=result.worlds;
       picked.clear();
@@ -1001,7 +1003,7 @@ const Maps = (() => {
     cancelWarm();
     current=id;
     previews.clear();
-    data={shelf:0,committed:0,saves:0,added:new Set(),worldMessage:"Загружаем миры…",catalogMessage:"Загрузка…"};
+    data={shelf:0,committed:0,saves:0,added:new Set(),worldMessage:"",catalogMessage:""};
     toggle(false);
     loadCatalog(id);
     loadWorlds(id);

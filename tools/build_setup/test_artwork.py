@@ -51,9 +51,11 @@ class WizardTests(unittest.TestCase):
         for where in ("SMPROGRAMS", "DESKTOP"):
             self.assertTrue(any(line.startswith('CreateShortcut "$' + where + '\\') for line in shortcuts))
         self.assertTrue(all('$LinkIcon' in line for line in shortcuts))
+        suffixes = theme.split("WCHAR *const suffixes[] = {", 1)[1].split("};", 1)[0]
+        self.assertIn('L"-4.ico"', suffixes)
         for season in BUILDER["SEASONS"]:
             self.assertIn(f'StrCpy $LinkIcon "BlockHarbor-4.{season}.ico"', installer)
-            self.assertIn(f'L".{season}.ico"', theme)
+            self.assertIn(f'L"-4.{season}.ico"', suffixes)
         self.assertEqual(installer.count('!insertmacro CleanupShortcut "$SMPROGRAMS" "BHMenu"'), 1)
         self.assertIn('BlockHarborThemeOwnLink', installer)
         self.assertIn('preference >= 21 && preference <= 24', theme)

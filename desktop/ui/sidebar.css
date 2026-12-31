@@ -1,0 +1,94 @@
+/* The splitter sits on the grid edge, below the native window caption.
+   Keep using the shell's shared measurement for the drawer and viewer. */
+@media (min-width:721px) {
+  body[data-sidebar-size] {
+    --sidebar-width:min(var(--sidebar-size), calc(100vw - 537px));
+  }
+  html[data-layout] body[data-sidebar-size] aside .nav {
+    gap:8px;
+    padding-inline:7px;
+  }
+  body[data-sidebar-size] aside .tab-label {
+    overflow:hidden;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+    --marker-edge:2px; /* Keep the active underline inside the clipped label. */
+    padding-bottom:6px;
+    margin-bottom:-6px;
+  }
+}
+body[data-sidebar-icons] aside {padding-inline:7px}
+html[data-layout] body[data-sidebar-icons] aside .nav {
+  justify-content:center;
+  padding-inline:4px;
+}
+html[data-layout] body[data-sidebar-icons] aside :is(.tab-label,.season-shore,.appversion) {
+  display:none;
+}
+html[data-layout] body[data-sidebar-icons] aside .aside-bottom {margin-top:auto}
+body[data-sidebar-icons] aside .nav.sel > i {color:var(--tab-label)}
+
+#sidebarHint {
+  position:fixed;
+  inset-inline-start:calc(var(--sidebar-width) + 14px);
+  transform:translateY(-50%);
+  z-index:805;
+  max-width:calc(100vw - var(--sidebar-width) - 32px);
+  padding:7px 11px;
+  border-radius:var(--control-radius);
+  background:var(--card2);
+  color:var(--panel-text);
+  border:1px solid var(--control-border);
+  box-shadow:0 5px 16px #0003;
+  font-size:.9rem;
+  pointer-events:none;
+}
+#sidebarResize {
+  position:fixed;
+  inset-block:36px 0;
+  inset-inline-start:calc(var(--sidebar-width) - 9px);
+  width:18px;
+  z-index:3;
+  display:grid;
+  place-items:center;
+  cursor:col-resize;
+  touch-action:none;
+  user-select:none;
+  color:var(--sidebar-muted);
+}
+#sidebarResize::before, #sidebarResize::after {
+  content:"";
+  grid-area:1/1;
+}
+#sidebarResize::before {
+  width:14px;
+  height:36px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--sidebar-fill);
+}
+#sidebarResize::after {
+  width:5px;
+  height:5px;
+  border-inline-start:1.5px solid;
+  border-top:1.5px solid;
+  transform:rotate(-45deg);
+}
+[dir=rtl] #sidebarResize::after {transform:rotate(45deg)}
+[data-sidebar-icons] #sidebarResize::after {transform:rotate(135deg)}
+[dir=rtl] [data-sidebar-icons] #sidebarResize::after {transform:rotate(225deg)}
+#sidebarResize:is(:hover,:focus-visible,[data-dragging]) {
+  color:var(--tab-label);
+  background:linear-gradient(currentColor,currentColor) center / 2px 100% no-repeat;
+}
+#sidebarResize:is(:hover,:focus-visible,[data-dragging])::before {
+  border-color:currentColor;
+}
+body:has(#sidebarResize[data-dragging]) {
+  cursor:col-resize;
+  user-select:none;
+}
+/* The existing narrow-window layout is always icons-only. */
+@media (max-width:720px) {
+  #sidebarResize {display:none}
+}

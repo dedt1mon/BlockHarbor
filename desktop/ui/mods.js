@@ -463,7 +463,7 @@ const Mods = (() => {
       $("#modRows").replaceChildren();
       $("#modBatch").hidden = true;
       $("#modUndo").hidden = true;
-      empty("Читаем файлы модов…");
+      empty("");
     }
     try {
       const read = localRequest(id, "list", {}, "Читаем файлы модов");
@@ -471,7 +471,10 @@ const Mods = (() => {
         const args = {query:"",sort:"relevance",category:"",offset:0};
         Authors.preload(["mods",id,active().loader,active().version],args,()=>request(id,"search",args));
       }
-      const result = await read;
+      const result = await readInventory(read, () => {
+        if (seq === inventorySeq && id === current && !$("#modRows").firstElementChild)
+          empty("Читаем файлы модов…");
+      });
       if (id !== current || seq !== inventorySeq) return;
       if (next?.query && result.items.some(item => item.file === next.query || item.ids.includes(next.query))) {
         $("#modFilter").value = next.query;

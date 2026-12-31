@@ -40,9 +40,11 @@ const Diagnostics = (() => {
     const ticket=++generation;
     current=id; records=[]; controls();
     const list=$("#diagRecords");
-    list.textContent="Загружаем записи…";
+    list.replaceChildren();
     try {
-      const items=await request(id,"history");
+      const items=await readInventory(request(id,"history"),()=>{
+        if (ticket===generation && current===id) list.textContent="Загружаем записи…";
+      });
       if(ticket!==generation || current!==id) return;
       const groups=new Map();
       for(const item of items) for(const finding of item.findings) {

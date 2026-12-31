@@ -275,7 +275,7 @@ function mountMedia() {
 
   function card({image, modified, size:bytes}) {
     const figure = el("figure", null, "gallery-card");
-    const show = el("button", "Загрузка…", "media-frame");
+    const show = el("button", "", "media-frame");
     show.disabled = true;
     show.setAttribute("aria-label", "Открыть · " + image.name);
     show.onclick = () => {
@@ -528,8 +528,8 @@ function mountMedia() {
       selected.clear();
       grid.replaceChildren();
       get("Pages").hidden = true;
-      get("Empty").hidden = false;
-      get("Empty").textContent = id ? "Читаем снимки…" : "У вас пока нет скриншотов";
+      get("Empty").hidden = !!id;
+      get("Empty").textContent = id ? "" : "У вас пока нет скриншотов";
       album.querySelector(".gallery-controls").hidden = !id;
       trashButton(0);
       selection();
@@ -538,7 +538,12 @@ function mountMedia() {
     if (!id) return;
     const current = () => batch === generation && !album.hidden;
     try {
-      const data = await gallery(id,false,target);
+      const data = await readInventory(gallery(id,false,target), () => {
+        if (current() && !contents) {
+          get("Empty").textContent = "Читаем снимки…";
+          get("Empty").hidden = false;
+        }
+      });
       if (!current()) return;
       const rows = data.items.map(item => previous.get(stamp(item.image)) || card(item));
       // Reveal the new page atomically, including its lower visible rows.

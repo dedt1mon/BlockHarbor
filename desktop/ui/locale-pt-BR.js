@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pt-BR", {
     "Não foi possível aplicar o tema. As configurações anteriores foram mantidas.",
     "O tema mudou. Importe o arquivo novamente.",
     "Não foi possível ler a skin. Confira se é um PNG estático válido de até 2048×2048.",
-    "O BlockHarbor busca e baixa novas versões estáveis automaticamente.",
-    "Antes da instalação, o launcher verifica a assinatura do pacote e a integridade dos arquivos.",
-    "Continue jogando. A atualização será aplicada quando você abrir o launcher de novo."
+    "Arraste a borda do menu do BlockHarbor ou clique na seta para ver só os ícones.",
+    "As listas não mudam de posição ao trocar de aba. O aviso de carregamento não pisca quando a lista abre rápido.",
+    "Em Mapas, clique no lápis para renomear um mundo ou na lixeira para excluí-lo."
   ],
   "coop": {
     "testing": "Testando o túnel…",

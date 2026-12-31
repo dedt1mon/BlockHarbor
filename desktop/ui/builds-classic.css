@@ -193,11 +193,11 @@ html[data-layout=classic] :is(#modTools,#visualTools,#dataTools).addon-actions {
 :is(#modRows,#visualRows,#dataRows) .mod-toggle {width:36px;margin:0;gap:0;align-items:center;justify-content:center;flex-direction:row;font-size:0}
 /* Icon-only controls in installed lists share the delete palette with
    their batch actions, while retaining the compact .tool dimensions. */
-:is(#modRows,#visualRows,#dataRows) .mod-row .tool.trash {
+:is(#modRows,#visualRows,#dataRows,#mapRows) :is(.mod-row,.map-local) .tool.trash {
   border:1px solid var(--delete-border);border-radius:var(--control-radius);
   width:36px;height:36px;margin:0;color:var(--delete-ink);background:var(--delete-fill)
 }
-:is(#modRows,#visualRows,#dataRows) .mod-row .tool.trash:enabled:hover {
+:is(#modRows,#visualRows,#dataRows,#mapRows) :is(.mod-row,.map-local) .tool.trash:enabled:hover {
   background:var(--delete-hover)
 }
 /* Keep the same row geometry before and after selection. */

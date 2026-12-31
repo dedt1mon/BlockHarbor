@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "BlockHarbor automatycznie wyszukuje i pobiera nowe stabilne wersje.",
-    "Przed instalacją launcher sprawdza podpis pakietu i integralność plików.",
-    "Graj dalej. Aktualizacja zostanie zastosowana przy następnym uruchomieniu launchera."
+    "Przeciągnij krawędź menu BlockHarbor lub kliknij strzałkę, aby zostawić same ikony.",
+    "Listy nie przesuwają się przy zmianie kart. Przy szybkim wczytywaniu komunikat już nie miga.",
+    "W zakładce Mapy kliknij ołówek, aby zmienić nazwę świata, lub kosz, aby go usunąć."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

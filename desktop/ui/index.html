@@ -80,6 +80,8 @@
     <script defer src="pickers.js"></script>
     <script defer src="legacy-picker.js"></script>
     <script defer src="motion.js"></script>
+    <link rel="stylesheet" href="sidebar.css">
+    <script defer src="sidebar.js"></script>
   </head>
   <body>
     <div id="windowBar" data-tauri-drag-region aria-label="Окно BlockHarbor">
@@ -99,7 +101,7 @@
         <button type="button" data-native-window="close" aria-label="Закрыть лаунчер"><i data-icon="close"></i></button>
       </div>
     </div>
-    <aside>
+    <aside id="sidebar">
       <nav aria-label="Навигация">
         <button data-view="home" class="nav sel" aria-label="Главная" aria-current="page"><i data-icon="home"></i><span class="tab-label">Главная</span></button>
         <button data-view="builds" class="nav" aria-label="Сборки"><i data-icon="layers"></i><span class="tab-label">Сборки</span></button>
@@ -108,9 +110,13 @@
       </nav>
       <div class="aside-bottom">
         <button data-view="settings" class="nav" aria-label="Настройки"><i data-icon="settings"></i><span class="tab-label">Настройки</span></button>
-        <div class="appversion" dir="ltr">4.0.3</div>
+        <div class="appversion" dir="ltr">4.0.4</div>
       </div>
     </aside>
+    <div id="sidebarResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar"
+         aria-label="Боковое меню" aria-valuemin="65" aria-valuemax="226" aria-valuenow="226"
+         aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Space"></div>
+    <div id="sidebarHint" aria-hidden="true" data-user-text hidden></div>
     <main>
       <header hidden>
         <strong id="crumb" hidden></strong>

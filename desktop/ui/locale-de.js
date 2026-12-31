@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("de", {
     "Das Design konnte nicht übernommen werden. Deine bisherigen Einstellungen bleiben erhalten.",
     "Das Design hat sich geändert. Importiere die Datei erneut.",
     "Der Skin muss eine gültige statische PNG-Datei bis 2048×2048 sein.",
-    "BlockHarbor findet und lädt neue stabile Versionen automatisch herunter.",
-    "Vor der Installation prüft der Launcher die Paketsignatur und die Integrität der Dateien.",
-    "Spiel einfach weiter. Das Update wird beim nächsten Start des Launchers aktiv."
+    "Ziehe am Rand des BlockHarbor-Menüs oder klicke auf den Pfeil, um nur Symbole anzuzeigen.",
+    "Listen verrutschen beim Tabwechsel nicht mehr. Kurze Ladevorgänge laufen ohne Texteinblendung ab.",
+    "Unter „Karten“ kannst du eine Welt mit dem Stift umbenennen oder mit dem Papierkorb löschen."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

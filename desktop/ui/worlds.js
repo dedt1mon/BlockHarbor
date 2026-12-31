@@ -103,7 +103,7 @@ const Worlds = (() => {
     if (!keepRows) {
       $("#dataBatch").hidden = true;
       $("#dataRows").replaceChildren();
-      status("Читаем список датапаков…");
+      status("");
     }
     $("#dataAdd").disabled = true;
     $("#dataWorldInfo").textContent = target ?
@@ -114,7 +114,9 @@ const Worlds = (() => {
     $("#dataWorldInfo").hidden = !$("#dataWorldInfo").textContent;
     for (const row of $("#dataHits").children) mark(row);
     try {
-      const rows = target ? await request(id, "datapacks", {world:target.folder}) : [];
+      const rows = target ? await readInventory(request(id, "datapacks", {world:target.folder}), () => {
+        if (!keepRows && seq === generation && here(id)) status("Читаем список датапаков…");
+      }) : [];
       if (seq !== generation || !here(id)) return;
       items = rows;
       renderItems();
@@ -189,10 +191,12 @@ const Worlds = (() => {
     $("#dataOrder").value = "relevance";
     $("#dataAdd").disabled = true;
     $("#dataBrowse").disabled = false;
-    status("Загружаем миры…");
+    status("");
     preload();
     try {
-      const data = await request(id, "installedWorlds");
+      const data = await readInventory(request(id, "installedWorlds"), () => {
+        if (seq === generation && here(id)) status("Загружаем миры…");
+      });
       if (seq !== generation || !here(id)) return;
       setTargets(data.worlds);
       await loadItems();

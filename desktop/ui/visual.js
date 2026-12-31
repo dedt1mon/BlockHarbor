@@ -172,8 +172,8 @@ const Visual = (() => {
       $("#visualRows").replaceChildren();
       Authors.clearHits($("#visualHits"));
       $("#visualBatch").hidden = $("#visualPages").hidden = true;
-      empty("Читаем файлы сборки…");
-      $("#visualResult").textContent = "Читаем файлы сборки…";
+      empty("");
+      $("#visualResult").textContent = "";
     }
     const when = ticket;
     try {
@@ -182,7 +182,11 @@ const Visual = (() => {
         const type = kind, args = {query:"",sort:"relevance",category:"",offset:0};
         Authors.preload(["visual",type,id,active().version],args,()=>request(id,type,"search",args));
       }
-      const list = await read;
+      const list = await readInventory(read, () => {
+        if (preserveHits || seq !== inventorySeq || !here(id)) return;
+        if (!catalog) empty("Читаем файлы сборки…");
+        else if (when === ticket) $("#visualResult").textContent = "Читаем файлы сборки…";
+      });
       if (!list || seq !== inventorySeq || !here(id)) return;
       inventory = list;
       const shader = kind === "shader";

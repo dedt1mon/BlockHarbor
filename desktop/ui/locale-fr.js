@@ -46,9 +46,9 @@ BlockHarborLocales.register("fr", {
     "La liste des instances a changé. Actualise les données et vérifie le nombre d’instances.",
     "L’opération n’a pas abouti. Rouvre « Stockage ».",
     "Supprimer toutes les instances ?",
-    "Désinstaller BlockHarbor ?",
+    "Ferme le lanceur pour poursuivre la désinstallation.",
     "Toutes les instances, y compris celles de la corbeille, seront supprimées avec leurs mondes et captures. Cette action est irréversible.",
-    "Le désinstalleur va s’ouvrir. Tu pourras conserver tes instances et tes paramètres.",
+    "Impossible d’ouvrir le programme de désinstallation. Réessaie.",
     "Ouvrir l’assistant",
     "Mises à jour des mods",
     "Versions stables",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("fr", {
     "Impossible d’appliquer le thème. Tes réglages précédents sont conservés.",
     "Le thème a changé. Importe à nouveau le fichier.",
     "Impossible de lire le skin. Vérifie que le PNG est valide, fixe et limité à 2048×2048.",
-    "Installez les mods du catalogue avec leurs dépendances nécessaires.",
-    "Invitez vos amis dans votre monde via Steam ou rejoignez-les avec un code de salon.",
-    "Essayez les skins HD et les capes en 3D et changez de tenue dans votre garde-robe."
+    "Les instances, les mondes et les paramètres compatibles de la version 3.0.1 sont importés automatiquement.",
+    "Tes instances et tes paramètres de la version 4.0.0 sont conservés.",
+    "Le bouton de désinstallation de BlockHarbor ouvre directement le programme de désinstallation."
   ],
   "coop": {
     "testing": "Test du tunnel…",

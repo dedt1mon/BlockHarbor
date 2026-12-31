@@ -46,9 +46,9 @@ BlockHarborLocales.register("pl", {
     "Lista instancji uległa zmianie. Odśwież dane i sprawdź liczbę instancji.",
     "Operacja nie została ukończona. Otwórz ponownie sekcję „Pamięć”.",
     "Usunąć wszystkie instancje?",
-    "Odinstalować BlockHarbor?",
+    "Zamknij launcher, aby kontynuować odinstalowywanie.",
     "Wszystkie instancje, także te w koszu, zostaną usunięte wraz ze światami i zrzutami ekranu. Tej operacji nie można cofnąć.",
-    "Otworzy się deinstalator. Możesz zachować instancje i ustawienia.",
+    "Nie udało się otworzyć deinstalatora. Spróbuj ponownie.",
     "Otwórz kreatora",
     "Aktualizacje modów",
     "Tylko stabilne",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "Instaluj mody z katalogu razem z wymaganymi zależnościami.",
-    "Zaproś znajomych do swojego świata przez Steam lub dołącz za pomocą kodu lobby.",
-    "Przymierzaj skórki HD i peleryny w 3D i zmieniaj je w garderobie."
+    "Instancje, światy i zgodne ustawienia z wersji 3.0.1 są importowane automatycznie.",
+    "Twoje instancje i ustawienia z wersji 4.0.0 zostają zachowane.",
+    "Przycisk usuwania BlockHarbor otwiera teraz bezpośrednio deinstalator."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

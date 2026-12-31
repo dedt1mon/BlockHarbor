@@ -6,6 +6,7 @@ use bh_skin::{digest, Model};
 const PREFERENCES: &str = "bh16:appearance:1";
 const PLAYER: &str = "bh4:player";
 pub(super) struct Texture {
+    player: Player,
     name: String,
     png: Vec<u8>,
     model: Model,
@@ -27,7 +28,7 @@ fn appearance(plan: &mut Plan, old: &Connection, dev: &Connection) -> Result<()>
             plan.set("uiSeason", season);
         }
     }
-    if key(dev, PREFERENCES)?.is_some() {
+    if key(dev, PREFERENCES)?.is_some() || key(dev, manager::hub::EXTRA)?.is_some() {
         return Ok(());
     }
     let mut fields = HashMap::new();
@@ -114,6 +115,17 @@ pub(super) fn inspect(
     current: &Path,
 ) -> Result<()> {
     appearance(plan, old, dev)?;
+    // The updater owns its own ledger. This value is only a seed where a
+    // 4.x preference does not exist. Never import channels or downloaded files.
+    if key(dev, "bh4:legacyAutoUpdate")?.is_none() {
+        let value = match key(old, "autoUpdate")? {
+            Some(value) => Some(value),
+            None => key(old, "checkUpdatesOnStart")?,
+        };
+        if let Some(value) = value.filter(|v| matches!(v.as_str(), "0" | "1")) {
+            plan.set("bh4:legacyAutoUpdate", value);
+        }
+    }
     let default_mb = manager::preferences::recommended();
     let previous = key(dev, PLAYER)?
         .map(|s| Player::parse_preference(&s, default_mb).map_err(|_| BAD))
@@ -153,36 +165,70 @@ pub(super) fn inspect(
     if change {
         plan.set(PLAYER, player.preference_json(auto).map_err(|_| BAD)?);
     }
-    if old
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM settings WHERE key GLOB 'launcherPlayer:*:nickname')",
-            [],
-            |row| row.get::<_, bool>(0),
-        )
-        .map_err(db)?
-    {
-        plan.notes.push("Из дополнительных окон переносятся игровые файлы. Ники и гардеробы других игроков останутся в 3.x.".into());
+    wardrobe(plan, old, source, current, &player, 1)?;
+    if !plan.textures.is_empty() && previous.as_ref().is_some_and(|(p, _)| {
+        !p.nickname.is_empty() && p.nickname != player.nickname
+    }) {
+        plan.notes.push("Текущий ник сохранится. Для доступа к перенесённому гардеробу выбери локальный ник из 3.x.".into());
     }
+    // A window in 3.0.1 had its own local nickname and wardrobe. Never
+    // fold a second user's choices into the launcher's active account.
+    let mut names = HashSet::from([player.nickname.to_ascii_lowercase()]);
+    let initial = plan.textures.len();
+    let mut slots = old.prepare(
+        "SELECT key,value FROM settings WHERE key GLOB 'launcherPlayer:*:nickname' ORDER BY key LIMIT 128"
+    ).map_err(db)?;
+    let mut rows = slots.query([]).map_err(db)?;
+    while let Some(row) = rows.next().map_err(db)? {
+        let field = text(row, 0, 80).map_err(db)?;
+        let Some(slot) = field.strip_prefix("launcherPlayer:")
+            .and_then(|v| v.strip_suffix(":nickname"))
+            .and_then(|v| v.parse::<u8>().ok()).filter(|v| (2..=128).contains(v)) else {
+            continue;
+        };
+        let nickname = text(row, 1, 256).map_err(db)?.trim().to_owned();
+        if bh_skin::valid_nick(&nickname) && names.insert(nickname.to_ascii_lowercase()) {
+            wardrobe(plan, old, source, current, &Player { nickname, memory_mb }, slot)?;
+        }
+    }
+    if plan.textures.len() > initial {
+        plan.notes.push("Гардеробы дополнительных окон сохранены под соответствующими локальными никами.".into());
+    }
+    Ok(())
+}
+
+fn wardrobe(
+    plan: &mut Plan,
+    old: &Connection,
+    source: &Path,
+    current: &Path,
+    player: &Player,
+    slot: u8,
+) -> Result<()> {
+    let field = |key: &str| {
+        if slot == 1 { key.to_owned() } else { format!("launcherPlayer:{slot}:{key}") }
+    };
+    let initial = plan.textures.len();
     let mut candidates = Vec::new();
-    if let Some(hash) = key(old, "skinDigest")?.filter(|s| !s.is_empty()) {
-        let model = key(old, "model")?.unwrap_or_else(|| "classic".into());
+    if let Some(hash) = key(old, &field("skinDigest"))?.filter(|s| !s.is_empty()) {
+        let model = key(old, &field("model"))?.unwrap_or_else(|| "classic".into());
         candidates.push(("Скин 3.x".to_owned(), hash, model, true));
-    } else if ordinary(&source.join("skin.png"), false)?.is_some() {
+    } else if slot == 1 && ordinary(&source.join("skin.png"), false)?.is_some() {
         candidates.push((
             "Скин 3.x".to_owned(),
             String::new(),
-            key(old, "model")?.unwrap_or_else(|| "classic".into()),
+            key(old, &field("model"))?.unwrap_or_else(|| "classic".into()),
             true,
         ));
     }
     if table(old, "wardrobe")? {
         let sql = if table(old, "wardrobe_players")? {
-            "SELECT w.name,w.digest,w.model FROM wardrobe w LEFT JOIN wardrobe_players p ON w.id=p.skin WHERE COALESCE(p.player,1)=1 ORDER BY w.created DESC LIMIT 80"
+            "SELECT w.name,w.digest,w.model FROM wardrobe w LEFT JOIN wardrobe_players p ON w.id=p.skin WHERE COALESCE(p.player,1)=?1 ORDER BY w.created DESC LIMIT 80"
         } else {
-            "SELECT name,digest,model FROM wardrobe ORDER BY created DESC LIMIT 80"
+            "SELECT name,digest,model FROM wardrobe WHERE ?1=1 ORDER BY created DESC LIMIT 80"
         };
         let mut stmt = old.prepare(sql).map_err(db)?;
-        let mut rows = stmt.query([]).map_err(db)?;
+        let mut rows = stmt.query([slot]).map_err(db)?;
         while let Some(row) = rows.next().map_err(db)? {
             let name = text(row, 0, 240).map_err(db)?;
             let hash = text(row, 1, 128).map_err(db)?;
@@ -208,7 +254,7 @@ pub(super) fn inspect(
             .push("Для переноса гардероба задай корректный ник в профиле 3.x.".into());
         return Ok(());
     }
-    let wardrobe = manager::skins::local_wardrobe(current, &player)?;
+    let wardrobe = manager::skins::local_wardrobe(current, player)?;
     let view = wardrobe.view();
     let entries = view["items"].as_array().ok_or(BAD)?;
     let mut invalid = 0;
@@ -245,14 +291,13 @@ pub(super) fn inspect(
         if entries
             .iter()
             .any(|e| e["hash"] == canonical && e["model"] == json!(model))
-            || plan
-                .textures
+            || plan.textures[initial..]
                 .iter()
                 .any(|t| t.model == model && t.png == png)
         {
             continue;
         }
-        if entries.len() + plan.textures.len() >= 128 {
+        if entries.len() + (plan.textures.len() - initial) >= 128 {
             invalid += 1;
             continue;
         }
@@ -263,6 +308,7 @@ pub(super) fn inspect(
             clean.trim().to_owned()
         };
         plan.textures.push(Texture {
+            player: player.clone(),
             name,
             png,
             model,
@@ -274,29 +320,20 @@ pub(super) fn inspect(
             "Пропущены недоступные, повреждённые или не поместившиеся скины — {invalid}."
         ))
     }
-    if !plan.textures.is_empty() {
-        if previous
-            .as_ref()
-            .is_some_and(|(p, _)| !p.nickname.is_empty() && p.nickname != player.nickname)
-        {
-            plan.notes.push("Текущий ник сохранится. Для доступа к перенесённому гардеробу выбери локальный ник из 3.x.".into());
-        }
-        plan.player = Some(player);
-    }
     Ok(())
 }
 
 pub(super) fn apply(plan: &Plan, staging: &Path) -> Result<()> {
-    let Some(player) = &plan.player else {
-        return Ok(());
-    };
-    let mut wardrobe = manager::skins::local_wardrobe(staging, player)?;
-    for item in plan.textures.iter().rev() {
-        wardrobe.add(&item.name, &item.png, item.model)?;
-        if item.select {
-            let value = wardrobe.view();
-            let id = value["items"][0]["id"].as_str().ok_or(WRITE)?;
-            wardrobe.select(Some(id.to_owned()))?;
+    // Candidate groups are contiguous, one per local player.
+    for group in plan.textures.chunk_by(|a, b| a.player.nickname == b.player.nickname) {
+        let mut wardrobe = manager::skins::local_wardrobe(staging, &group[0].player)?;
+        for item in group.iter().rev() {
+            wardrobe.add(&item.name, &item.png, item.model)?;
+            if item.select {
+                let value = wardrobe.view();
+                let id = value["items"][0]["id"].as_str().ok_or(WRITE)?;
+                wardrobe.select(Some(id.to_owned()))?;
+            }
         }
     }
     Ok(())

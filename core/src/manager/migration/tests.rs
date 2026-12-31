@@ -286,3 +286,123 @@ fn migration_preserves_3x_and_can_be_undone_after_a_new_process() {
     assert_eq!(fs::read(stable.join(DB)).unwrap(), initial);
     assert_eq!(fs::read(stable.join(rel)).unwrap(), b"3.x");
 }
+
+const L: &str = "d0123456789abcdef0123456789abcde";
+fn old_store(root: &Path, id: &str) -> PathBuf {
+    let source = root.join("BlockHarbor");
+    put(&source.join(format!("instances/{id}/saves/Остров/level.dat")), b"save301");
+    put(&source.join(format!("instances/{id}/saves/Остров/region/r.-1.0.mca")), b"region301");
+    put(&source.join(format!("instances/{id}/options.txt")), b"fov:0.6");
+    put(&source.join(format!("instances/{id}/mods/m.jar")), b"mod");
+    put(&source.join(format!("instances/{id}/config/a.toml")), b"active=true");
+    let db = rusqlite::Connection::open(source.join(DB)).unwrap();
+    db.execute_batch("CREATE TABLE profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL);
+        CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE wardrobe_players(skin TEXT PRIMARY KEY, player INTEGER NOT NULL);
+        CREATE TABLE deleted_profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL);
+        CREATE TABLE build_errors(id INTEGER PRIMARY KEY, pid TEXT NOT NULL, created REAL NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, advice TEXT NOT NULL, stage TEXT NOT NULL, evidence TEXT NOT NULL);
+        CREATE TABLE build_purges(id TEXT PRIMARY KEY, completed INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO settings VALUES ('autoUpdate','0'),('memory','4096'),('nickname','Fox_01'),('uiSeason','winter'),('language','en');").unwrap();
+    db.execute("INSERT INTO profiles VALUES (?1,'Моя сборка','1.20.1','fabric')",[id]).unwrap();
+    db.execute("INSERT INTO settings VALUES ('active',?1)",[id]).unwrap();
+    db.execute("INSERT INTO settings VALUES (?1,'3072')",[format!("performanceMemory:{id}")]).unwrap();
+    drop(db);
+    source
+}
+
+fn start401(data: &Path) -> Arc<Manager> {
+    let Boot::Open(m,warning) = Manager::desktop(data.into()).unwrap() else { panic!("unexpected redirect") };
+    assert_eq!(warning,None);
+    m
+}
+
+#[test]
+fn upgrade401_first_boot_exact_world_and_options_then_no_recopies() {
+    let temp=tempdir().unwrap();
+    let data=temp.path().join("BlockHarbor-4");
+    let old=old_store(temp.path(),L);
+    let initial=fs::read(old.join(DB)).unwrap();
+    let m=start401(&data);
+    let s=profiles::state(&data).unwrap();
+    assert_eq!(s.profiles.len(),1);
+    assert_eq!(s.active,L);
+    for f in ["saves/Остров/level.dat","saves/Остров/region/r.-1.0.mca","options.txt","mods/m.jar","config/a.toml"] {
+        let path=Path::new("instances").join(L).join(f);
+        assert_eq!(fs::read(data.join(&path)).unwrap(),fs::read(old.join(path)).unwrap());
+    }
+    assert_eq!(profiles::load_key(&data,"uiSeason").unwrap().as_deref(),Some("winter"));
+    let player=profiles::load_key(&data,"bh4:player").unwrap().unwrap();
+    assert!(player.contains("Fox_01") && player.contains("4096"), "{player}");
+    let memory = 3072.min(preferences::maximum());
+    assert_eq!(preferences::game_memory(&data,L,4096).unwrap(),memory);
+    let s = profiles::load_key(&data,&format!("bh4:worlds:manual_settings_v2:{L}")).unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&s).unwrap()["after"],true);
+    m.preferences("Fox_02".into(),4096.min(preferences::maximum())).unwrap();
+    assert_eq!(preferences::game_memory(&data,L,4096).unwrap(),memory);
+    m.preferences("Fox_02".into(),0).unwrap();
+    assert_eq!(preferences::game_memory(&data,L,4096).unwrap(),4096);
+    assert!(profiles::load_key(&data,upgrade::COMPLETE).unwrap().is_some());
+    let json:serde_json::Value=serde_json::from_slice(&fs::read(data.join("updates/state-400-v1.json")).unwrap()).unwrap();
+    assert_eq!(json["automatic"],false);
+    assert_eq!(vault::list(&data).unwrap().0.len(),1);
+    drop(m);
+    let level=data.join("instances").join(L).join("saves/Остров/level.dat");
+    put(&level,b"updated");
+    let m=start401(&data);
+    assert_eq!(fs::read(&level).unwrap(),b"updated");
+    assert_eq!(fs::read(old.join(DB)).unwrap(),initial);
+    assert_eq!(profiles::state(&data).unwrap().profiles.len(),1);
+    assert_eq!(vault::list(&data).unwrap().0.len(),1);
+    run(&m, Action::Rollback, None);
+    drop(m);
+    let _m=start401(&data);
+    assert!(profiles::state(&data).unwrap().profiles.is_empty());
+    assert_eq!(fs::read(old.join(format!("instances/{L}/saves/Остров/level.dat"))).unwrap(),b"save301");
+}
+
+#[test]
+fn upgrade401_merges_existing_400_respects_active_world_and_ledger() {
+    let (td,m)=new();
+    let data=m.data.clone();
+    let id=profiles::state(&data).unwrap().active;
+    let world=data.join("instances").join(&id).join("saves/Остров/level.dat");
+    put(&world,b"world400");
+    profiles::save_key(&data,"uiSeason","summer").unwrap();
+    profiles::save_key(&data,"bh4:homeProfile",&id).unwrap();
+    let ledger=data.join("updates/state-400-v1.json");
+    put(&ledger,br#"{"schema":1,"base":"4.0.0","automatic":true,"channel":"development","active":{"version":"4.0.0","id":null},"attempts":0,"notice":null,"previous":null,"pending":null}"#);
+    drop(m);
+    let _old=old_store(td.path(),&id);
+    let _m=start401(&data);
+    let s=profiles::state(&data).unwrap();
+    assert_eq!(s.active,id);
+    assert_eq!(s.profiles.len(),2);
+    assert_ne!(s.profiles[0].name,s.profiles[1].name);
+    assert_eq!(profiles::load_key(&data,"uiSeason").unwrap().as_deref(),Some("summer"));
+    assert_eq!(profiles::load_key(&data,"bh4:homeProfile").unwrap().unwrap(),id);
+    let other=s.profiles.iter().find(|p|p.id!=id).unwrap();
+    assert_eq!(fs::read(data.join("instances").join(&other.id).join("saves/Остров/level.dat")).unwrap(),b"save301");
+    assert_eq!(fs::read(world).unwrap(),b"world400");
+    let json:serde_json::Value=serde_json::from_slice(&fs::read(ledger).unwrap()).unwrap();
+    assert_eq!(json["automatic"],true);
+    assert_eq!(json["base"],env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn upgrade401_defers_locked_source_without_publishing_then_retries() {
+    let td=tempdir().unwrap();
+    let data=td.path().join("BlockHarbor-4");
+    let old=old_store(td.path(),L);
+    let lock=old.join("activation-v10/.session/owner.lock");
+    put(&lock,b"x");
+    let f=File::open(&lock).unwrap();
+    f.try_lock().unwrap();
+    let Boot::Open(m,Some(note))=Manager::desktop(data.clone()).unwrap() else {panic!("no warning")};
+    assert!(note.contains("отложен"),"{note}");
+    assert!(profiles::load_key(&data,upgrade::COMPLETE).unwrap().is_none());
+    assert!(!data.join("instances").join(L).exists());
+    drop(m);
+    drop(f);
+    let _m=start401(&data);
+    assert_eq!(profiles::state(&data).unwrap().active,L);
+}

@@ -326,3 +326,68 @@ fn upgrade_keeps_summer_and_worlds() {
     }
     check_profile();
 }
+
+#[test]
+fn legacy_handoff_checks_owner_and_backup_before_switching_only_the_program() {
+    use sha2::{Digest, Sha256};
+    let temp = tempdir().unwrap();
+    let local = temp.path();
+    let old = local.join("Программы с пробелами/BlockHarbor");
+    let new = local.join("Игры на диске F").join(DIR);
+    let worker = local.join("worker.exe");
+    let exe = old.join(legacy::APP);
+    let original = b"example-v301";
+    let digest = hex::encode(Sha256::digest(original));
+    let expected = (original.len() as u64, digest.as_str());
+    let saved = local.join("BlockHarbor/updates/rollback/BlockHarbor-3.0.1.exe");
+    let world = local.join("BlockHarbor/instances/old/saves/myworld/level.dat");
+    fs::create_dir_all(world.parent().unwrap()).unwrap();
+    fs::write(&world, b"my world").unwrap();
+    fs::create_dir_all(&old).unwrap();
+    fs::write(&exe, original).unwrap();
+    fs::write(old.join("Uninstall.exe"), b"keep").unwrap();
+    fs::write(&worker, b"forwarder").unwrap();
+    assert_eq!(legacy::prepare(&old, &new, local, legacy::V301), Err(INVALID));
+    assert!(!saved.exists());
+    legacy::prepare(&old, &new, local, expected).unwrap();
+    assert_eq!(fs::read(&saved).unwrap(), original);
+    assert!(legacy::activate(&old, &new, local, &worker, expected).is_err());
+    mock(&new);
+    assert!(legacy::target(&new).is_err());
+    for name in ["release.json", "release.json.sig"] {
+        fs::write(new.join(name), b"v4").unwrap();
+    }
+    fs::write(&saved, b"wrong backup").unwrap();
+    assert_eq!(legacy::activate(&old, &new, local, &worker, expected), Err(INVALID));
+    assert_eq!(fs::read(&saved).unwrap(), b"wrong backup");
+    assert_eq!(fs::read(&exe).unwrap(), original);
+    fs::write(&saved, original).unwrap();
+    fs::write(&exe, b"changed-v301").unwrap();
+    assert_eq!(legacy::activate(&old, &new, local, &worker, expected), Err(INVALID));
+    assert_eq!(fs::read(&exe).unwrap(), b"changed-v301");
+    fs::write(&exe, original).unwrap();
+    legacy::activate(&old, &new, local, &worker, expected).unwrap();
+    assert_eq!(fs::read(&exe).unwrap(), b"forwarder");
+    assert_eq!(fs::read(old.join("Uninstall.exe")).unwrap(), b"keep");
+    assert_eq!(fs::read(&saved).unwrap(), original);
+    assert_eq!(fs::read(&world).unwrap(), b"my world");
+    assert_eq!(legacy::target(&new).unwrap(), new.join(legacy::APP));
+    assert_eq!(legacy::prepare(&old, &new, local, expected), Err(INVALID));
+}
+
+#[test]
+fn legacy_never_overwrites_a_program_within_either_data_tree() {
+    use sha2::{Digest, Sha256};
+    let temp = tempdir().unwrap();
+    let local = temp.path();
+    let new = local.join("Programs").join(DIR);
+    let digest = hex::encode(Sha256::digest(b"test"));
+    for sub in ["BlockHarbor", "BlockHarbor-4", "Programs/BlockHarbor 4"] {
+        let old = local.join(sub).join("nested program");
+        fs::create_dir_all(&old).unwrap();
+        let exe = old.join(legacy::APP);
+        fs::write(&exe, b"test").unwrap();
+        assert_eq!(legacy::prepare(&old, &new, local, (4, &digest)), Err(PATH));
+        assert_eq!(fs::read(&exe).unwrap(), b"test");
+    }
+}

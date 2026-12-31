@@ -16,6 +16,7 @@ fn history(plan: &mut Plan, old: &Connection, dev: &Connection, source: &Path) -
     let ids: HashMap<_, _> = plan
         .builds
         .iter()
+        .filter(|b| !b.archived)
         .map(|b| (b.original.as_str(), b.id.as_str()))
         .collect();
     if ids.is_empty() {
@@ -229,6 +230,7 @@ fn details(old: &Connection, id: &str) -> Result<Details> {
                     group: text(r, 1, 160)?,
                     favorite: r.get(2)?,
                     color: text(r, 3, 32)?,
+                    cover: String::new(),
                 })
             },
         )
@@ -241,14 +243,20 @@ fn details(old: &Connection, id: &str) -> Result<Details> {
     ) {
         d.color = "green".into()
     }
-    if d.description
-        .chars()
-        .chain(d.group.chars())
-        .any(|c| c.is_control() && c != '\n' && c != '\t')
-    {
-        return Err(BAD.into());
+    // Older multiline descriptions can have Windows line endings.
+    for field in [&mut d.description, &mut d.group] {
+        field.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
     }
     Ok(d)
+}
+
+// Titles up to 48 characters are supported for existing databases. New
+// creations use a smaller limit, which must not invalidate an old save.
+fn bounded_title(value: &str) -> String {
+    let clean: String = value.trim().chars()
+        .filter(|&c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        .take(48).collect();
+    profiles::title(&clean).unwrap_or("Сборка 3.x").to_owned()
 }
 
 // A fresh installation already has a starter profile. Preserve it exactly,
@@ -303,9 +311,13 @@ pub(super) fn builds(
     let mut used = Used::read(dev)?;
     let mut seen = HashSet::new();
     let mut unsupported = 0;
+    let mut missing = 0;
     let mut purging = 0;
     let mut remapped = 0;
     let metadata = table(old, "build_details")?;
+    let covers = metadata && old.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('build_details') WHERE name='cover')",
+        [], |row| row.get::<_,bool>(0)).map_err(db)?;
     let purge = table(old, "build_purges")?;
     let active = key(old, "active")?.unwrap_or_default();
     let fresh = pristine(dev, current, &used)?;
@@ -349,28 +361,57 @@ pub(super) fn builds(
                 plan.skipped += 1;
                 continue;
             }
-            let title = text(row, 1, 256).map_err(db)?;
-            let title = profiles::title(&title)?;
-            let version = text(row, 2, 150).map_err(db)?;
-            let loader = text(row, 3, 32).map_err(db)?;
-            if matches!(loader.as_str(), "bta" | "cleanroom") {
-                unsupported += 1;
+            let original_name = text(row, 1, 4096).map_err(db)?;
+            let title = bounded_title(&original_name);
+            let version = text(row, 2, 720).map_err(db)?;
+            let loader = text(row, 3, 128).map_err(db)?;
+            let root = if deleted { "deleted-instances" } else { "instances" };
+            if ordinary(&source.join(root).join(&original), true)?.is_none() {
+                missing += 1;
                 plan.skipped += 1;
                 continue;
             }
-            profiles::check_settings(&version, &loader, None)?;
+            // Never make a 3.x-only build launchable by changing its loader.
+            // Retain its complete user data outside the active 4.x library.
+            let archived = profiles::check_settings(&version, &loader, None).is_err();
             let id = used.allocate(&original, current)?;
             if id != original {
                 remapped += 1;
             }
-            let name = used.name(title)?;
-            if name != title {
+            let name = if archived { title } else { used.name(&title)? };
+            if name != original_name {
                 plan.renamed += 1
             }
-            if fresh && !deleted && active == original {
-                plan.set("active", id.clone())
+            if fresh && !archived && !deleted && active == original {
+                plan.set("active", id.clone());
+                plan.set("bh4:homeProfile", id.clone());
+            }
+            let mut preferences = BTreeMap::new();
+            for setting in ["performanceMemory", "performancePreset", "careAutoWorldBackup"] {
+                if let Some(value) = key(old, &format!("{setting}:{original}"))? {
+                    if value.len() <= 64 && value.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+                        preferences.insert(setting.to_owned(), value);
+                    }
+                }
+            }
+            if !archived {
+                // In 3.0.1 backup_after_game was on by default. Keep the 4.x
+                // retention policy, and never replace settings of another ID.
+                let backup = format!("bh4:worlds:manual_settings_v2:{id}");
+                if key(dev, &backup)?.is_none() {
+                    let after = preferences.get("careAutoWorldBackup").map(String::as_str) != Some("0");
+                    plan.set(&backup, json!({"before":false,"after":after,"keep":10}).to_string());
+                }
+                let memory = format!("bh4:legacyMemory:{id}");
+                if let Some(raw) = preferences.get("performanceMemory") {
+                    if key(dev, &memory)?.is_none() && (raw == "auto" ||
+                        raw.parse::<u32>().is_ok_and(|mb| (1024..=32768).contains(&mb))) {
+                        plan.set(&memory, raw.clone());
+                    }
+                }
             }
             let mut b = Build {
+                original_name, archived, preferences,
                 original,
                 id,
                 name,
@@ -380,13 +421,26 @@ pub(super) fn builds(
                 details: Details::default(),
             };
             if metadata {
-                b.details = details(old, &b.original)?
+                b.details = details(old, &b.original)?;
+                if covers {
+                    let hash = old.query_row(
+                        "SELECT cover FROM build_details WHERE profile=?1",
+                        [&b.original], |row| text(row, 0, 128)).optional().map_err(db)?;
+                    if let Some(h) = hash.filter(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())) {
+                        b.details.cover = h;
+                    }
+                }
             } else {
                 b.details.color = "green".into()
             }
             collect(plan, &b, source)?;
-            pin(plan, &b, source, &Path::new(b.root()).join(&b.original))?;
-            if deleted {
+            if !archived {
+                pin(plan, &b, source, &Path::new(b.root()).join(&b.original))?;
+            }
+            if archived {
+                unsupported += 1;
+                plan.skipped += 1;
+            } else if deleted {
                 plan.deleted += 1
             } else {
                 plan.profiles += 1
@@ -396,8 +450,11 @@ pub(super) fn builds(
     }
     if unsupported > 0 {
         plan.notes.push(format!(
-            "BTA и Cleanroom пока не поддерживаются. В 3.x останется сборок — {unsupported}."
+            "Несовместимых сборок — {unsupported}. Их данные сохранены в recovery/<ID>/legacy-3x рядом с описанием profile.json."
         ))
+    }
+    if missing > 0 {
+        plan.notes.push(format!("Папок сборок нет в 3.x — {missing}. Записи не перенесены."))
     }
     if purging > 0 {
         plan.notes.push(format!(
@@ -497,7 +554,7 @@ pub(super) fn same_sections(plan: &Plan, source: &Path) -> Result<()> {
     let expected = plan
         .copies
         .iter()
-        .filter(|(from, _)| !from.starts_with("recovery"));
+        .filter(|(from, _)| !from.starts_with("recovery") || from.components().count() == 2);
     if !actual.copies.iter().eq(expected) {
         return Err(CHANGED.into());
     }
@@ -536,12 +593,35 @@ fn sections(plan: &mut Plan, source: &Path, from: &Path, to: &Path, slot: bool) 
         let entry = entry.map_err(disk)?;
         let name = entry.file_name().into_string().map_err(|_| UNSAFE)?;
         let matching = |names: &[&str]| names.iter().any(|n| name.eq_ignore_ascii_case(n));
-        let dir = matching(USER) || !slot && matching(STATIC);
+        // From 3.0.1 a game slot can have a junction pointing to the
+        // main world's folder. It is already in the primary copy. Read
+        // only the link itself and never walk its target or recreate it.
+        if slot && name.eq_ignore_ascii_case("saves")
+            && linked(&fs::symlink_metadata(entry.path()).map_err(disk)?) {
+            let target = fs::read_link(entry.path()).map_err(disk)?;
+            let pid = from.parent().and_then(Path::file_name).ok_or(UNSAFE)?;
+            let expected = source.join("instances").join(pid).join("saves");
+            #[cfg(windows)]
+            let exact = |p:&Path| {
+                let s = p.to_string_lossy();
+                s.strip_prefix(r"\\?\").or_else(||s.strip_prefix(r"\??\")).unwrap_or(&s).to_ascii_lowercase()
+            };
+            #[cfg(windows)]
+            let same = exact(&target) == exact(&expected);
+            #[cfg(not(windows))]
+            let same = target == expected;
+            if !target.is_absolute() || !same {
+                return Err(UNSAFE.into());
+            }
+            continue;
+        }
+        let private_saves = slot && name.strip_prefix("saves-before-sharing-").is_some_and(id_ok);
+        let dir = matching(USER) || private_saves || !slot && matching(STATIC);
         if !dir && !matching(FILES) {
             continue;
         }
         ordinary(&entry.path(), dir)?.ok_or(CHANGED)?;
-        if name.eq_ignore_ascii_case("saves") {
+        if name.eq_ignore_ascii_case("saves") || private_saves {
             worlds_closed(&entry.path())?
         }
         if plan.copies.len() >= 500_000 {
@@ -554,7 +634,19 @@ fn sections(plan: &mut Plan, source: &Path, from: &Path, to: &Path, slot: bool) 
 
 fn collect(plan: &mut Plan, b: &Build, source: &Path) -> Result<()> {
     let from = Path::new(b.root()).join(&b.original);
-    sections(plan, source, &from, &Path::new(b.root()).join(&b.id), false)?;
+    sections(plan, source, &from, &b.destination(), false)?;
+    if !b.details.cover.is_empty() {
+        let cover = Path::new("media-cache").join(format!("{}.png",b.details.cover));
+        if ordinary(&source.join(&cover), false)?.is_some_and(|m| m.len() <= 12 * 1024 * 1024) {
+            plan.copies.push((cover, b.archive().join("cover.png")));
+        }
+    }
+    if b.archived {
+        let history = Path::new("recovery").join(&b.original);
+        if ordinary(&source.join(&history), true)?.is_some() {
+            plan.copies.push((history, b.archive().join("recovery")));
+        }
+    }
 
     let slots = Path::new("game-runs").join(&b.original);
     let path = source.join(&slots);
@@ -579,10 +671,14 @@ fn collect(plan: &mut Plan, b: &Build, source: &Path) -> Result<()> {
         if !(1..=127).contains(&slot) || format!("slot-{slot}") != name {
             continue;
         }
-        let to = Path::new("game-runs").join(&b.id).join(&name);
+        let to = if b.archived {
+            b.archive().join("game-runs").join(&name)
+        } else {
+            Path::new("game-runs").join(&b.id).join(&name)
+        };
         let before = plan.copies.len();
         sections(plan, source, &slots.join(&name), &to, true)?;
-        if plan.copies.len() != before {
+        if !b.archived && plan.copies.len() != before {
             plan.markers.push((to, b.id.clone(), slot))
         }
     }

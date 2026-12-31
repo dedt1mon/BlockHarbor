@@ -46,9 +46,9 @@ BlockHarborLocales.register("en", {
     "Your instance list changed. Refresh and check the count.",
     "The operation did not finish. Open Storage again.",
     "Delete all instances?",
-    "Uninstall BlockHarbor?",
+    "Close the launcher to continue uninstalling.",
     "This permanently deletes all instances, including those in the trash, along with their worlds and screenshots.",
-    "The uninstaller will open. You can keep your builds and settings.",
+    "Could not open the uninstaller. Try again.",
     "Open wizard",
     "Mod updates",
     "Releases only",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("en", {
     "Could not apply the theme. Your previous settings are unchanged.",
     "The theme has changed. Import the file again.",
     "Cannot read the skin. Check that it is a valid static PNG up to 2048×2048.",
-    "Install mods from the catalog along with their required dependencies.",
-    "Invite friends to your world through Steam or join them with a lobby code.",
-    "Try on HD skins and capes in 3D and switch them in your wardrobe."
+    "Instances, worlds and compatible settings from 3.0.1 are imported automatically.",
+    "Your instances and settings from 4.0.0 are preserved.",
+    "The “Uninstall BlockHarbor” button now opens the uninstaller directly."
   ],
   "coop": {
     "testing": "Testing tunnel…",

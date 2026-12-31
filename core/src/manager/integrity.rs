@@ -301,7 +301,7 @@ fn prepare_at(
             game_dir: &dir,
             nickname: &player.nickname,
             uuid: &local_uuid,
-            memory_mb: player.memory_mb,
+            memory_mb: preferences::game_memory(data, &p.id, player.memory_mb)?,
         },
     )?;
     for path in &plan.files {

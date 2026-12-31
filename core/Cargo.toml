@@ -1,6 +1,6 @@
 [package]
 name = "bh_core"
-version = "4.0.0"
+version = "4.0.1"
 edition = "2021"
 rust-version = "1.90"
 publish = false
@@ -49,7 +49,7 @@ windows-sys = { version="0.61", features=["Win32_Storage_FileSystem","Win32_Foun
 reqwest={version="0.12",default-features=false,features=["native-tls","system-proxy"]}
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_JobObjects", "Win32_Security_WinTrust"] }
+windows-sys = { version = "0.61", features = ["Win32_System_JobObjects", "Win32_Security_WinTrust", "Win32_System_Registry"] }
 
 [[example]]
 name = "setup"

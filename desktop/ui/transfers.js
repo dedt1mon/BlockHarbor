@@ -43,11 +43,11 @@ const ReleaseNews = (() => {
   const inbox = byId("inbox"), badge = byId("alerts").querySelector("span");
   const list = byId("notices"), clear = byId("clearAlerts");
   const installed = {
-    key:"4.0.0", version:"4.0.0", status:"Установлено",
+    key:"4.0.1", version:"4.0.1", status:"Установлено",
     notes:[
-      "Устанавливай моды из каталога вместе с необходимыми зависимостями.",
-      "Приглашай друзей в свой мир через Steam и подключайся по коду лобби.",
-      "Примеряй HD-скины и плащи в 3D и меняй их в гардеробе."
+      "Сборки, миры и совместимые настройки из 3.0.1 переносятся автоматически.",
+      "Сборки и настройки из 4.0.0 сохраняются.",
+      "Кнопка «Удалить BlockHarbor» сразу открывает деинсталлятор."
     ]
   };
   const prefix = "bh4:releases:";

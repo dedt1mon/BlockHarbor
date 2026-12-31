@@ -40,6 +40,7 @@ VIAddVersionKey "LegalCopyright" "DedTimon"
 !define MUI_LANGDLL_ALLLANGUAGES
 
 Var Existing
+Var LegacyDir
 Var SetupGuard
 Var DesktopShortcut
 Var Row1
@@ -230,8 +231,11 @@ FunctionEnd
 ; A second wizard cannot overwrite the first one's rollback state.
 !macro BeginWizard PREFIX
 Function ${PREFIX}BeginWizard
+!if "${PREFIX}" != ""
+    ; Never infer removal consent from the installer's automatic mode.
     IfSilent 0 +2
         Abort
+!endif
     SetShellVarContext current
     SetRegView 64
     Call ${PREFIX}LoadTheme
@@ -259,6 +263,23 @@ FunctionEnd
 !insertmacro BeginWizard "un."
 
 Function .onInit
+    StrCpy $LegacyDir ""
+    ${If} ${Silent}
+        ; This is the exact handoff used by launcher/update_helper.py v3.0.1.
+        ; /D=... contains the original Program Files path, NOT the v4 target.
+        ; Return failure unless the last atomic handoff has also succeeded.
+        SetErrorLevel 1
+        ${GetParameters} $0
+        ClearErrors
+        ${GetOptions} $0 "/AUTOUPDATE" $1
+        ${If} ${Errors}
+        ${OrIf} $1 != ""
+        ${OrIfNot} ${FileExists} "$INSTDIR\${APP}"
+            Abort
+        ${EndIf}
+        StrCpy $LegacyDir "$INSTDIR"
+        StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+    ${EndIf}
     Call BeginWizard
     ${If} $Existing != ""
         StrCpy $INSTDIR "$Existing"
@@ -266,6 +287,11 @@ Function .onInit
         ${If} $0 != ""
             StrCpy $LANGUAGE "$0"
         ${EndIf}
+    ${EndIf}
+    ${If} ${Silent}
+        ; No GUI, shortcut changes, or extra process launch. The 3.x helper
+        ; restarts exactly once after releasing its session gate.
+        Return
     ${EndIf}
     ; LangDLL still owns IDs, selection, Enter/Escape and cancellation. Arm
     ; only this visible dialog: the private theme retains a real Unicode
@@ -583,9 +609,16 @@ FunctionEnd
 Section "Development"
   AddSize 41000
   !insertmacro ExtractWorker
+  ${If} ${Silent}
+    StrCpy $0 "13"
+    ExecWait '"$PLUGINSDIR\bh-setup.exe" check-301 "$LegacyDir" "$INSTDIR"' $0
+    !insertmacro Result
+  ${EndIf}
   Call WebViewAvailable
   ${If} $0 == ""
-    !insertmacro BHMessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "$(Web)" "IDYES web_ok"
+    ; The automatic helper must never wait for an invisible consent dialog.
+    ; Install WebView2 through the normal wizard only with user consent.
+    !insertmacro BHMessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "$(Web)" "/SD IDNO IDYES web_ok"
     Abort
     web_ok:
     File "MicrosoftEdgeWebview2Setup.exe"
@@ -621,6 +654,13 @@ Section "Development"
   ${If} ${Errors}
     !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(Error)" "/SD IDOK"
     Abort
+  ${EndIf}
+  ${If} ${Silent}
+    StrCpy $0 "13"
+    ExecWait '"$PLUGINSDIR\bh-setup.exe" activate-301 "$LegacyDir" "$INSTDIR"' $0
+    !insertmacro Result
+    SetErrorLevel 0
+    Goto installed
   ${EndIf}
   SetOutPath "$INSTDIR"
   ; Add an entry to All apps only for a requested pin. Refresh an existing
@@ -668,6 +708,7 @@ Section "Development"
       WriteRegDWORD HKCU "${ARP}" "BHDesktop" 0
     ${EndIf}
   ${EndIf}
+  installed:
 SectionEnd
 
 Function un.RemoveDataPage

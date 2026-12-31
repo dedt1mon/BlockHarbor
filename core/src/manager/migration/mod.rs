@@ -5,6 +5,8 @@ mod files;
 mod journal;
 mod legacy;
 mod operation;
+mod upgrade;
+pub(super) use upgrade::legacy_present;
 #[cfg(test)]
 mod tests;
 mod vault;

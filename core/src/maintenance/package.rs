@@ -170,11 +170,11 @@ pub(super) struct Bundle {
 // Optional, single-build signing identity for this installer.
 // Never used to select, stage or boot a downloaded application update.
 // A normal build has no local identity and trusts only public.key.
-const SETUP_KEY: Option<&str> = option_env!("BH_V400_SETUP_PUB");
+const SETUP_KEY: Option<&str> = option_env!("BH_V401_SETUP_PUB");
 fn local_setup(channel: Channel, version: &str, notes: &str) -> bool {
     channel == Channel::Development
-        && version == "4.0.0"
-        && notes == "BlockHarbor 4.0.0 · Windows x64"
+        && version == "4.0.1"
+        && notes == "BlockHarbor 4.0.1 · Windows x64"
 }
 impl Bundle {
     pub fn from_path(path: &Path) -> Result<Self> {

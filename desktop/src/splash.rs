@@ -43,6 +43,12 @@ const ART: [[&[u8]; EDGES.len()]; 4] = [
     frames!("summer"),
     frames!("autumn"),
 ];
+static TRANSFER: AtomicBool = AtomicBool::new(false);
+pub fn transferring(active: bool) {
+    TRANSFER.store(active, Ordering::Release);
+    wake();
+}
+
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static FINISHED: AtomicBool = AtomicBool::new(false);
 static SHOWN: AtomicBool = AtomicBool::new(false);
@@ -241,7 +247,8 @@ unsafe fn paint(win: HWND, index: usize) -> bool {
         }
         let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (W * H) as usize);
         pixels.fill(0);
-        let font = CreateFontW(38, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, w!("Segoe UI"));
+        let importing = TRANSFER.load(Ordering::Acquire);
+        let font = CreateFontW(if importing { 23 } else { 38 }, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, w!("Segoe UI"));
         if !font.is_null() {
             let prev = SelectObject(dc, font);
             SetBkMode(dc, TRANSPARENT as i32);
@@ -254,8 +261,8 @@ unsafe fn paint(win: HWND, index: usize) -> bool {
             };
             DrawTextW(
                 dc,
-                w!("BlockHarbor"),
-                11,
+                if importing { w!("Перенос данных 3.x…") } else { w!("BlockHarbor") },
+                -1,
                 &mut area,
                 DT_SINGLELINE | DT_CENTER | DT_VCENTER,
             );
@@ -328,10 +335,18 @@ fn run() {
         if paint(win, season) && !FINISHED.load(Ordering::Acquire) {
             ShowWindow(win, SW_SHOWNOACTIVATE);
             crate::startup::splash_visible();
-            let end = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < end && !FINISHED.load(Ordering::Acquire) {
+            let mut end = Instant::now() + Duration::from_secs(20);
+            let mut transfer = false;
+            while !FINISHED.load(Ordering::Acquire) {
+                let importing = TRANSFER.load(Ordering::Acquire);
+                if importing {
+                    end = Instant::now() + Duration::from_secs(20);
+                } else if Instant::now() >= end {
+                    break;
+                }
                 let next = CURRENT.load(Ordering::Acquire);
-                if next != season {
+                if next != season || transfer != importing {
+                    transfer = importing;
                     paint(win, next);
                     season = next;
                 }

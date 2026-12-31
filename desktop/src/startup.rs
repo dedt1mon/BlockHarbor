@@ -171,7 +171,7 @@ fn open() -> Result<Boot> {
     let data = dirs::data_local_dir()
         .ok_or("Не удалось определить папку локальных данных Windows.")?
         .join("BlockHarbor-4");
-    let boot = Manager::desktop(data)?;
+    let boot = Manager::desktop_with_status(data, crate::splash::transferring)?;
     if let Boot::Open(service, _) = &boot {
         let (season, logo) = service.startup_icon().unwrap_or_default();
         crate::splash::choose(&season, logo);

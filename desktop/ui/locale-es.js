@@ -46,9 +46,9 @@ BlockHarborLocales.register("es", {
     "La lista de instancias ha cambiado. Actualiza los datos y comprueba la cantidad.",
     "La operación no terminó. Vuelve a abrir «Almacenamiento».",
     "¿Eliminar todas las instancias?",
-    "¿Desinstalar BlockHarbor?",
+    "Cierra el lanzador para continuar con la desinstalación.",
     "Se eliminarán todas las instancias, incluidas las de la papelera, junto con sus mundos y capturas. Esta acción no se puede deshacer.",
-    "Se abrirá el desinstalador. Podrás conservar tus instancias y ajustes.",
+    "No se pudo abrir el desinstalador. Vuelve a intentarlo.",
     "Abrir asistente",
     "Actualizaciones de mods",
     "Solo versiones estables",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("es", {
     "No se pudo aplicar el tema. Se ha conservado la configuración anterior.",
     "El tema ha cambiado. Vuelve a importar el archivo.",
     "No se puede leer la skin. Comprueba que sea un PNG estático válido de hasta 2048×2048.",
-    "Instala mods del catálogo con todas las dependencias necesarias.",
-    "Invita a tus amigos a tu mundo a través de Steam o únete con un código de sala.",
-    "Pruébate skins HD y capas en 3D y cámbialas en tu armario."
+    "Las instancias, los mundos y los ajustes compatibles de la versión 3.0.1 se importan automáticamente.",
+    "Se conservan tus instancias y ajustes de la versión 4.0.0.",
+    "El botón para desinstalar BlockHarbor abre directamente el desinstalador."
   ],
   "coop": {
     "testing": "Probando el túnel…",

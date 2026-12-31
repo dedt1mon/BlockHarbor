@@ -149,6 +149,22 @@ impl Notice {
         }
     }
 }
+/// Only seed an absent settings file. A choice already made in 4.0.0 wins.
+pub(crate) fn inherit_legacy_preference(data: &Path) -> Result<()> {
+    let root = data.join("updates");
+    if root.join("state-400-v1.json").try_exists().map_err(disk)? {
+        return Ok(());
+    }
+    if crate::profiles::load_key(data, "bh4:legacyAutoUpdate")?.as_deref() == Some("0") {
+        ensure_real(&root)?;
+        std::fs::create_dir_all(&root).map_err(disk)?;
+        let mut state = Ledger::new(running_version());
+        state.automatic = false;
+        state.save(&root)?;
+    }
+    Ok(())
+}
+
 impl Ledger {
     fn new(base: &str) -> Self {
         Self {

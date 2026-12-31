@@ -25,7 +25,9 @@ const UNSAFE: &str = "В данных 3.x обнаружена ссылка ил
 const WRITE: &str = "Не удалось подготовить копию базы. Проверь доступ к папке и свободное место.";
 const LIMIT: &str = "Слишком много записей в базе 3.x для безопасного переноса.";
 const PROFILES: usize = 4096;
-const MAX_INPUT: usize = 65536;
+// Legacy skin input was capped at 1 MiB. Installation stamps can also
+// exceed the old 64 KiB cap for large modpacks.
+const MAX_INPUT: usize = 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Plan {
@@ -42,7 +44,6 @@ pub(super) struct Plan {
     archives: Vec<selection::Archive>,
     markers: Vec<(PathBuf, String, u8)>,
     observed: BTreeMap<PathBuf, Option<String>>,
-    player: Option<Player>,
     textures: Vec<personal::Texture>,
 }
 
@@ -52,6 +53,7 @@ struct Details {
     group: String,
     favorite: bool,
     color: String,
+    cover: String,
 }
 struct Build {
     original: String,
@@ -61,8 +63,51 @@ struct Build {
     loader: String,
     deleted: bool,
     details: Details,
+    original_name: String,
+    archived: bool,
+    preferences: BTreeMap<String, String>,
 }
 impl Build {
+    fn archive(&self) -> PathBuf {
+        Path::new("recovery").join(&self.id).join("legacy-3x")
+    }
+
+    fn destination(&self) -> PathBuf {
+        if self.archived {
+            self.archive().join("files")
+        } else {
+            Path::new(self.root()).join(&self.id)
+        }
+    }
+
+    fn write_summary(&self, staging: &Path) -> Result<()> {
+        if !self.archived && self.name == self.original_name && self.preferences.is_empty()
+            && self.details.cover.is_empty() {
+            return Ok(());
+        }
+        let folder = staging.join(self.archive());
+        ensure_real(&folder)?;
+        fs::create_dir_all(&folder).map_err(disk)?;
+        let summary = folder.join("profile.json");
+        if summary.try_exists().map_err(disk)? {
+            return Err(WRITE.into());
+        }
+        let details = &self.details;
+        let info = json!({
+            "format": "BlockHarborLegacy/1", "originalId": self.original, "targetId": self.id,
+            "name": self.original_name, "displayName": self.name, "version": self.version,
+            "loader": self.loader, "deleted": self.deleted, "archived": self.archived,
+            "favorite": details.favorite, "color": details.color, "group": details.group,
+            "description": details.description, "preferences": self.preferences,
+            "notice": if self.archived {
+                "Эта сборка несовместима с BlockHarbor 4. Исходные данные сохранены. Миры находятся в files/saves, если они были в этой сборке. Используй прежний загрузчик и версию игры."
+            } else {
+                "Сборка перенесена. Здесь сохранены исходное название и параметры версии 3.x."
+            }
+        });
+        crate::atomic_write(&summary, &serde_json::to_vec_pretty(&info).map_err(|_| WRITE)?)
+    }
+
     fn root(&self) -> &'static str {
         if self.deleted {
             "deleted-instances"
@@ -280,7 +325,17 @@ pub(super) fn apply(plan: &Plan, staging: &Path) -> Result<()> {
     CREATE TABLE IF NOT EXISTS play_activity_days(profile TEXT NOT NULL,day TEXT NOT NULL,first_seen INTEGER NOT NULL,PRIMARY KEY(profile,day));
     CREATE TABLE IF NOT EXISTS care_snapshots(id TEXT PRIMARY KEY,pid TEXT NOT NULL,scope TEXT NOT NULL,world TEXT NOT NULL,label TEXT NOT NULL,created REAL NOT NULL,size INTEGER NOT NULL,count INTEGER NOT NULL);").map_err(write)?;
     for b in &plan.builds {
-        let dest = staging.join(b.root()).join(&b.id);
+        b.write_summary(staging)?;
+        tx.execute(
+            "INSERT INTO bh4_legacy_profiles(origin,target) VALUES(?1,?2)",
+            params![b.original, b.id],
+        )
+        .map_err(write)?;
+        if b.archived {
+            // No fake loader or guest-accessible, unlaunchable profile.
+            continue;
+        }
+        let dest = staging.join(b.destination());
         for kind in ["mods", "resourcepacks", "shaderpacks"] {
             let dir = dest.join(kind);
             ensure_real(&dir)?;
@@ -293,11 +348,6 @@ pub(super) fn apply(plan: &Plan, staging: &Path) -> Result<()> {
         };
         tx.execute(sql, params![b.id, b.name, b.version, b.loader])
             .map_err(write)?;
-        tx.execute(
-            "INSERT INTO bh4_legacy_profiles(origin,target) VALUES(?1,?2)",
-            params![b.original, b.id],
-        )
-        .map_err(write)?;
         let d = &b.details;
         tx.execute("INSERT INTO build_details(profile,description,group_name,favorite,color) VALUES(?1,?2,?3,?4,?5)",
             params![b.id,d.description,d.group,d.favorite,d.color]).map_err(write)?;

@@ -149,6 +149,20 @@ impl Player {
             .to_string()
     }
 }
+/// Retain 3.0.1 overrides only until the user actually changes global RAM.
+/// A rename of the player must not discard the imported settings.
+pub(super) fn game_memory(data: &Path, id: &str, fallback: u32) -> Result<u32> {
+    let value = profiles::load_key(data, &format!("bh4:legacyMemory:{id}"))?;
+    Ok(match value.as_deref() {
+        Some("auto") => recommended(),
+        Some(raw) => raw.parse::<u32>().ok()
+            .filter(|n| (1024..=32768).contains(n))
+            .map(|n| n.min(maximum()))
+            .unwrap_or(fallback),
+        None => fallback,
+    })
+}
+
 impl Manager {
     pub fn preferences(&self, nickname: String, memory_mb: u32) -> Result<Library> {
         if memory_mb > maximum() {
@@ -173,7 +187,15 @@ impl Manager {
             {
                 return Err("Перед сменой ника выйди из лобби Steam.".into());
             }
-            profiles::save_key(&self.data, PLAYER, &settings)?;
+            let mut db = profiles::open(&self.data)?;
+            let tx = db.transaction().map_err(|_| "Не удалось сохранить параметры игрока.")?;
+            let (prior, automatic) = Player::resolved_from(&tx, self.recommended_mb)?;
+            if automatic != (memory_mb == 0) || (!automatic && memory_mb != prior.memory_mb) {
+                tx.execute("DELETE FROM settings WHERE key GLOB 'bh4:legacyMemory:*'", [])
+                    .map_err(|_| "Не удалось обновить настройки памяти.")?;
+            }
+            profiles::set(&tx, PLAYER, &settings)?;
+            tx.commit().map_err(|_| "Не удалось сохранить параметры игрока.")?;
         }
         self.library(None)
     }

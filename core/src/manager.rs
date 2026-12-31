@@ -468,6 +468,10 @@ impl Manager {
         Self::open_locked(data, lock)
     }
     pub fn desktop(data: PathBuf) -> Result<Boot> {
+        Self::desktop_with_status(data, |_| {})
+    }
+
+    pub fn desktop_with_status(data: PathBuf, indicator: fn(bool)) -> Result<Boot> {
         weekly::restore(&data);
         let lock = Self::lock_tree(&data)?;
         let current = crate::maintenance::current_dir()?;
@@ -486,7 +490,21 @@ impl Manager {
                 Some(error)
             }
         };
-        Ok(Boot::Open(Self::open_locked(data, lock)?, warning))
+        let upgrading = migration::legacy_present(&data);
+        if upgrading && !data.join("settings.sqlite3").try_exists().map_err(disk)? {
+            profiles::prepare_upgrade(&data)?;
+        }
+        let service = Self::open_locked(data, lock)?;
+        let mut notices = warning.map(|e| format!("Обновление не применено. {e}")).into_iter().collect::<Vec<_>>();
+        if upgrading {
+            if let Some(note) = service.upgrade_legacy(indicator)? {
+                notices.push(note);
+            }
+            if let Err(e) = crate::maintenance::inherit_legacy_preference(&service.data) {
+                notices.push(e);
+            }
+        }
+        Ok(Boot::Open(service, (!notices.is_empty()).then(|| notices.join("\n"))))
     }
     /// The installer must keep this guard through the last filesystem change.
     /// No account is touched during install, repair or application-only removal.

@@ -46,9 +46,9 @@ BlockHarborLocales.register("de", {
     "Die Instanzliste hat sich geändert. Aktualisiere die Anzeige und prüfe die Anzahl.",
     "Vorgang nicht abgeschlossen. Öffne den Bereich „Speicher“ erneut.",
     "Alle Instanzen löschen?",
-    "BlockHarbor deinstallieren?",
+    "Schließe den Launcher, um die Deinstallation fortzusetzen.",
     "Alle Instanzen, auch die im Papierkorb, werden samt Welten und Screenshots unwiderruflich gelöscht.",
-    "Das Deinstallationsprogramm wird geöffnet. Du kannst deine Instanzen und Einstellungen behalten.",
+    "Das Deinstallationsprogramm konnte nicht geöffnet werden. Versuche es erneut.",
     "Assistent öffnen",
     "Mod-Updates",
     "Nur stabile Versionen",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("de", {
     "Das Design konnte nicht übernommen werden. Deine bisherigen Einstellungen bleiben erhalten.",
     "Das Design hat sich geändert. Importiere die Datei erneut.",
     "Der Skin muss eine gültige statische PNG-Datei bis 2048×2048 sein.",
-    "Installiere Mods aus dem Katalog zusammen mit den benötigten Abhängigkeiten.",
-    "Lade Freunde über Steam in deine Welt ein oder tritt per Lobbycode bei.",
-    "Probiere HD-Skins und Umhänge in 3D an und wechsle sie in deiner Garderobe."
+    "Instanzen, Welten und kompatible Einstellungen aus Version 3.0.1 werden automatisch übernommen.",
+    "Deine Instanzen und Einstellungen aus Version 4.0.0 bleiben erhalten.",
+    "Die Schaltfläche zum Entfernen von BlockHarbor öffnet direkt das Deinstallationsprogramm."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

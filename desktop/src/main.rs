@@ -498,7 +498,7 @@ fn open(app: &AppHandle, setup_language: Option<&str>) -> tauri::Result<()> {
     };
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .window_classname(system::LAUNCHER_CLASS)
-        .title("BlockHarbor 4.0.0")
+        .title("BlockHarbor 4.0.1")
         .inner_size(w, h)
         .min_inner_size(w.min(680.), h.min(440.))
         .center()
@@ -698,7 +698,7 @@ fn main() {
         .setup(move |app| {
             match startup.finish() {
                 Ok(manager::Boot::Open(service, warning)) => {
-                    if let Some(e) = warning { message(&format!("Обновление не применено. {e}")); }
+                    if let Some(e) = warning { message(&e); }
                     app.manage(service);
                 }
                 Ok(manager::Boot::Redirect(exe)) => {

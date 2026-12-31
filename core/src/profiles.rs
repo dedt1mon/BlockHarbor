@@ -744,6 +744,15 @@ pub(crate) fn operate(
     Ok((state, db))
 }
 
+/// Skip the demo instance only on a fresh migration, never remove a 4.x profile.
+pub(crate) fn prepare_upgrade(data: &Path) -> Result<()> {
+    let mut db = open(data)?;
+    let tx = db.transaction().map_err(db_error)?;
+    tx.execute_batch(SCHEMA).map_err(db_error)?;
+    set(&tx, "steamStarterAdded", "1")?;
+    tx.commit().map_err(db_error)
+}
+
 pub fn state(data: &Path) -> Result<State> {
     operate(data, None, None).map(|(state, _)| state)
 }

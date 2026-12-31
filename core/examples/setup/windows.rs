@@ -98,11 +98,68 @@ fn bootstrap(folder: &Path) -> Result<()> {
     Ok(())
 }
 
+// Only the per-user v4 registration is followed. Never interpret 3.x's
+// --data argument as either a program directory or the 4.x data folder.
+fn installed_folder() -> Result<PathBuf> {
+    use windows_sys::core::w;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    };
+    let mut buf = [0u16; 1024];
+    let mut size = (buf.len() * 2) as u32;
+    // SAFETY: RegGetValueW writes a bounded UTF-16 string into buf, and
+    // neither the key nor the value name is supplied by the caller.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DedTimon.BlockHarbor.V4"),
+            w!("InstallLocation"),
+            RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != 0 || size < 4 || size % 2 != 0 || size as usize > buf.len() * 2 {
+        return Err(PATH);
+    }
+    let text = &buf[..(size / 2) as usize - 1];
+    if text.contains(&0) || buf[text.len()] != 0 {
+        return Err(PATH);
+    }
+    Ok(PathBuf::from(OsString::from_wide(text)))
+}
+
 pub fn run() -> Result<()> {
+    use operation::legacy;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let own = std::env::current_exe().map_err(|_| IO)?;
     let dir = own.parent().ok_or(PATH)?;
+    if own.file_name().is_some_and(|s| s.eq_ignore_ascii_case(legacy::APP)) {
+        if !args.is_empty() && !matches!(args.as_slice(), [name, _] if name == "--data") {
+            return Err(PATH);
+        }
+        let installed = installed_folder()?;
+        let exe = legacy::target(&installed)?;
+        // A second forwarder cannot interpret this as a startup request.
+        std::process::Command::new(exe)
+            .arg("--bh-from-301")
+            .current_dir(installed)
+            .spawn().map_err(|_| IO)?;
+        return Ok(());
+    }
     match args.as_slice() {
+        [cmd, old, dest] if cmd == "check-301" => {
+            legacy::prepare(Path::new(old), Path::new(dest), &local()?, legacy::V301)
+        }
+        [cmd, old, dest] if cmd == "activate-301" => {
+            let installed = installed_folder()?;
+            if installed != Path::new(dest) {
+                return Err(PATH);
+            }
+            bh_core::maintenance::verify_distribution(&installed, &dir.join("development.bhupdate")).map_err(|_| INVALID)?;
+            legacy::activate(Path::new(old), &installed, &local()?, &own, legacy::V301)
+        }
         [cmd] if cmd == "webview" => bootstrap(dir),
         [cmd, to] if cmd == "install" => {
             operation::install(dir, Path::new(to), &local()?.join("BlockHarbor-4"))

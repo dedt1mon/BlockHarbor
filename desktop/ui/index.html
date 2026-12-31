@@ -108,7 +108,7 @@
       </nav>
       <div class="aside-bottom">
         <button data-view="settings" class="nav" aria-label="Настройки"><i data-icon="settings"></i><span class="tab-label">Настройки</span></button>
-        <div class="appversion" dir="ltr">4.0.0</div>
+        <div class="appversion" dir="ltr">4.0.1</div>
       </div>
     </aside>
     <main>
@@ -810,7 +810,7 @@
                 <div class="storage-list">
                   <div class="storage-row">
                     <p id="storageInstaller">Деинсталлятор доступен после установки BlockHarbor для Windows.</p>
-                    <button id="removeDev" class="btn danger" aria-haspopup="dialog" disabled><i data-icon="trash"></i>Удалить BlockHarbor</button>
+                    <button id="removeDev" type="button" class="btn danger" disabled><i data-icon="trash"></i>Удалить BlockHarbor</button>
                   </div>
                 </div>
               </section>
@@ -819,17 +819,6 @@
         </div>
       </section>
     </main>
-    <dialog id="storageDialog" class="bh-dialog" aria-labelledby="storageDialogTitle" aria-describedby="storageWarning">
-      <div class="dialog-top">
-        <h2 id="storageDialogTitle">Удалить BlockHarbor?</h2>
-        <button type="button" class="tool" aria-label="Закрыть" id="storageClose"><i data-icon="close"></i></button>
-      </div>
-      <p id="storageWarning">Откроется деинсталлятор. В нём можно сохранить сборки и настройки.</p>
-      <div class="dialog-actions">
-        <button class="btn" type="button" id="storageCancel" autofocus>Отмена</button>
-        <button class="btn danger" type="button" id="storageConfirm">Открыть</button>
-      </div>
-    </dialog>
     <div id="importIssue" role="alert" hidden></div>
     <section id="task" aria-label="Текущая операция" hidden>
       <button id="downloadToggle" data-download-toggle type="button" aria-expanded="true" aria-controls="downloadProgressBody" aria-label="Скрыть загрузки" hidden></button>

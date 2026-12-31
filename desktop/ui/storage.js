@@ -8,7 +8,8 @@ function bindStorage(desktop) {
   const nodes=Object.create(null);
   const ui=key=>nodes[key] ??= document.getElementById("storage"+key);
   const categories = Object.entries({cache:"Cache", runtimes:"Runtimes", logs:"Logs"});
-  const dialog = ui("Dialog"), uninstall = $("#removeDev");
+  const uninstall = $("#removeDev");
+  let wizardOpened=false;
   const panel=ui("Panel"), meter=ui("Meter"), volume=ui("Volume");
   let visible=false, installed=false, localLock=false, pending=false, stats;
   let recheck=false, serverBusy=false, timer=0, backoff=1500;
@@ -93,9 +94,8 @@ function bindStorage(desktop) {
       const button=ui(name), disabled=blocked || !(stats[key]>0);
       if (button.disabled!==disabled) button.disabled=disabled;
     }
-    const disabled=locked || pending || !installed;
+    const disabled=locked || pending || !installed || wizardOpened;
     if (uninstall.disabled!==disabled) uninstall.disabled=disabled;
-    if (dialog.open && (uninstall.disabled || !visible)) dialog.close();
   }
   function error() {
     ui("Status").setAttribute("data-error","");
@@ -107,13 +107,13 @@ function bindStorage(desktop) {
   // replay a cleanup, and coalesce repeated tab/focus changes during a read.
   function schedule(delay) {
     clearTimeout(timer);
-    if (visible && !document.hidden && !dialog.open) timer=setTimeout(scan,delay);
+    if (visible && !document.hidden) timer=setTimeout(scan,delay);
   }
   function finish(refresh=false) {
     pending=false;
     // A queued scan supersedes this result. Do not transiently unlock
     // cleanup or paint obsolete totals while the read is being repeated.
-    const again=recheck && visible && !document.hidden && !dialog.open;
+    const again=recheck && visible && !document.hidden;
     recheck=false;
     if (again) return scan();
     if (refresh) display();
@@ -124,7 +124,7 @@ function bindStorage(desktop) {
     } else backoff=1500;
   }
   async function request(op) {
-    if (pending || !visible || dialog.open || (op.action!=="stats" && running())) return;
+    if (pending || !visible || (op.action!=="stats" && running())) return;
     clearTimeout(timer);
     const reading=op.action==="stats";
     pending=true;
@@ -163,28 +163,30 @@ function bindStorage(desktop) {
     }
   }
   function scan() {
-    if (!visible || document.hidden || dialog.open) return;
+    if (!visible || document.hidden) return;
     if (pending) recheck=true;
     else request({action:"stats"});
   }
   for (const [category,name] of categories)
     ui(name).onclick=()=>request({action:"clean",category});
 
-  uninstall.onclick=()=>{
-    if (!visible || pending || dialog.open || uninstall.disabled || running()) return;
+  // The native wizard owns the removal choices. Dispatch once, even when
+  // a double click lands before the native close event reaches this WebView.
+  uninstall.onclick=async()=>{
+    if (!visible || pending || uninstall.disabled || running()) return;
     clearTimeout(timer);
-    dialog.showModal();
-  };
-  ui("Cancel").onclick=ui("Close").onclick=()=>dialog.close();
-  ui("Confirm").onclick=async()=>{
-    if (!dialog.open) return;
-    dialog.close();
-    if (!visible || uninstall.disabled || pending || running()) return;
     pending=true;
     controls();
-    try { await desktop("uninstall"); }
-    catch { error(); }
-    finally { finish(); }
+    DownloadDock.clearAlert("uninstall");
+    try {
+      await desktop("uninstall");
+      wizardOpened=true;
+    } catch (e) {
+      const closing=String(e?.message || e)==="Закрой лаунчер перед удалением.";
+      wizardOpened=closing;
+      DownloadDock.warn(closing ? "Закрой лаунчер, чтобы продолжить удаление."
+        : "Не удалось открыть деинсталлятор. Повтори попытку.","uninstall");
+    } finally { finish(); }
   };
   function sync(active) {
     const entered=active && !visible;
@@ -193,14 +195,13 @@ function bindStorage(desktop) {
       blur();
       clearTimeout(timer);
       recheck=false;
-      if (dialog.open) dialog.close();
       return;
     }
     const next=running();
     if (!entered && next===localLock) return;
     const finished=localLock && !next;
     localLock=next;
-    if ((entered || finished) && !document.hidden && !dialog.open) {
+    if ((entered || finished) && !document.hidden) {
       backoff=1500;
       if (!pending) return scan();
       recheck=true;
@@ -220,7 +221,7 @@ function bindStorage(desktop) {
     pairFrame=0;
   }
   function refocus(event) {
-    if (!visible || document.hidden || dialog.open) {
+    if (!visible || document.hidden) {
       clearTimeout(timer);
       blur();
       return;

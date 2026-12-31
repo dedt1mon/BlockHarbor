@@ -389,3 +389,133 @@ fn memory_migration_keeps_dev18_fallback_and_dev19_request() {
         }
     }
 }
+
+#[test]
+fn v401_preserves_unsupported_builds_as_archives_without_blocking_others() {
+    for loader in ["quilt", "bta", "cleanroom"] {
+        let (_dir, old, dev) = fixture();
+        let cover = "a".repeat(64);
+        db_at(&old).execute_batch(&format!(
+            "INSERT INTO profiles VALUES('{A}','Старая сборка','1.20.1','{loader}'),
+             ('{B}','Новая сборка','1.20.2','neoforge');
+             INSERT INTO settings VALUES ('active','{B}'),('autoUpdate','0'),
+             ('performanceMemory:{A}','3072'),('performancePreset:{A}','economy');
+             INSERT INTO build_details(profile,favorite,cover) VALUES('{A}',1,'{cover}');
+             INSERT INTO care_snapshots VALUES('{S}','{A}','world','World','Archive',1.0,3,1);"
+        )).unwrap();
+        write_at(&old, &format!("instances/{A}/saves/World/level.dat"), b"legacy");
+        write_at(&old, &format!("instances/{A}/mods/old.jar"), b"old jar");
+        write_at(&old, &format!("instances/{A}/options.txt"), b"config");
+        write_at(&old, &format!("instances/{A}/launcher_accounts.json"), b"private");
+        write_at(&old, &format!("instances/{B}/saves/New/level.dat"), b"new");
+        write_at(&old, &format!("media-cache/{cover}.png"), b"cover");
+        write_at(&old, &format!("recovery/{A}/{S}.zip"), b"zip");
+        let before = fs::read(old.join(DB)).unwrap();
+        let plan = inspect(&old, &dev).unwrap();
+        assert_eq!((plan.profiles, plan.skipped), (1, 1));
+        transfer(&old, &dev, &plan);
+        let state = profiles::state(&dev).unwrap();
+        assert_eq!(state.active, B);
+        assert!(state.home.is_none());
+        assert_eq!(key(&db_at(&dev), "bh4:legacyAutoUpdate").unwrap().as_deref(), Some("0"));
+        assert!(!state.profiles.iter().any(|p| p.id == A));
+        let folder = dev.join(format!("recovery/{A}/legacy-3x"));
+        let meta: Value = serde_json::from_slice(&fs::read(folder.join("profile.json")).unwrap()).unwrap();
+        assert_eq!(meta["loader"], loader);
+        assert_eq!(meta["favorite"], true);
+        assert_eq!(meta["preferences"]["performanceMemory"], "3072");
+        assert_eq!(fs::read(folder.join("files/saves/World/level.dat")).unwrap(), b"legacy");
+        assert_eq!(fs::read(folder.join("files/mods/old.jar")).unwrap(), b"old jar");
+        assert_eq!(fs::read(folder.join("files/options.txt")).unwrap(), b"config");
+        assert_eq!(fs::read(folder.join("cover.png")).unwrap(), b"cover");
+        assert_eq!(fs::read(folder.join(format!("recovery/{S}.zip"))).unwrap(), b"zip");
+        assert!(!folder.join("files/launcher_accounts.json").exists());
+        assert_eq!(fs::read(dev.join(format!("instances/{B}/saves/New/level.dat"))).unwrap(), b"new");
+        assert_eq!(before, fs::read(old.join(DB)).unwrap());
+        assert!(inspect(&old, &dev).unwrap().empty());
+    }
+}
+
+#[test]
+fn v401_handles_long_duplicate_titles_missing_folders_and_keeps_v4_preferences() {
+    let (_dir, old, dev) = fixture();
+    let title = "Большая сборка 🌊 ".repeat(5);
+    db_at(&old).execute_batch(&format!(
+        "INSERT INTO profiles VALUES('{A}','{title}','1.20.1','forge'),
+         ('{B}','{title}','1.20.1','forge'),('{S}','Missing','1.21','fabric');
+         INSERT INTO settings VALUES ('active','{B}'),('autoUpdate','1');"
+    )).unwrap();
+    profiles::save_key(&dev, "bh4:legacyAutoUpdate", "0").unwrap();
+    for pid in [A, B] {
+        write_at(&old, &format!("instances/{pid}/saves/MyWorld/level.dat"), pid.as_bytes());
+    }
+    let plan = inspect(&old, &dev).unwrap();
+    assert_eq!((plan.profiles, plan.renamed, plan.skipped), (2, 2, 1));
+    transfer(&old, &dev, &plan);
+    assert_eq!(key(&db_at(&dev), "bh4:legacyAutoUpdate").unwrap().as_deref(), Some("0"));
+    let first = profiles::get(&dev, A).unwrap().name;
+    let second = profiles::get(&dev, B).unwrap().name;
+    assert_ne!(first, second);
+    assert!(first.chars().count() <= 48 && second.chars().count() <= 48);
+    for pid in [A, B] {
+        let data = fs::read(dev.join(format!("recovery/{pid}/legacy-3x/profile.json"))).unwrap();
+        let value: Value = serde_json::from_slice(&data).unwrap();
+        assert_eq!(value["name"], title);
+        assert_eq!(fs::read(dev.join(format!("instances/{pid}/saves/MyWorld/level.dat"))).unwrap(), pid.as_bytes());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn v401_slot_junction_is_not_followed_or_duplicated_and_private_saves_survive() {
+    use std::os::unix::fs::symlink;
+    let (_dir, old, dev) = fixture();
+    populated(&old);
+    let primary = old.join(format!("instances/{A}/saves"));
+    let slot = old.join(format!("game-runs/{A}/slot-1"));
+    let parked = format!("saves-before-sharing-{B}");
+    fs::rename(slot.join("saves"), slot.join(&parked)).unwrap();
+    symlink(&primary, slot.join("saves")).unwrap();
+    let plan = inspect(&old, &dev).unwrap();
+    transfer(&old, &dev, &plan);
+    let imported = dev.join(format!("game-runs/{A}/slot-1"));
+    assert!(!imported.join("saves").exists());
+    assert_eq!(fs::read(imported.join(&parked).join("Side/level.dat")).unwrap(), b"other");
+    assert!(dev.join(format!("instances/{A}/saves/Дом/level.dat")).exists());
+    fs::remove_file(slot.join("saves")).unwrap();
+    symlink(&dev, slot.join("saves")).unwrap();
+    assert!(plan.ensure_sources(&old).is_err());
+}
+
+#[test]
+fn v401_secondary_wardrobes_stay_separate_and_old_startup_opt_out_is_respected() {
+    let (_dir, old, dev) = fixture();
+    let mut buffer = Vec::new();
+    let mut encoder = png::Encoder::new(&mut buffer, 64, 64);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().unwrap()
+        .write_image_data(&[40, 100, 240, 255].repeat(4096)).unwrap();
+    let hash = bh_skin::digest(&buffer);
+    write_at(&old, &format!("skins/{hash}.png"), &buffer);
+    db_at(&old).execute_batch(&format!(
+        "INSERT INTO settings VALUES('nickname','Primary'),('launcherPlayer:2:nickname','Secondary'),
+         ('launcherPlayer:2:skinDigest','{hash}'),('launcherPlayer:2:model','slim'),
+         ('checkUpdatesOnStart','0');
+         INSERT INTO wardrobe VALUES('{A}','Guest','{hash}','slim',1234.0);
+         INSERT INTO wardrobe_players VALUES('{A}',2);"
+    )).unwrap();
+    let plan = inspect(&old, &dev).unwrap();
+    assert_eq!(plan.textures.len(), 1);
+    transfer(&old, &dev, &plan);
+    let primary = Player::read(&dev, 2048).unwrap();
+    assert_eq!(primary.nickname, "Primary");
+    let secondary = Player { nickname: "Secondary".into(), memory_mb: 2048 };
+    let first = manager::skins::local_wardrobe(&dev, &primary).unwrap();
+    let second = manager::skins::local_wardrobe(&dev, &secondary).unwrap();
+    assert!(first.active().unwrap().is_none());
+    assert_eq!(second.active().unwrap().unwrap().1, bh_skin::Model::Slim);
+    assert_eq!(second.view()["items"][0]["name"], "Guest");
+    assert_eq!(key(&db_at(&dev), "bh4:legacyAutoUpdate").unwrap().as_deref(), Some("0"));
+    assert!(inspect(&old, &dev).unwrap().empty());
+}

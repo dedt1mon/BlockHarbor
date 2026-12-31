@@ -281,3 +281,6 @@ pub fn remove(dest: &Path, local: &Path, purge: bool) -> Result<()> {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[path = "legacy.rs"]
+pub mod legacy;

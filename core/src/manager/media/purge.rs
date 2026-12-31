@@ -234,6 +234,8 @@ pub(in crate::manager) fn confirm(
         "bh4:starter:",
         "bh4:loaderVersion:",
         "bh4:launch-index:1:",
+        "bh4:legacyMemory:",
+        "bh4:worlds:manual_settings_v2:",
         "bh4:worlds:settings:",
         "bh4:worlds:notice:",
     ] {

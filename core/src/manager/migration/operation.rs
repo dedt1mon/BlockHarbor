@@ -154,6 +154,21 @@ fn preview(
         target,
     })))
 }
+pub(super) fn automatic(service: &Manager) -> Result<Option<String>> {
+    let source = service.data.with_file_name("BlockHarbor");
+    let Done::Review(r) = preview(&service.data, &service.migration, Action::Migrate, None, source)?
+        else { return Err(INVALID.into()); };
+    if !r.preview.can_apply {
+        // There is nothing to import. Avoid rehashing a large 4.x library.
+        profiles::save_key(&service.data, upgrade::COMPLETE, "empty")?;
+        return Ok(None);
+    }
+    let note = r.preview.notes.iter().filter(|s| s.contains("legacy-3x") || s.contains("Пропущен"))
+        .cloned().collect::<Vec<_>>().join("\n");
+    apply(service, *r)?;
+    Ok((!note.is_empty()).then_some(note))
+}
+
 fn apply(service: &Manager, r: Receipt) -> Result<Done> {
     let data = &service.data;
     let rt = &service.migration;
@@ -210,6 +225,13 @@ fn apply(service: &Manager, r: Receipt) -> Result<Done> {
         legacy::apply(&s.plan, &stage)?;
         if s.source == data.with_file_name("BlockHarbor") {
             profiles::save_key(&stage, "bh4:cache:3x", "1")?;
+            let report = serde_json::json!({
+                "version": crate::maintenance::CURRENT,
+                "profiles":p.profiles, "deleted":p.deleted, "skipped":p.skipped,
+                "renamed":p.renamed, "settings":p.settings, "files":p.files,
+                "backup":saved.summary.id, "notes":p.notes
+            });
+            profiles::save_key(&stage, upgrade::COMPLETE, &report.to_string())?;
         }
         s.plan.ensure_sources(&s.source)?;
         if db_inventory(&s.source, rt)? != s.db {
@@ -219,6 +241,12 @@ fn apply(service: &Manager, r: Receipt) -> Result<Done> {
     // Neither account references nor rollback pointers may come from a backup.
     if let Some(raw) = profiles::load_key(data, auth::STORE)? {
         profiles::save_key(&stage, auth::STORE, &raw)?;
+    }
+    // A deliberate restore must not cause another automatic import on restart.
+    if restore.is_some() {
+        if let Some(done) = profiles::load_key(data, upgrade::COMPLETE)? {
+            profiles::save_key(&stage, upgrade::COMPLETE, &done)?;
+        }
     }
     profiles::save_key(&stage, UNDO, &saved.summary.id)?;
     if session::unfinished(&stage)? {

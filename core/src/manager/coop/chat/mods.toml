@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="MIT"
+[[mods]]
+modId="blockharbor_invite"
+version="1.1.0"
+displayName="BlockHarbor · Steam"
+description="Local invite button for BlockHarbor LAN sessions"
+displayTest="IGNORE_ALL_VERSION"
+[[dependencies.blockharbor_invite]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="CLIENT"

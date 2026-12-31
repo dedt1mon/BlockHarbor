@@ -1,0 +1,7 @@
+[15:23:00] [main/WARN]: Optional dependency missing. Ignoring broken extension
+[15:23:01] [main/WARN]: Reference map 'test.refmap.json' for test.mixins.json could not be read
+[15:23:02] [main/DEBUG]: Found java.lang.ClassNotFoundException in optional probe
+[15:23:03] [Render thread/INFO]: [CHAT] <demo> OutOfMemoryError and #@!@# Game crashed! 
+[15:23:04] [Realms Notification Availability checker #1/INFO]: Could not authorize you against Realms server: Failed to parse into SignedJWT: 0
+[15:23:05] [Render thread/INFO]: Stopping!
+[15:23:06] [Client thread/INFO]: Java has been asked to exit (code 0)

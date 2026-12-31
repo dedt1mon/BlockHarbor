@@ -1,0 +1,5 @@
+[BlockHarbor Dev 09] Synthetic diagnostic example. No game was started.
+[18:01:14] [Render thread/ERROR]: Unreported exception thrown!
+java.lang.OutOfMemoryError: Java heap space
+    at example.demo.Chunk.load(Chunk.java:1)
+#@!@# Game crashed!

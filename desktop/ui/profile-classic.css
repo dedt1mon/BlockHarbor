@@ -1,0 +1,124 @@
+/* Character editor and wardrobe share the launcher's spacing tokens. */
+#identity { margin-bottom:var(--card-gap); }
+#identity .page-head, #identity .actions { flex-wrap:wrap; }
+#characterCard {
+  display:grid; grid-template-columns:minmax(234px,.4fr) minmax(0,1fr);
+  gap:var(--card-gap); margin:0; align-items:stretch;
+}
+#characterCard .character-fields { display:flex; flex-direction:column; gap:var(--card-gap); min-width:0; }
+#characterCard :is(label,#characterModelLabel) { font-size:13px; font-weight:600; color:var(--panel-text); }
+#characterCard .note { line-height:1.45; margin:0; font-size:13px; color:var(--panel-muted); }
+#characterModel {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--action-gap);
+  margin-block-start:6px;
+}
+#characterModel .btn { padding:8px; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+/* Override the button palette locally. The shared enabled, hover and
+   pointer-down rules still apply and never filter the canvas or its text. */
+html[data-scene-button] #characterCard :where(#characterModel,.skin-controls) {
+  --regular-button-fill:var(--scene-button);
+  --regular-button-hover:color-mix(in srgb,var(--scene-button) 91%,var(--scene-button-ink));
+}
+html[data-scene-button-ink] #characterCard :where(#characterModel,.skin-controls) {
+  --regular-button-text:var(--scene-button-ink);
+}
+#characterCard :where(#characterModel,.skin-controls) [aria-pressed=true] {
+  --regular-button-fill:var(--choice-color,var(--selection-fill));
+  --regular-button-text:var(--choice-ink,var(--selection-text));
+  --regular-button-hover:color-mix(in srgb,var(--regular-button-fill) 91%,var(--regular-button-text));
+}
+#characterCard .profile-save-error { color:var(--panel-danger-text); }
+.profile-heading, .wardrobe-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--action-gap); flex-wrap:wrap; }
+.profile-heading h3, .wardrobe-heading h3 { margin:0; }
+.profile-heading > .btn, .wardrobe-heading > .btn { margin-inline-start:auto; white-space:normal; }
+#skinStage {
+  min-width:0; min-height:0; position:relative; overflow:hidden; padding:var(--space-3);
+  display:flex; align-items:center; justify-content:center; text-align:center;
+  color:var(--muted); border:1px solid var(--line); border-radius:10px;
+  background-color:var(--scene-background,var(--card));
+  background-image:var(--scene-glow,none);
+}
+#characterEmpty { color:var(--scene-hint,var(--muted)); display:grid; justify-items:center; gap:var(--space-3); }
+#characterEmpty svg { width:50px; height:50px; stroke-width:1; }
+#characterEmpty small { font-size:12px; }
+#characterCard .character-tools {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;
+  margin-inline-start:auto; gap:var(--action-gap); min-width:0; max-width:100%;
+}
+#characterCard .character-tools .btn, #skins #skinSave {
+  min-width:0; max-width:100%; height:auto; min-height:var(--control-compact);
+  padding:8px 12px; font-size:.82rem; white-space:normal; overflow-wrap:anywhere;
+}
+#characterCard #resetAppearance { padding-inline:9px; min-width:var(--control-compact); }
+#characterCard .character-tools .btn svg { flex-shrink:0; }
+#skinStage:has(#characterPreview:not([hidden])) {
+  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(192px,1fr) auto;
+  gap:0; align-items:stretch; padding:0;
+}
+#characterPreview { position:relative; display:flex; align-items:center; justify-content:center; min-height:0; }
+#characterPreview::before {
+  content:""; position:absolute; width:min(66%,142px); height:9%; top:calc(50% + min(38%,110px));
+  background:radial-gradient(ellipse closest-side,color-mix(in srgb,var(--scene-shadow,#030914) 40%,transparent),transparent); pointer-events:none;
+}
+#characterPreview canvas.skin-model {
+  position:absolute; inset:0; width:100%; height:100%; min-height:0; max-height:none;
+  image-rendering:auto; object-fit:fill; touch-action:none; cursor:grab;
+  border-radius:0; user-select:none;
+}
+#characterPreview canvas.skin-model:active { cursor:grabbing; }
+#skinStage .skin-controls {
+  display:grid; grid-template-columns:repeat(2,minmax(0,119px)); justify-content:center;
+  gap:var(--action-gap); width:100%; padding:var(--space-3);
+  background:color-mix(in srgb,var(--scene-background,var(--card)) 50%,transparent);
+}
+#skinStage .skin-controls .btn {
+  min-height:var(--control-compact); height:auto; white-space:normal; gap:6px;
+  padding:6px; font-size:.78rem;
+}
+#skinStage .skin-controls .btn span { overflow-wrap:anywhere; min-width:0; }
+#skinStage .skin-controls svg { width:14px; height:14px; }
+#skins .wardrobe-guide { display:block; font-size:13px; line-height:1.45; margin:0 0 var(--card-gap); }
+#skins .empty > .wardrobe-guide { margin:var(--space-2) 0 0; }
+#characterCard.skin-drag, #skins.skin-drag .wardrobe-panel { outline:2px dashed var(--lime); outline-offset:-6px; }
+.wardrobe-heading { margin:0 0 var(--card-gap); }
+.wardrobe-heading h3 { line-height:1.3; }
+.wardrobe-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr)); gap:var(--card-gap); }
+#skins .wardrobe-grid > p { margin:0; line-height:1.45; font-size:13px; }
+.wardrobe-card {
+  display:flex; flex-direction:column; min-width:0; align-items:center; gap:var(--action-gap);
+  border:1px solid var(--line); border-radius:var(--surface-radius); padding:var(--card-inset); background:var(--bg);
+}
+.wardrobe-card .skin-avatar { width:96px; height:128px; }
+.wardrobe-picture { pointer-events:none; }
+.wardrobe-card strong { max-width:100%; overflow-wrap:anywhere; text-align:center; }
+.wardrobe-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(86px,100%),1fr)); gap:var(--action-gap); width:100%; margin-top:auto; padding-top:4px; }
+.wardrobe-card small { color:var(--muted); }
+.wardrobe-actions .btn { min-width:0; font-size:.77rem; min-height:var(--control-compact); padding:8px 5px; gap:5px; white-space:normal; }
+.wardrobe-actions .btn svg { width:15px; height:15px; }
+.wardrobe-panel #skinMore { margin-top:var(--card-gap); }
+
+#identity[hidden] ~ #profileExtras { display:none!important; }
+#profileExtras { margin:12px 0 20px; min-width:0; overflow-wrap:anywhere; }
+#profileExtras summary {
+  width:fit-content; color:var(--muted); font-size:.9rem; font-weight:600; padding-block:8px; cursor:pointer;
+}
+#profileExtras summary:hover, #profileExtras summary:focus-visible,
+#profileExtras details[open] > summary { color:var(--lime); }
+#profileExtras > details[open] { margin-bottom:12px; }
+#profileExtras .skin-card {
+  background:none; color:var(--text); border:none; padding:0; margin:12px 0; min-width:0;
+}
+#profileExtras .skin-card > * + * { margin-block-start:10px!important; }
+#profileExtras .skin-card :is(h2,p) { line-height:1.45; }
+#profileExtras .skin-card h2 { font-size:1rem; }
+#profileExtras .skin-card p { color:var(--muted); font-size:.88rem; }
+#profileExtras .skin-card p.skin-error { color:var(--danger-text); }
+#profileAccount { margin-block:8px; }
+#profileExtras :is(.btn,.linkbtn) { white-space:normal; max-width:100%; overflow-wrap:anywhere; }
+@media (max-width:1100px) {
+  #characterCard { grid-template-columns:minmax(0,1fr); }
+  #skinStage { min-height:180px; }
+}
+@media (max-width:720px) {
+  #skinStage { min-height:160px; }
+}

@@ -1,0 +1,90 @@
+#windowBar {
+  position: fixed;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border: 0;
+  --cube-top: #86eb8d;
+  --cube-left: #3eb866;
+  --cube-right: #21824a;
+  background: var(--top-bar, var(--side));
+  color: var(--main-text, var(--text));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  user-select: none;
+  z-index: 1000;
+}
+/* Draw inside the caption so the drag region and all controls keep all 36px. */
+#windowBar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+  z-index: 1;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  #windowBar::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+#windowBar .window-caption { display: flex; align-items: center; gap: 8px; pointer-events: none; }
+#windowBar .window-caption :is(img, .brand-mark) { width: 18px; height: 18px; }
+#windowBar .window-controls { display: flex; height: 100%; }
+#windowBar button { width: 44px; height: 100%; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--top-bar-icons, var(--text)); }
+/* The swatch illustrates an unread notification. Only the real bell
+   derives its badge visibility from the saved release history. */
+#dashboardIcons fieldset:has(#iconNotificationsPicker) legend i {
+  position: relative;
+  color: var(--top-bar-icons, var(--text));
+}
+#dashboardIcons fieldset:has(#iconNotificationsPicker) legend i::after {
+  content: "";
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline-end: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--iconNotifications, #ff675f);
+  box-shadow: 0 0 0 2px var(--card);
+}
+#windowBar button:not([data-native-window="close"]):hover { background: var(--card2); }
+/* Restore the full Windows caption target, including a keyboard press. */
+#windowBar button[data-native-window="close"]:is(:hover,:active) { background: #c42b32; color: #fff; }
+#windowBar button i, #windowBar button svg { width: 15px; height: 15px; }
+html[data-native-host] body { padding-top: 36px; }
+
+/* The whole hit target stays clickable. Only the strokes light up.
+   Text actions such as Reset filters also carry this icon and keep their own styles. */
+html[data-layout] body button:is(.tool,.appearance-color-close,.cover-clear):has(> .close-icon:only-child) {
+  --close-hover:var(--hover-color,var(--hover-ink,var(--panel-lime,var(--lime))));
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  outline:none;
+}
+button:is(.tool,.appearance-color-close,.cover-clear):enabled:is(:hover,:active) > .close-icon svg {
+  color:var(--close-hover);
+  stroke-width:2.5;
+}
+button:is(.tool,.appearance-color-close,.cover-clear):enabled:active > .close-icon svg {
+  color:var(--pressed-color,var(--pressed-ink,var(--close-hover)));
+  stroke-width:3;
+}
+html:not([data-pointing]) button:is(.tool,.appearance-color-close,.cover-clear):focus-visible > .close-icon svg {
+  color:var(--focus-ring);
+  stroke-width:3;
+  transform:scale(1.2);
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) button:is(.tool,.appearance-color-close,.cover-clear) > .close-icon svg {
+    transition:color 140ms ease-out,stroke-width 120ms ease-out;
+  }
+}

@@ -1,0 +1,181 @@
+/* A catalog and local files share one explicit per-save destination. */
+#worlds {container-type:inline-size}
+#dataTarget {display:flex;align-items:center;gap:8px 14px;min-width:0;flex-wrap:wrap;margin-bottom:6px}
+#dataTarget label {margin:0}
+#dataWorld {flex:1 1 210px;max-width:100%;min-width:0;text-overflow:ellipsis}
+#dataWorldInfo {font-size:13px;color:var(--muted);max-width:100%;line-height:1.45;overflow-wrap:anywhere}
+#worlds .empty {margin:0;text-align:center;overflow-wrap:anywhere}
+#worlds p {user-select:text}
+#dataRows:not(:empty) {border:1px solid var(--line);border-radius:var(--surface-radius);overflow:hidden}
+#dataRows .mod-row {display:grid;grid-template-columns:var(--installed-art) minmax(0,1fr) 36px 36px;align-items:center;gap:12px;padding:13px 16px;margin:0;border:none;border-bottom:1px solid var(--line);border-radius:0}
+#dataRows .mod-row:last-child {border-bottom:none}
+#dataRows .mod-info strong, #dataRows .mod-info p {display:block}
+#dataRows .mod-info p {font-size:12px;color:var(--panel-muted);margin-top:3px}
+#dataHits .mod-meta {font-size:12px}
+#dataHits .mod-info p {line-height:1.45;font-size:13px;margin-block:4px}
+#dataChannelHint:empty {display:none}
+@media (max-height:455px) {
+  aside .nav {margin-block:2px;padding-block:8px}
+}
+
+@container (max-width:540px) {
+  #dataRows .mod-row {grid-template-columns:var(--installed-art) minmax(0,1fr) 36px 36px;gap:7px;padding:11px 9px}
+}
+
+/* Installed saves and curated Java maps share a toolbar and an unlit row. */
+#maps {container-type:inline-size;position:relative}
+#mapCatalogHeading {margin-block-end:var(--card-gap);flex-wrap:nowrap}
+#mapCatalogHeading h2 {min-width:0;overflow-wrap:anywhere}
+#mapCatalogHeading .btn {flex:none;max-width:60%;min-width:0;min-height:var(--control-height);height:auto;white-space:normal;overflow-wrap:anywhere}
+@container catalog (width < 30rem) {
+  #mapCatalogHeading .btn {padding-inline:6px;gap:5px}
+}
+#maps #mapTools {display:flex;flex-wrap:wrap;align-items:center;gap:var(--action-gap);margin:0 0 var(--card-gap)}
+#mapTools .search {min-width:0;flex:1 1 156px}
+#mapTools .search input {min-width:0;width:100%;height:var(--control-height,44px)}
+#mapTools .btn,#mapFilter {height:var(--control-height,44px);margin:0;max-width:100%}
+#mapFilter {width:auto;min-width:138px}
+#maps .empty {margin:0;max-width:none;padding:24px 18px;border:1px dashed var(--line);border-radius:9px}
+#maps .empty p {font-size:14px;line-height:1.45;margin:0}
+#mapRows:not(:empty) {position:relative;contain:layout style paint;overflow-anchor:none;border:1px solid var(--line);border-radius:var(--surface-radius);overflow:clip}
+.map-entry {display:flex;gap:13px;align-items:center;padding:13px 16px}
+.map-entry+.map-entry {border-block-start:1px solid var(--line)}
+.map-copy {min-width:0;flex:1;overflow-wrap:anywhere;user-select:text}
+.map-copy strong {font-weight:600;font-size:14px;line-height:1.3}
+.map-copy p {font-size:12px;color:var(--panel-muted);margin:4px 0 0;line-height:1.45}
+.map-entry .btn {min-height:36px;max-width:44%;white-space:normal;overflow-wrap:anywhere}
+.map-controls {display:flex;align-items:center;justify-content:flex-end;gap:var(--action-gap);max-width:60%;flex-wrap:wrap}
+.map-controls .btn,#mapUndo .btn {height:auto;min-height:36px;max-width:100%;margin:0;padding:7px 14px;line-height:1.25;font-size:13px}
+.map-local .map-copy :is(strong,p) {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.map-local .map-copy p {min-height:1lh}
+.map-local .map-copy .map-name {
+  display:block;box-sizing:border-box;width:100%;height:1lh;min-width:0;min-height:0;
+  margin:0;padding:0;border:none;border-radius:0;background:transparent;color:inherit;
+  font:inherit;letter-spacing:inherit;user-select:text;outline:none;box-shadow:none
+}
+.map-local .map-copy .map-name[aria-invalid=true] {color:var(--delete-ink)}
+.map-action-label {display:grid;min-width:0}
+.map-action-label>span,.map-action-label::after {grid-area:1 / 1;min-width:0}
+.map-action-label::after {content:attr(data-reserve);visibility:hidden}
+
+#mapUndo:not([hidden]) {display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:10px;color:var(--panel-muted);font-size:13px}
+#mapUndo bdi {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mapUndo .btn {flex:none}
+/* Keep the pager in normal flow below the scrollport. Nested file lists,
+   wrapped titles and enlarged fonts can grow without overlapping it.
+   Installed saves still scroll with the rest of the build settings. */
+html main.map-browser {
+  display:flex;flex-direction:column;padding-block-end:var(--card-gap)
+}
+/* Keep the first result in view when the tabs occupy two lines. */
+@media (max-height:525px) {
+  html main.map-browser {
+    --heading-gap:var(--space-2);--card-gap:var(--space-2);padding-block-start:var(--space-2)
+  }
+}
+main.map-browser > :not(#maps) {flex:none}
+main.map-browser > #maps:not([hidden]) {
+  flex:1 0 auto;display:flex;flex-direction:column;min-height:0
+}
+main.map-browser > #maps > :not(#mapRows) {flex:none}
+main.map-browser > #maps #mapRows:not(:empty) {
+  flex:1 1 0px;min-height:calc(var(--catalog-art) + 40px);
+  contain:strict;overflow:auto;scrollbar-gutter:stable;scroll-behavior:auto
+}
+/* Let the browser lay out wrapped labels as they approach the scrollport.
+   The art and text still belong to the real card. The estimate is only for
+   offscreen content and does not limit height at accessibility font sizes. */
+.map-catalog {contain:layout style paint}
+.map-catalog .map-copy strong,
+.cf-header .map-copy strong,.cf-header .map-copy p {unicode-bidi:plaintext}
+.cf-header .map-symbol img {position:absolute;inset:0}
+.map-catalog .map-copy,.cf-header .map-copy {overflow-anchor:none}
+/* Keep all 20 cover and button boxes stable. Measuring an image in a
+   skipped article used to force the entire article to render. Restrict
+   deferral to the text, which can still grow with its language/scale. */
+@container (min-width:551px) {
+  .map-catalog>.btn {flex:none}
+  .map-catalog .map-copy {flex:1 1 0;contain:layout style inline-size}
+  .map-catalog .map-copy strong {display:block}
+}
+@media (min-width:900px) and (min-height:580px) {
+  @container (min-width:610px) {
+    .map-catalog:not(:first-child):not(:last-child) .map-copy {
+      content-visibility:auto;
+      contain-intrinsic-block-size:auto 2.8em
+    }
+    /* The expandable online file list has a different height per row. */
+    .cf-project:not(:first-child):not(:last-child) {
+      content-visibility:auto;
+      contain-intrinsic-block-size:auto var(--catalog-art)
+    }
+  }
+}
+.map-catalog .map-symbol {contain:strict}
+.map-catalog .map-symbol img {position:absolute;inset:0}
+.map-catalog .map-symbol {--map-art:var(--catalog-art)}
+.map-symbol {--map-art:var(--installed-art);width:var(--map-art);height:var(--map-art);display:block;flex:none;position:relative;overflow:hidden;border-radius:8px}
+.map-symbol img {display:block;width:100%;height:100%;object-fit:contain;image-rendering:auto}
+.map-symbol[data-terrain] {background:linear-gradient(#73b9de 68%,#286e8c 68%)}
+.map-symbol[data-terrain]::before {position:absolute;content:"";width:14%;height:14%;inset:16% auto auto 16%;background:#fff5bf}
+.map-symbol[data-terrain] span {display:block;position:absolute;inset:31% 0 0;background:linear-gradient(#a4d969 0 35%,#689d54 35% 65%,#436441 65%);clip-path:polygon(0 65%,12% 65%,12% 35%,26% 35%,26% 50%,48% 50%,48% 20%,67% 20%,67% 0,80% 0,80% 50%,100% 50%,100% 100%,0 100%)}
+.map-symbol[data-terrain=island] {background:#6bbbea}
+.map-symbol[data-terrain=island] span {inset:36% 21% 19%;background:linear-gradient(#9fda6c 30%,#916348 30% 60%,#654831 60%);clip-path:polygon(0 0,100% 0,100% 55%,80% 55%,80% 75%,60% 75%,60% 100%,35% 100%,35% 82%,20% 82%,20% 50%,0 50%)}
+.map-symbol[data-terrain=sand] {background:#76cacf}
+.map-symbol[data-terrain=sand] span {inset:29% 0 0;clip-path:polygon(0 75%,16% 75%,16% 50%,30% 50%,30% 25%,44% 25%,44% 0,56% 0,56% 25%,70% 25%,70% 50%,84% 50%,84% 75%,100% 75%,100% 100%,0 100%);background:linear-gradient(90deg,#ffd177 50%,#d6844b 50%)}
+.map-symbol[data-terrain=tower] span {inset:14% 19% 0 36%;clip-path:polygon(0 0,25% 0,25% 10%,45% 10%,45% 0,60% 0,60% 10%,80% 10%,80% 0,100% 0,100% 100%,0 100%);background:repeating-linear-gradient(165deg,#fed796 0 8px,#bf6253 8px 14px)}
+.map-symbol[data-terrain=gate] {background:linear-gradient(#4b497b 70%,#332842 70%)}
+.map-symbol[data-terrain=gate] span {inset:19% 24% 14%;border:4px solid #232135;background:linear-gradient(45deg,#8c4ceb,#e898ff);clip-path:none}
+@container (max-width:550px) {
+  #mapTools .search {flex-basis:100%}
+  #mapTools :is(.btn,select) {flex:1 1 auto;height:auto;min-height:var(--control-height,44px);font-size:13px;padding-inline:9px;white-space:normal}
+  .map-entry {padding:10px;gap:9px;flex-wrap:wrap}
+  .map-controls {flex:1 1 100%;max-width:100%}
+  .map-controls .btn {flex:1 1 0;min-width:0;padding-inline:7px}
+}
+
+/* Shared search and queue, in-place CurseForge file lists. */
+#cfFilters, #cfFeedback, #cfPager, .cf-navigation, .cf-file, .cf-header {
+  display:flex; align-items:center; gap:var(--action-gap,10px); min-width:0;
+}
+#cfFilters, #cfFeedback {margin-bottom:var(--card-gap)}
+#cfFilters .field {min-width:0;flex:1;max-width:100%;margin:0;height:var(--control-height,44px)}
+.cf-header button[aria-expanded=true] {color:var(--panel-lime)}
+.cf-file {justify-content:space-between}
+#cfFeedback,.cf-notice,.cf-files,.cf-file small {font-size:13px;line-height:1.5;color:var(--panel-muted);overflow-wrap:anywhere}
+#cfFeedback .btn {margin:0;height:auto;min-height:36px;font-size:13px}
+#cfFeedback,#cfPager,.cf-navigation {justify-content:center;flex-wrap:wrap}
+#cfPager {margin-top:var(--card-gap)}
+#cfPager .btn {height:38px;width:44px;padding:0;margin:0}
+#cfPage {font-size:14px;font-variant-numeric:tabular-nums;min-width:max(76px,10ch);text-align:center;contain:inline-size layout style}
+#maps .map-entry.cf-project {display:block;contain:layout style paint}
+@container (min-width:681px) {
+  .cf-header .map-copy {contain:layout style inline-size}
+}
+.cf-header .map-symbol {contain:strict}
+.cf-header {gap:13px}
+.cf-header .map-symbol {--map-art:var(--catalog-art)}
+.cf-header .map-symbol img {image-rendering:auto}
+.cf-header .map-copy {flex:1 1 160px}
+.cf-header .map-copy strong,.cf-file strong {display:block}
+.cf-header .map-controls {max-width:50%;flex:none}
+.cf-summary {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cf-notice {margin:9px 0 0}
+.cf-files {margin:12px 0 0;border-top:1px solid var(--line);padding-top:4px}
+.cf-file {padding-block:9px}
+.cf-file:last-child {padding-bottom:0}
+.cf-file+.cf-file {border-top:1px solid var(--line)}
+.cf-file .btn,.cf-navigation .btn {margin:0;min-height:36px;height:auto;font-size:13px}
+.cf-file small {max-width:42%;text-align:end;font-size:12px}
+@container (max-width:680px) {
+  #cfFilters {display:grid;grid-template-columns:minmax(0,1fr)}
+  #cfFilters .field {width:100%}
+  .cf-header {flex-wrap:wrap;gap:9px}
+  .cf-header .map-symbol {--map-art:52px}
+  .cf-header .map-copy {flex:1 1 88px}
+  .cf-header .map-controls {max-width:100%;flex:1 1 100%}
+  .cf-header .map-controls .btn {flex:1 1 auto;padding:7px 10px;white-space:normal;height:auto;min-height:38px}
+  .cf-file {flex-wrap:wrap}
+  .cf-file .map-copy {flex:1 1 124px}
+  .cf-file .btn,.cf-file small {max-width:100%}
+}

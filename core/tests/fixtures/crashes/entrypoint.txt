@@ -1,0 +1,4 @@
+[main/ERROR] Minecraft has crashed!
+net.fabricmc.loader.impl.FormattedException: java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'demo_tool' at 'demo.Tool'!
+    at net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:1)
+Caused by: java.lang.IllegalStateException: Synthetic fixture

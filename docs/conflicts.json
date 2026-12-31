@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "rules": [
+    {
+      "left": "indium",
+      "right": "sodium",
+      "loaders": ["fabric"],
+      "minecraft": ">=1.20 <1.22",
+      "leftVersion": "*",
+      "rightVersion": ">=0.6.0",
+      "reason": "renderer"
+    },
+    {
+      "left": "starlight",
+      "right": "phosphor",
+      "loaders": ["fabric"],
+      "minecraft": ">=1.16 <1.20",
+      "leftVersion": "*",
+      "rightVersion": "*",
+      "reason": "lighting"
+    },
+    {
+      "left": "embeddium",
+      "right": "rubidium",
+      "loaders": ["forge"],
+      "minecraft": ">=1.16.5 <=1.20.1",
+      "leftVersion": "*",
+      "rightVersion": "*",
+      "reason": "renderer"
+    },
+    {
+      "left": "sodium",
+      "right": "embeddium",
+      "loaders": ["neoforge"],
+      "minecraft": ">=1.21 <1.22",
+      "leftVersion": ">=0.6.0",
+      "rightVersion": ">=0.0.1",
+      "reason": "renderer"
+    },
+    {
+      "left": "sodium",
+      "right": "optifabric",
+      "loaders": ["fabric"],
+      "minecraft": ">=1.20 <1.22",
+      "leftVersion": ">=0.5.13",
+      "rightVersion": "*",
+      "reason": "renderer"
+    },
+    {
+      "left": "iris",
+      "right": "optifabric",
+      "loaders": ["fabric"],
+      "minecraft": "1.20.1",
+      "leftVersion": "1.7.6",
+      "rightVersion": "*",
+      "reason": "shaders"
+    }
+  ]
+}

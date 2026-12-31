@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="ru" data-native-host data-layout="classic">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="google" content="notranslate">
+    <title>BlockHarbor</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="desktop.css">
+    <link rel="stylesheet" href="seasons.css">
+    <link rel="stylesheet" href="app.css">
+    <link rel="stylesheet" href="mods.css">
+    <link rel="stylesheet" href="updates.css">
+    <link rel="stylesheet" href="sync.css">
+    <link rel="stylesheet" href="packs.css">
+    <link rel="stylesheet" href="worlds.css">
+    <link rel="stylesheet" href="visual.css">
+    <link rel="stylesheet" href="diagnostics.css">
+    <link rel="stylesheet" href="coop.css">
+    <link rel="stylesheet" href="skins.css">
+    <link rel="stylesheet" href="maintenance.css">
+    <link rel="stylesheet" href="authors.css">
+    <link rel="stylesheet" href="sessions.css">
+    <link rel="stylesheet" href="downloads.css">
+    <link rel="stylesheet" href="media.css">
+    <link rel="stylesheet" href="classic.css">
+    <link rel="stylesheet" href="home.css">
+    <link rel="stylesheet" href="builds-classic.css">
+    <link rel="stylesheet" href="profile-classic.css">
+    <link rel="stylesheet" href="languages.css">
+    <script defer src="images.js"></script>
+    <script defer src="season-presets.js"></script>
+    <script defer src="appearance.js"></script>
+    <script defer src="seasons.js"></script>
+    <script defer src="harbor-art.js"></script>
+    <script defer src="icons.js"></script>
+    <script defer src="selection.js"></script>
+    <script defer src="updates.js"></script>
+    <script defer src="languages-data.js"></script>
+    <script defer src="sync-rows.js"></script>
+    <script defer src="sync.js"></script>
+    <script defer src="skin-preview.js"></script>
+    <script defer src="skins.js"></script>
+    <script defer src="transfers.js"></script>
+    <script defer src="maintenance.js"></script>
+    <script defer src="coop-team.js"></script>
+    <script defer src="field-warning.js"></script>
+    <script defer src="coop.js"></script>
+    <script defer src="authors.js"></script>
+    <script defer src="mods.js"></script>
+    <script defer src="packs.js"></script>
+    <script defer src="curse.js"></script>
+    <script defer src="maps.js"></script>
+    <script defer src="worlds.js"></script>
+    <script defer src="visual.js"></script>
+    <script defer src="diagnostics.js"></script>
+    <script defer src="downloads.js"></script>
+    <script defer src="sessions.js"></script>
+    <script defer src="editor-preview.js"></script>
+    <script defer src="imports.js"></script>
+    <script defer src="app.js"></script>
+    <script defer src="background.js"></script>
+    <script defer src="media.js"></script>
+    <script defer src="build-covers.js"></script>
+    <script defer src="builds-classic.js"></script>
+    <script defer src="profile-classic.js"></script>
+    <script defer src="classic.js"></script>
+    <link rel="stylesheet" href="preferences.css">
+    <link rel="stylesheet" href="storage.css">
+    <script defer src="storage.js"></script>
+    <script defer src="preferences.js"></script>
+    <script defer src="languages.js"></script>
+    <link rel="stylesheet" href="release.css">
+    <link rel="stylesheet" href="motion.css">
+    <link rel="stylesheet" href="filters.css">
+    <link rel="stylesheet" href="pickers.css">
+    <link rel="stylesheet" href="legacy-picker.css">
+    <link rel="stylesheet" href="headings.css">
+    <link rel="stylesheet" href="alignment.css">
+    <script defer src="pickers.js"></script>
+    <script defer src="legacy-picker.js"></script>
+    <script defer src="motion.js"></script>
+  </head>
+  <body>
+    <div id="windowBar" data-tauri-drag-region aria-label="Окно BlockHarbor">
+      <span class="window-caption" aria-hidden="true" dir="ltr">
+        <svg width="18" height="18" viewBox="0 0 48 48" fill="none">
+          <path fill="var(--logo-left,var(--cube-left))" d="M24 2 45 14v20L24 46 3 34V14Z"/>
+          <path fill="var(--logo-right,var(--cube-right))" d="M24 26 45 14v20L24 46Z"/>
+          <path fill="var(--logo-top,var(--cube-top))" d="M24 2 45 14 24 26 3 14Z"/>
+        </svg>
+        <span class="window-name">BlockHarbor</span>
+      </span>
+      <div class="window-controls">
+        <div class="notification-anchor" id="notificationAnchor"><button type="button" class="tool" id="alerts" aria-haspopup="dialog" aria-label="История уведомлений" title="История уведомлений"><i data-icon="bell"></i><span hidden></span></button></div>
+        <button type="button" class="classic-only" id="downloads" title="Открыть папку Загрузки" aria-label="Открыть папку Загрузки"><i data-icon="folder"></i></button>
+        <button type="button" data-native-window="minimize" aria-label="Свернуть"><svg viewBox="0 0 16 16"><path d="M3 8h10" stroke="currentColor"/></svg></button>
+        <button type="button" data-native-window="maximize" aria-label="Развернуть"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9v9h-9z" fill="none" stroke="currentColor"/></svg></button>
+        <button type="button" data-native-window="close" aria-label="Закрыть лаунчер"><i data-icon="close"></i></button>
+      </div>
+    </div>
+    <aside>
+      <nav aria-label="Навигация">
+        <button data-view="home" class="nav sel" aria-label="Главная" aria-current="page"><i data-icon="home"></i><span class="tab-label">Главная</span></button>
+        <button data-view="builds" class="nav" aria-label="Сборки"><i data-icon="layers"></i><span class="tab-label">Сборки</span></button>
+        <button type="button" id="networkPlay" data-view="coop" class="nav" aria-controls="coop" aria-label="Мультиплеер"><i data-icon="users"></i><span class="tab-label" data-user-text>Мультиплеер</span></button>
+        <button data-view="skins" class="nav" aria-label="Профиль" title="Профиль"><i data-icon="user"></i><span class="tab-label">Профиль</span></button>
+      </nav>
+      <div class="aside-bottom">
+        <button data-view="settings" class="nav" aria-label="Настройки"><i data-icon="settings"></i><span class="tab-label">Настройки</span></button>
+        <div class="appversion" dir="ltr">4.0.0</div>
+      </div>
+    </aside>
+    <main>
+      <header hidden>
+        <strong id="crumb" hidden></strong>
+        <div class="actions">
+          <select id="homeBuild" class="field" aria-label="Активная сборка" hidden></select>
+          <button class="btn" id="packImport" title="Открыть файл .mrpack или ZIP BlockHarbor" aria-haspopup="dialog" hidden><i data-icon="upload"></i>Импорт</button>
+          <button class="btn" id="newBuild" data-create hidden><i data-icon="plus"></i>Новая сборка</button>
+        </div>
+      </header>
+      <div id="noticeActions" class="panel" hidden>
+        <div>
+          <strong id="failedDownload" hidden><span>Подготовка сборки</span> · <span data-user-text dir="auto"></span></strong>
+          <p id="operationError"></p>
+        </div>
+        <button id="repeatInstall" type="button" class="btn" hidden>Повторить</button>
+        <button id="goToDiagnostics" type="button" class="btn" hidden>Ошибки сборки<i data-icon="arrow"></i></button>
+        <button id="dismissIssue" type="button" class="tool" aria-label="Скрыть ошибку"><i data-icon="close"></i></button>
+      </div>
+      <section id="startup" role="status">
+        <p>Открываем сборки…</p>
+        <button class="btn" id="retry" hidden><i data-icon="refresh"></i>Повторить</button>
+      </section>
+      <section id="home" aria-label="Главная" hidden>
+        <div class="page-head classic-only" id="homeHeading">
+          <h1>Игровая панель</h1>
+          <div class="actions"></div>
+        </div>
+        <div id="homeScreen">
+          <div class="hero">
+            <canvas id="harborScene" aria-hidden="true"></canvas>
+            <button type="button" class="tool" id="harborMotion" aria-label="Анимация панорамы" aria-pressed="false" hidden><i data-icon="play"></i><i data-icon="pause"></i></button>
+            <div class="hero-body">
+              <div class="hero-build">
+                <span id="heroCover" aria-hidden="true" hidden><span class="cover-face"></span></span>
+                <h2 id="heroTitle"></h2>
+              </div>
+              <div class="hero-meta"><div class="tags"></div><button type="button" id="accountChip" class="btn" aria-label="Профиль"><i data-icon="user"></i><span id="topUser" dir="auto">Мой профиль</span></button></div>
+              <div class="actions">
+                <button type="button" class="btn main" id="play" hidden><i data-icon="play"></i>Играть</button>
+                <section id="playDays" class="classic-only" aria-label="Дни в этой сборке" hidden>
+                  <span>Дни в этой сборке</span>
+                  <div class="daily-counts">
+                    <div><span>Всего</span><strong id="totalDays" data-user-text>—</strong></div>
+                    <div><span>Подряд</span><span class="daily-streak"><strong id="streakDays" data-user-text>—</strong>
+                      <svg id="dayFlame" hidden viewBox="0 0 24 28" aria-hidden="true"><path fill="currentColor" d="M13.6 1.8c.7 4.5-1.9 6.4-3.4 8.9C8.6 8.7 8.2 7.1 8.3 5.5 4.1 9.1 2.7 12.7 3.3 16.8c.7 5 4.4 8.7 9.2 8.7 5.2 0 9-3.9 9-9 .1-3.7-1.6-6.9-4.1-8.9.2 3-1 4.4-2.3 5.5.4-3.8.6-6.4-1.5-11.3Z"/><path fill="#fff" opacity=".58" d="M12.2 13.1c.3 2.6-2.9 4.2-2.9 6.5 0 1.9 1.3 3.1 3.1 3.1s3.2-1.4 3.2-3.3c0-2.1-1.3-4.1-3.4-6.3Z"/></svg>
+                    </span></div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+          <section class="classic-only" id="classicWelcome" aria-labelledby="welcomeTitle" hidden>
+            <h2 id="welcomeTitle">Привет!</h2>
+            <p>BlockHarbor — это лаунчер, который берёт подготовку на себя. Версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «а куда это всё положить».</p>
+            <p>Меньше возни с настройками — больше времени на то, ради чего ты запускаешь Minecraft.</p>
+            <p>Загляни в <span>Сборки</span> и нажми <span>Новая сборка</span>. А хочешь сразу в путь — выбирай готовую в <span>Каталоге сборок</span>.</p>
+            <p>Удачи!</p>
+          </section>
+        </div>
+        <section class="classic-only" id="additionPanel" aria-labelledby="addonsTitle">
+          <div class="section-head"><h2 id="addonsTitle">Дополнения сборки</h2></div>
+          <div class="addition-grid">
+            <button class="tile" data-kind="mods"><span class="tile-icon"><i data-icon="plug"></i></span><strong>Моды</strong><small></small></button>
+            <button class="tile" data-kind="shaderpacks"><span class="tile-icon purple"><i data-icon="sun"></i></span><strong>Шейдеры</strong><small></small></button>
+            <button class="tile" data-kind="resourcepacks"><span class="tile-icon blue"><i data-icon="texture"></i></span><strong>Ресурс-паки</strong><small></small></button>
+            <button type="button" class="tile" data-home-page="maps"><span class="tile-icon"><i data-icon="world"></i></span><strong>Карты</strong><small></small></button>
+            <button type="button" class="tile" data-home-page="worlds"><span class="tile-icon"><i data-icon="puzzle"></i></span><strong>Датапаки</strong><small></small></button>
+            <button type="button" class="tile" data-home-page="diagnostics"><span class="tile-icon"><i data-icon="pulse"></i></span><strong>Ошибки сборки</strong><small></small></button>
+          </div>
+        </section>
+      </section>
+      <section id="builds" aria-label="Сборки" hidden>
+        <div class="page-head classic-only" id="buildHeading">
+          <h1><span>Мои сборки</span><span>Каталог сборок</span></h1>
+          <div class="actions">
+            <button type="button" class="btn" id="packMine" aria-controls="packLibrary" aria-pressed="true"><i data-icon="back"></i>К списку сборок</button>
+            <button type="button" class="btn" id="packBrowse" aria-controls="packCatalog" aria-pressed="false"><i data-icon="search"></i>Каталог сборок</button>
+          </div>
+        </div>
+        <div class="mod-nav">
+          <div class="search" id="packFilter"><i data-icon="search"></i><input id="query" class="field" type="search" aria-label="Поиск сборок" placeholder="Найти сборку…"></div>
+        </div>
+        <div id="packLibrary">
+          <div class="mod-batch addon-batch" id="buildBatch" hidden>
+            <button type="button" id="buildAll" class="btn pick-all" aria-controls="library" aria-pressed="false">Выбрать все</button>
+            <div class="actions">
+              <button type="button" class="btn" id="onlyFavorites" aria-pressed="false"><i data-icon="star"></i><span>Избранное</span></button>
+              <button type="button" class="btn danger" id="buildDelete" disabled><i data-icon="trash"></i><span>Удалить</span></button>
+            </div>
+          </div>
+          <input type="file" id="buildCoverFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <div id="library"></div>
+          <div id="emptyLibrary" class="empty" hidden>
+            <span role="status">Сборок пока нет. Создай сборку или перетащи сюда файл .mrpack или ZIP-архив сборки BlockHarbor.</span>
+            <button class="btn main" data-create><i data-icon="plus"></i>Новая сборка</button>
+          </div>
+          <p id="nothingFound" class="empty" hidden>По этим условиям сборки не найдены.</p>
+          <div id="buildArchive" class="classic-only">
+            <details id="deletedBuilds" hidden>
+              <summary>Удалённые сборки<span id="deletedCount"></span></summary>
+              <div id="deleted"></div>
+            </details>
+          </div>
+        </div>
+        <div id="packCatalog" hidden>
+          <div class="mod-fields">
+            <div class="search"><i data-icon="search"></i><input id="packQuery" class="field" type="search" maxlength="100" placeholder="Найти сборку" aria-label="Найти сборку"></div>
+            <select id="packLoader" class="field" aria-label="Загрузчик">
+              <option value="">Все загрузчики</option>
+              <option value="vanilla">Vanilla</option>
+              <option value="forge">Forge</option>
+              <option value="neoforge">NeoForge</option>
+              <option value="fabric">Fabric</option>
+            </select>
+            <select id="packGame" class="field" aria-label="Версия Minecraft" title="Версия Minecraft"><option value="">Все версии</option></select>
+            <select id="packOrder" class="field" aria-label="Порядок сортировки">
+              <option value="relevance">По совпадению</option>
+              <option value="downloads">По скачиваниям</option>
+              <option value="updated">По обновлению</option>
+              <option value="newest">Сначала новые</option>
+            </select>
+          </div>
+          <div class="mod-summary">
+            <p id="packResult" role="status"></p>
+            <button class="linkbtn" id="packRetry" hidden><i data-icon="refresh"></i>Повторить</button>
+            <button class="linkbtn" id="packReset" hidden><i data-icon="close"></i>Сбросить фильтры</button>
+          </div>
+          <div id="packHits"></div>
+          <div id="packPages" hidden>
+            <button class="btn" id="packPrev"><i data-icon="back"></i>Назад</button>
+            <span id="packPage"></span>
+            <button class="btn" id="packNext">Далее<i data-icon="arrow"></i></button>
+          </div>
+        </div>
+      </section>
+      <section id="mediaAlbum" aria-labelledby="mediaAlbumTitle" hidden>
+        <div class="page-head" id="mediaHeading">
+          <div><h1 id="mediaAlbumTitle">Скриншоты</h1></div>
+          <div class="actions"><button type="button" class="btn" id="mediaMine"><i data-icon="back"></i>К списку сборок</button></div>
+        </div>
+        <div id="mediaListing">
+          <div class="gallery-controls">
+            <button type="button" class="btn pick-all" id="mediaAll" aria-controls="mediaGrid" aria-pressed="false" disabled>Выбрать все</button>
+            <span id="mediaStatus" role="status"></span>
+            <div class="actions">
+              <button class="btn" id="mediaDelete" disabled><i data-icon="trash"></i><span>Удалить выбранные</span></button>
+              <button class="btn" id="mediaToggle" disabled><i data-icon="folder"></i><span>Удалённые</span></button>
+            </div>
+          </div>
+          <div id="mediaBody">
+            <div class="empty" id="mediaEmpty" role="status"></div>
+            <div class="gallery-grid" id="mediaGrid"></div>
+          </div>
+          <div id="mediaPages" hidden>
+            <button id="mediaPrev" class="tool" aria-label="Назад"><i data-icon="back"></i></button>
+            <span id="mediaPage"></span>
+            <button id="mediaNext" class="tool" aria-label="Далее"><i data-icon="arrow"></i></button>
+          </div>
+        </div>
+        <div id="mediaViewer" hidden>
+          <div class="media-line">
+            <h1 id="mediaViewerTitle" data-user-text dir="auto"></h1>
+            <button id="mediaBack" class="tool" aria-label="Закрыть" title="Закрыть"><i data-icon="close"></i></button>
+          </div>
+          <div id="mediaCanvas"><img id="mediaLarge" alt="" data-user-text></div>
+          <p id="mediaDetails" role="status"></p>
+          <div class="media-line media-navigation">
+            <button type="button" id="mediaOlder" class="btn"><i data-icon="back" aria-hidden="true"></i><span>Назад</span></button>
+            <button type="button" class="btn" id="mediaExport" disabled><i data-icon="download" aria-hidden="true"></i><span>Скачать</span></button>
+            <button type="button" id="mediaNewer" class="btn"><span>Вперёд</span><i data-icon="arrow" aria-hidden="true"></i></button>
+          </div>
+        </div>
+      </section>
+      <section id="contents" class="classic-only" aria-labelledby="contentTitle" hidden>
+        <div class="page-head build-head">
+          <h1><span id="contentTitle" tabindex="0" aria-keyshortcuts="F2 Enter" data-user-text dir="auto"></span></h1>
+          <div class="actions build-actions">
+            <button class="btn" id="backFromView" type="button" hidden><i data-icon="back"></i>К списку сборок</button>
+            <button type="button" class="btn" id="instanceFolder"><i data-icon="folder"></i>Папка сборки</button>
+          </div>
+        </div>
+        <div id="addonTabs" role="group" aria-label="Настройки сборки">
+          <button type="button" data-kind="mods"><b class="tab-label">Моды<span></span></b></button>
+          <button type="button" id="visualShader" data-kind="shaderpacks"><b class="tab-label">Шейдеры<span></span></b></button>
+          <button type="button" id="visualResource" data-kind="resourcepacks"><b class="tab-label">Ресурс-паки<span></span></b></button>
+          <button type="button" data-open-page="maps"><b class="tab-label">Карты<span></span></b></button>
+          <button type="button" data-open-page="worlds"><b class="tab-label">Датапаки<span></span></b></button>
+          <button type="button" data-open-page="diagnostics"><b class="tab-label">Ошибки сборки</b></button>
+        </div>
+      </section>
+      <section id="mods" aria-label="Моды" hidden>
+        <div class="actions addon-actions" id="modTools" hidden>
+          <div class="search"><i data-icon="search"></i><input id="modFilter" type="search" class="field" placeholder="Найти среди установленных" aria-label="Найти установленный мод"></div>
+          <button class="btn" id="modImport"><i data-icon="upload"></i>Загрузить мод</button>
+          <button type="button" id="modBrowse" aria-pressed="false" aria-controls="modCatalog">Скачать мод</button>
+
+        </div>
+        <div id="modIntro" class="empty" hidden>
+          <p role="status"></p>
+          <button class="btn main" data-create><i data-icon="plus"></i>Новая сборка</button>
+        </div>
+        <div id="modWorkspace" hidden>
+          <div id="modLocal">
+            <button class="btn" id="modUndo" aria-haspopup="dialog" hidden><i data-icon="restore"></i><span>Откатить обновление</span></button>
+            <div class="mod-batch addon-batch" id="modBatch" hidden>
+              <button type="button" id="modAll" class="btn pick-all" aria-pressed="false" aria-controls="modRows"><span id="modSelection">Выбрать все</span></button>
+              <div id="modGroup" class="actions">
+                <button class="btn" type="button" id="modEnable" disabled hidden aria-label="Включить"><i data-icon="enableAddon"></i><span>Включить</span></button>
+                <button class="btn" type="button" id="modDisable" disabled aria-label="Выключить"><i data-icon="disableAddon"></i><span>Выключить</span></button>
+                <button class="btn danger" type="button" id="modRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
+              </div>
+            </div>
+            <div id="modRows"></div>
+            <div id="modEmpty" class="empty" hidden>
+              <p role="status"></p>
+              <button class="btn" id="modRetry" hidden><i data-icon="refresh"></i>Повторить</button>
+            </div>
+          </div>
+          <div id="modUpdateView" hidden>
+            <div class="addon-heading">
+              <h2>Обновления модов</h2>
+              <div class="update-actions">
+                <button class="btn" type="button" id="modUpdateBackups" aria-haspopup="dialog"><i data-icon="backup"></i>Копии миров</button>
+                <button class="btn" type="button" id="modUpdateBack" aria-controls="modLocal"><i data-icon="back"></i>К установленным</button>
+              </div>
+            </div>
+            <div class="panel update-panel">
+              <div id="modUpdateSummary" role="status" aria-atomic="true">
+                <h3 id="modUpdateTitle">Обновления с Modrinth</h3>
+                <p id="modUpdateNote" hidden></p>
+              </div>
+              <div class="update-actions update-tools">
+                <select id="modUpdateChannel" class="field" aria-label="Канал обновлений">
+                  <option value="release">Только релизы</option>
+                  <option value="beta">Релизы и бета-версии</option>
+                  <option value="alpha">Все версии, включая альфа</option>
+                </select>
+                <button class="btn" type="button" id="modUpdateCheck"><i data-icon="refresh"></i><span>Проверить ещё раз</span></button>
+              </div>
+            </div>
+            <div class="panel update-panel" id="modUpdateReceipt" hidden>
+              <div>
+                <h3 id="modUpdateLast">Последнее обновление</h3>
+                <p>Откат вернёт моды и зависимости. Миры восстанавливаются отдельно.</p>
+              </div>
+              <button class="btn" type="button" id="modUpdateUndo" aria-haspopup="dialog"><i data-icon="restore"></i>Откатить обновление</button>
+            </div>
+            <div id="modUpdateResults" hidden>
+              <div id="modUpdateBatch" class="mod-batch" hidden>
+                <label><input id="modUpdateAll" type="checkbox" aria-label="Выбрать все обновления"><span id="modUpdateSelection"></span></label>
+                <span id="modUpdateSize"></span>
+                <div class="update-actions">
+                  <button class="btn" type="button" id="modUpdatePlan" aria-haspopup="dialog" disabled>Обновить выбранные</button>
+                  <button class="btn main" type="button" id="modUpdateEvery" aria-haspopup="dialog" disabled>Обновить все</button>
+                </div>
+              </div>
+              <div id="modUpdateRows"></div>
+              <details id="modUpdateSkipped" class="panel" hidden>
+                <summary></summary>
+                <div></div>
+              </details>
+            </div>
+          </div>
+          <div id="modSyncView" hidden></div>
+          <section id="modCatalog" class="addon-catalog" aria-labelledby="modCatalogTitle" hidden>
+            <div class="addon-heading">
+              <h2 id="modCatalogTitle">Каталог модов</h2>
+              <button type="button" class="btn" id="modManage" aria-controls="modLocal"><i data-icon="back"></i>К установленным <span id="modCount"></span></button>
+            </div>
+            <div id="modCatalogFilters" class="mod-fields">
+              <div class="search"><i data-icon="search"></i><input id="modQuery" class="field" type="search" maxlength="100" placeholder="Найти мод" aria-label="Найти мод в каталоге"></div>
+              <select id="modCategory" class="field" aria-label="Категория">
+                <option value="">Все категории</option>
+                <option value="optimization">Оптимизация</option>
+                <option value="utility">Утилиты</option>
+                <option value="library">Библиотеки</option>
+                <option value="adventure">Приключения</option>
+                <option value="decoration">Декор</option>
+                <option value="equipment">Снаряжение</option>
+                <option value="food">Еда</option>
+                <option value="magic">Магия</option>
+                <option value="mobs">Мобы</option>
+                <option value="storage">Хранение</option>
+                <option value="technology">Технологии</option>
+                <option value="worldgen">Генерация мира</option>
+              </select>
+              <select id="modOrder" class="field" aria-label="Порядок сортировки">
+                <option value="relevance">По совпадению</option>
+                <option value="downloads">По скачиваниям</option>
+                <option value="updated">По обновлению</option>
+                <option value="newest">Сначала новые</option>
+              </select>
+            </div>
+            <div class="mod-summary">
+              <p id="modResult" role="status"></p>
+              <button class="linkbtn" id="modTryAgain" hidden><i data-icon="refresh"></i>Повторить</button>
+            </div>
+            <div id="modHits"></div>
+            <div id="modPages" class="mod-pages" hidden>
+              <button class="btn" id="modPrev"><i data-icon="back"></i>Назад</button>
+              <span id="modPage"></span>
+              <button class="btn" id="modNext">Далее<i data-icon="arrow"></i></button>
+            </div>
+            <section id="modVersions" class="addon-versions" hidden>
+              <label id="modVersionLabel">Версия мода<select class="field" id="modVersion"></select></label>
+              <p id="modChannelHint" role="status"></p>
+            </section>
+          </section>
+        </div>
+      </section>
+      <section id="visual" aria-label="Ресурс-паки и шейдеры" hidden>
+        <div class="actions addon-actions" id="visualTools" hidden>
+          <div class="search"><i data-icon="search"></i><input id="visualFilter" type="search" class="field" placeholder="Найти среди установленных" aria-label="Найти среди установленных"></div>
+          <button class="btn" id="visualAdd" aria-haspopup="dialog"><i data-icon="upload"></i>Загрузить ресурс-пак</button>
+          <button type="button" id="visualBrowse" aria-controls="visualCatalog" aria-pressed="false"><i data-icon="search"></i>Скачать ресурс-пак</button>
+        </div>
+        <div id="visualIntro" class="empty" hidden>
+          <p role="status"></p>
+          <button class="btn main" data-create><i data-icon="plus"></i>Новая сборка</button>
+        </div>
+        <div id="visualWorkspace" hidden>
+          <div id="visualInfo">
+            <div>
+              <p id="visualWarning" role="status"></p>
+            </div>
+          </div>
+          <div id="visualInstalled">
+            <div class="mod-batch addon-batch" id="visualBatch" hidden>
+              <button type="button" id="visualAll" class="btn pick-all" aria-pressed="false" aria-controls="visualRows"><span id="visualSelection">Выбрать все</span></button>
+              <div id="visualGroup" class="actions">
+                <button class="btn" type="button" id="visualEnable" disabled hidden aria-label="Включить"><i data-icon="enableAddon"></i><span>Включить</span></button>
+                <button class="btn" type="button" id="visualDisable" disabled aria-label="Выключить"><i data-icon="disableAddon"></i><span>Выключить</span></button>
+                <button class="btn danger" type="button" id="visualRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
+              </div>
+            </div>
+            <div id="visualRows"></div>
+            <div class="empty" id="visualEmpty" hidden>
+              <p role="status"></p>
+              <button class="btn" id="visualReset" hidden><i data-icon="close"></i>Сбросить фильтры</button>
+              <button class="btn" id="visualRetry" hidden><i data-icon="refresh"></i>Повторить</button>
+            </div>
+          </div>
+          <section id="visualCatalog" class="addon-catalog" aria-labelledby="visualCatalogTitle" hidden>
+            <div class="addon-heading">
+              <h2 id="visualCatalogTitle">Каталог ресурс-паков</h2>
+              <button type="button" class="btn" id="visualMine" aria-controls="visualInstalled"><i data-icon="back"></i>К установленным</button>
+            </div>
+            <div id="visualCatalogFilters" class="mod-fields">
+              <div class="search"><i data-icon="search"></i><input id="visualQuery" type="search" class="field" maxlength="100" placeholder="Найти ресурс-пак" aria-label="Найти ресурс-пак"></div>
+              <select id="visualCategory" class="field" aria-label="Категория"></select>
+              <select id="visualOrder" class="field" aria-label="Сортировка">
+                <option value="relevance">По совпадению</option>
+                <option value="downloads">По скачиваниям</option>
+                <option value="updated">По обновлению</option>
+                <option value="newest">Сначала новые</option>
+              </select>
+            </div>
+            <div class="mod-summary">
+              <p id="visualResult" role="status"></p>
+              <button class="linkbtn" id="visualTryAgain" hidden><i data-icon="refresh"></i>Повторить</button>
+              <button class="linkbtn" id="visualClear" hidden><i data-icon="close"></i>Сбросить фильтры</button>
+            </div>
+            <div id="visualHits"></div>
+            <div id="visualPages" class="mod-pages" hidden>
+              <button class="btn" id="visualPrev"><i data-icon="back"></i>Назад</button>
+              <span id="visualPage"></span>
+              <button class="btn" id="visualNext">Далее<i data-icon="arrow"></i></button>
+            </div>
+            <section id="visualVersions" class="addon-versions" hidden>
+              <label id="visualVersionLabel">Версия для установки<select class="field" id="visualVersion"></select></label>
+              <p id="visualChannel" role="status"></p>
+            </section>
+          </section>
+        </div>
+      </section>
+      <section id="identity" hidden>
+        <div class="page-head"><h1>Профиль</h1></div>
+        <div id="characterCard" class="panel side-panel" hidden>
+          <div class="skin-stage" id="skinStage">
+            <div id="characterEmpty"><i data-icon="user"></i><small>Предпросмотр скина</small></div>
+            <div id="characterPreview" hidden></div>
+            <div class="skin-controls" hidden>
+              <button type="button" class="btn" id="skinWalk" aria-pressed="false"><i data-icon="play"></i><span>Ходьба</span></button>
+              <button type="button" class="btn" id="skinLayer" aria-pressed="true"><i data-icon="layers"></i><span>Слой</span></button>
+            </div>
+          </div>
+          <div class="character-fields">
+            <div class="profile-heading"><h3>Мой персонаж</h3>
+              <div class="character-tools">
+                <button type="button" id="pickSkin" class="btn" aria-haspopup="dialog"><i data-icon="image"></i>Выбрать скин игрока</button>
+                <button type="button" id="pickCape" class="btn" aria-haspopup="dialog" disabled><i data-icon="shirt"></i>Выбрать плащ</button>
+                <button type="button" id="resetAppearance" class="btn" aria-label="Сбросить скин и плащ" hidden disabled><i data-icon="trash"></i></button>
+              </div>
+            </div>
+            <label for="nick">Ник в игре
+              <input id="nick" class="field" maxlength="64" required pattern="[A-Za-z0-9_]{3,16}" spellcheck="false" autocomplete="off" placeholder="Твой ник" dir="ltr" aria-describedby="profileSaveStatus">
+            </label>
+            <div class="character-shape">
+              <span id="characterModelLabel">Модель скина</span>
+              <div id="characterModel" role="group" aria-labelledby="characterModelLabel">
+                <button type="button" class="btn" id="skinClassic" value="classic" aria-pressed="true" disabled>Classic · широкие руки</button>
+                <button type="button" class="btn" id="skinSlim" value="slim" aria-pressed="false" disabled>Slim · узкие руки</button>
+              </div>
+            </div>
+            <p id="profileSaveStatus" class="note" role="status" aria-live="polite" hidden></p>
+            <small class="note" id="skinTurnHint">Перетащи PNG со скином в окно персонажа, чтобы примерить его. Вращай модель мышью или стрелками, меняй масштаб колёсиком. Нажми «Слой», чтобы скрыть или показать верхнюю одежду. Home вернёт исходный вид.</small>
+          </div>
+        </div>
+      </section>
+      <section id="skins" aria-label="Гардероб" hidden></section>
+      <section id="coop" aria-labelledby="networkPlay" hidden></section>
+      <section id="diagnostics" aria-label="Ошибки сборки" hidden>
+        <section id="buildErrorsPanel">
+          <div class="build-errors-heading" hidden>
+            <h2>Ошибки</h2>
+            <div class="actions">
+              <button class="btn" id="diagExport" hidden disabled title="Сохранить отчёт об ошибках в папку «Загрузки»"><i data-icon="upload"></i>Выгрузить</button>
+              <button class="btn" id="diagClear" hidden disabled><i data-icon="trash"></i>Очистить</button>
+            </div>
+          </div>
+          <div id="diagRecords" data-error-list aria-live="polite"></div>
+        </section>
+      </section>
+      <section id="maps" aria-label="Карты" hidden>
+        <div class="addon-heading" id="mapCatalogHeading" hidden>
+          <h2 id="mapCatalogTitle">Каталог карт</h2>
+          <button type="button" class="btn" id="mapManage" aria-controls="mapRows"><i data-icon="back"></i>К установленным</button>
+        </div>
+        <div class="actions addon-actions" id="mapTools">
+          <div class="search"><i data-icon="search"></i><input id="mapSearch" type="search" class="field" maxlength="100" placeholder="Найти мир" aria-label="Найти мир"></div>
+          <button type="button" class="btn" id="mapAdd"><i data-icon="plus"></i>Загрузить карту</button>
+          <button type="button" class="btn main" id="mapBrowse" aria-controls="mapRows"><i data-icon="search"></i>Скачать карту</button>
+          <button type="button" class="btn" id="mapCurse" aria-controls="mapRows" hidden>CurseForge</button>
+          <select class="field" id="mapFilter" aria-label="Категория" hidden>
+            <option value="">Все категории</option>
+            <option value="survival">Выживание</option>
+            <option value="parkour">Паркур</option>
+            <option value="adventure">Приключения</option>
+          </select>
+        </div>
+        <div id="cfFilters" hidden>
+          <select class="field" id="cfCategory" aria-label="Категория"><option value="0">Все категории</option></select>
+          <select class="field" id="cfVersion" aria-label="Версия Minecraft"><option value="current"></option></select>
+          <select class="field" id="cfOrder" aria-label="Сортировка">
+            <option value="1">По совпадению</option>
+            <option value="2">По популярности</option>
+            <option value="6">По загрузкам</option>
+            <option value="3">По дате обновления</option>
+            <option value="4">По названию</option>
+          </select>
+        </div>
+        <div id="cfFeedback" role="status" hidden><span></span><button type="button" class="btn" id="cfRetry" hidden>Повторить</button></div>
+        <div class="mod-batch addon-batch" id="mapBatch" hidden>
+          <button type="button" id="mapAll" class="btn pick-all" aria-pressed="false" aria-controls="mapRows"><span id="mapSelection">Выбрать все</span></button>
+          <div id="mapGroup" class="actions">
+            <button class="btn danger" type="button" id="mapRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
+          </div>
+        </div>
+        <div id="mapRows"></div>
+        <div id="cfPager" hidden>
+          <button class="btn" type="button" id="cfBack" aria-label="Предыдущая страница"><i data-icon="back"></i></button>
+          <span id="cfPage"></span>
+          <button class="btn" type="button" id="cfNext" aria-label="Следующая страница"><i data-icon="arrow"></i></button>
+        </div>
+        <div id="mapUndo" role="status" hidden></div>
+        <div id="mapStatus" class="empty" role="status" hidden><p></p></div>
+      </section>
+      <section id="worlds" aria-label="Датапаки" hidden>
+        <div id="worldList">
+          <div id="dataTarget" hidden>
+            <label for="dataWorld"><select aria-label="Миры" class="field" id="dataWorld"></select></label>
+            <div class="actions addon-actions" id="dataTools">
+              <button type="button" class="btn" id="dataAdd" disabled><i data-icon="upload"></i>Загрузить датапак</button>
+              <button type="button" class="btn main" id="dataBrowse" aria-controls="dataCatalog"><i data-icon="search"></i>Скачать датапак</button>
+            </div>
+            <small id="dataWorldInfo" hidden></small>
+          </div>
+          <div id="dataInstalled">
+            <div class="mod-batch addon-batch" id="dataBatch" hidden>
+              <button type="button" id="dataAll" class="btn pick-all" aria-pressed="false" aria-controls="dataRows"><span id="dataSelection">Выбрать все</span></button>
+              <div id="dataGroup" class="actions">
+                <button class="btn" type="button" id="dataEnable" disabled hidden aria-label="Включить"><i data-icon="enableAddon"></i><span>Включить</span></button>
+                <button class="btn" type="button" id="dataDisable" disabled aria-label="Выключить"><i data-icon="disableAddon"></i><span>Выключить</span></button>
+                <button class="btn danger" type="button" id="dataRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
+              </div>
+            </div>
+            <div id="dataRows"></div>
+            <div class="empty" id="worldStatus" role="status"><p></p></div>
+          </div>
+          <section id="dataCatalog" class="addon-catalog" aria-labelledby="dataCatalogTitle" hidden>
+            <div class="addon-heading">
+              <h2 id="dataCatalogTitle">Каталог датапаков</h2>
+              <button type="button" class="btn" id="dataManage" aria-controls="dataInstalled"><i data-icon="back"></i>К установленным</button>
+            </div>
+            <div id="dataCatalogFilters" class="mod-fields">
+              <div class="search"><i data-icon="search"></i><input id="dataQuery" class="field" type="search" maxlength="100" placeholder="Найти датапак" aria-label="Найти датапак в каталоге"></div>
+              <select id="dataCategory" class="field" aria-label="Категория">
+                <option value="">Все категории</option>
+                <option value="optimization">Оптимизация</option>
+                <option value="utility">Утилиты</option>
+                <option value="adventure">Приключения</option>
+                <option value="decoration">Декор</option>
+                <option value="equipment">Снаряжение</option>
+                <option value="food">Еда</option>
+                <option value="magic">Магия</option>
+                <option value="mobs">Мобы</option>
+                <option value="storage">Хранение</option>
+                <option value="technology">Технологии</option>
+                <option value="worldgen">Генерация мира</option>
+              </select>
+              <select id="dataOrder" class="field" aria-label="Порядок сортировки">
+                <option value="relevance">По совпадению</option>
+                <option value="downloads">По скачиваниям</option>
+                <option value="updated">По обновлению</option>
+                <option value="newest">Сначала новые</option>
+              </select>
+            </div>
+            <div class="mod-summary">
+              <p id="dataResult" role="status"></p>
+              <button class="linkbtn" id="dataTryAgain" hidden><i data-icon="refresh"></i>Повторить</button>
+            </div>
+            <div id="dataHits"></div>
+            <div id="dataPages" class="mod-pages" hidden>
+              <button class="btn" id="dataPrev"><i data-icon="back"></i>Назад</button>
+              <span id="dataPage"></span>
+              <button class="btn" id="dataNext">Далее<i data-icon="arrow"></i></button>
+            </div>
+            <section id="dataVersions" class="addon-versions" hidden>
+              <label id="dataVersionLabel">Версия датапака<select class="field" id="dataVersion"></select></label>
+              <p id="dataChannelHint" role="status"></p>
+            </section>
+          </section>
+        </div>
+      </section>
+      <section id="settings" hidden>
+        <div class="page-head"><h1>Настройки</h1></div>
+        <div id="classicConfig">
+          <div class="settings-toolbar">
+            <div class="tabs settings-tabs" role="tablist" aria-label="Разделы настроек">
+              <button id="settingsGeneralTab" role="tab" data-pref-tab="general" aria-controls="settingsPanel"><i data-icon="settings"></i><span class="tab-label">Основные</span></button>
+              <button id="settingsDownloadsTab" role="tab" data-pref-tab="downloads" aria-controls="settingsPanel"><i data-icon="download"></i><span class="tab-label">Загрузки и обновления</span></button>
+              <button id="settingsSupportTab" role="tab" data-pref-tab="support" aria-controls="settingsPanel"><i data-icon="star"></i><span class="tab-label">Улучшения и поддержка</span></button>
+              <button id="settingsStorageTab" role="tab" data-pref-tab="storage" aria-controls="settingsPanel"><i data-icon="storage"></i><span class="tab-label">Хранилище</span></button>
+            </div>
+          </div>
+          <section id="settingsPanel" role="tabpanel">
+            <div data-pref-panel="general">
+              <div class="settings-grid">
+                <section class="panel stack settings-card launch-settings">
+                  <h3>Запуск Minecraft</h3>
+                  <div class="launch-fields">
+                    <div class="language-setting"><label for="uiLanguage">Язык</label><select class="field" id="uiLanguage" aria-label="Язык интерфейса"></select></div>
+                    <div class="memory-setting">
+                      <label for="ram">Оперативная память</label>
+                      <div class="memory-field field">
+                        <input id="ram" type="range" min="1024" max="6144" step="1024" value="6144">
+                        <output id="ramValue" for="ram"></output>
+                        <button id="ramReset" type="button" aria-label="Вернуть рекомендуемый объём памяти"><i data-icon="refresh"></i></button>
+                      </div>
+                    </div>
+                    <div class="resolution-setting">
+                      <label for="windowResolution">Разрешение окна</label>
+                      <select id="windowResolution" class="field">
+                        <option value="auto">Автоматически</option>
+                        <option value="854x480">854 × 480</option>
+                        <option value="1024x768">1024 × 768</option>
+                        <option value="1280x720">1280 × 720</option>
+                        <option value="1366x768">1366 × 768</option>
+                        <option value="1600x900">1600 × 900</option>
+                        <option value="1920x1080">1920 × 1080</option>
+                        <option value="2560x1440">2560 × 1440</option>
+                        <option value="3440x1440">3440 × 1440</option>
+                        <option value="3840x2160">3840 × 2160</option>
+                        <option value="manual">Своё разрешение</option>
+                      </select>
+                    </div>
+                    <div id="windowDimensions" hidden>
+                      <input id="windowWidth" class="field" type="number" min="640" max="16384" required aria-label="Ширина" value="1280">
+                      <span aria-hidden="true">×</span>
+                      <input id="windowHeight" class="field" type="number" min="360" max="8640" required aria-label="Высота" value="720">
+                    </div>
+                  </div>
+                </section>
+                <section class="panel stack settings-card appearance-settings">
+                  <div class="actions appearance-actions">
+                    <h3 id="appearanceHeading">Оформление</h3>
+                    <button type="button" class="btn" id="exportTheme" aria-label="Выгрузить оформление" aria-haspopup="dialog"><i data-icon="upload" aria-hidden="true"></i></button>
+                    <button type="button" class="btn" id="importTheme" aria-label="Загрузить оформление" aria-haspopup="dialog"><i data-icon="download" aria-hidden="true"></i></button>
+                  </div>
+                  <div id="paintStatus" role="status" hidden></div>
+                  <div class="appearance-colors"></div>
+                  <div class="appearance-options" role="group" aria-labelledby="appearanceHeading">
+                    <label for="typeScale">Масштаб текста<select id="typeScale" class="field"><option>85%</option><option>90%</option><option>100%</option><option>110%</option><option>120%</option><option>130%</option><option>150%</option></select></label>
+                    <label for="uiFont">Шрифт текста<select class="field" id="uiFont"><option value="">По умолчанию</option></select></label>
+                    <label for="sidebarArt">Пейзаж боковой панели<select class="field" id="sidebarArt"><option value="show">Показать</option><option value="hide">Скрыть</option></select></label>
+                    <button type="button" class="btn" id="resetPaint" aria-describedby="appearanceHeading"><i data-icon="refresh"></i>По умолчанию</button>
+                  </div>
+                </section>
+              </div>
+              <div id="seasonChoices"><div id="themes"></div></div>
+              
+            </div>
+            <div data-pref-panel="downloads" hidden>
+              <section id="maintEmbedded" class="panel" aria-label="Обновление лаунчера">
+                <div id="maintBody" tabindex="-1">
+                  <p id="maintStatus" role="status" hidden></p>
+                  <button id="maintRetry" class="btn" hidden><i data-icon="refresh"></i>Повторить</button>
+                  <div id="maintContent" hidden>
+                    <div class="maint-auto-place">
+                      <label class="maint-opt updater-auto-control" for="maintAutomatic">
+                        <span><strong>Автоматически обновлять BlockHarbor</strong></span>
+                        <input id="maintAutomatic" aria-describedby="updateExplanation" type="checkbox" role="switch">
+                      </label>
+                      <p class="switch-explanation" id="updateExplanation">При запуске лаунчер проверяет подпись локального пакета обновления и устанавливает его, если он подходит.</p>
+                    </div>
+                    <p id="maintNotice" role="status" hidden></p>
+                  </div>
+                </div>
+              </section>
+              <section class="panel" id="starterPanel">
+                <label class="maint-opt" for="starterToggle">
+                  <strong>Добавить пакет оптимизации сборки</strong>
+                  <input id="starterToggle" aria-describedby="starterExplanation" type="checkbox" role="switch">
+                </label>
+                <p class="switch-explanation" id="starterExplanation">При создании сборки добавим совместимые моды для повышения FPS и снижения нагрузки. Состав зависит от версии и загрузчика. Для Vanilla пакет не нужен.</p>
+              </section>
+              <section class="panel install-dir" aria-labelledby="installDirLabel">
+                <label id="installDirLabel" for="installationDirectory">Директория</label>
+                <input class="field" id="installationDirectory" type="text" readonly spellcheck="false" dir="ltr" value="—">
+                <button type="button" class="btn" id="changeDirectory">Поменять директорию</button>
+                <p id="directoryStatus" role="status" hidden></p>
+              </section>
+              <section id="transferPanel" class="panel transfer-panel" aria-labelledby="transfersHeading">
+                <div class="transfer-heading">
+                  <h2 id="transfersHeading">Загрузки</h2>
+                </div>
+                <div id="transferList"><p>Проверяем обновления BlockHarbor…</p></div>
+              </section>
+
+            </div>
+            <div data-pref-panel="support" hidden>
+              <div class="support-grid">
+                <section class="panel support-card"><h3><i data-icon="share"></i>Предложить улучшение</h3><p>Есть идея для BlockHarbor? Напиши мне в Telegram.</p><button class="btn" id="openTelegram">Написать DedTimon <i data-icon="link"></i></button></section>
+                <section class="panel support-card"><h3><i data-icon="layers"></i>Мои работы</h3><p>Другие проекты, дизайн и разработки — на моём сайте.</p><button class="btn" id="openWebsite">Открыть сайт <i data-icon="link"></i></button></section>
+              </div>
+              <section class="panel" id="communityBoard" aria-labelledby="communityHeading">
+                <h3 id="communityHeading">Лидеры сообщества</h3>
+                <p>Спасибо за идеи, тестирование и помощь в развитии BlockHarbor.</p>
+                <ol id="communityRanks" data-user-text translate="no"></ol>
+              </section>
+            </div>
+            <div id="storagePanel" data-pref-panel="storage" hidden>
+              <section class="panel" aria-labelledby="storageHeading">
+                <div class="storage-heading">
+                  <h3 id="storageHeading">Место на диске</h3>
+                  <div class="storage-volume" id="storageVolume" hidden>
+                    <span>Свободно</span>
+                    <strong id="storageFree"></strong>
+                    <span>/</span>
+                    <span id="storageCapacity"></span>
+                  </div>
+                </div>
+                <progress id="storageMeter" aria-label="Занято на диске" hidden></progress>
+                <dl class="storage-overview">
+                  <div><dt>Данные BlockHarbor</dt><dd id="storageTotal">—</dd></div>
+                  <div><dt>Сборки <span id="storageCount"></span></dt><dd id="storageInstances">—</dd></div>
+                  <div><dt>Можно освободить</dt><dd id="storageReclaim">—</dd></div>
+                </dl>
+                <div class="storage-notices" role="status" aria-atomic="true">
+                  <p id="storageStatus" hidden></p>
+                  <p id="storageSkipped" hidden></p>
+                  <p id="storageLocked" hidden>Заверши игру, закрой лобби и дождись окончания загрузок. Данные обновятся автоматически.</p>
+                </div>
+              </section>
+              <section class="panel" aria-labelledby="storageMaintenance">
+                <h3 id="storageMaintenance">Безопасная очистка</h3>
+                <div class="storage-list">
+                  <div class="storage-row">
+                    <span id="storageCacheLabel"><i data-icon="archive"></i>Кэш загрузок и значков</span>
+                    <strong id="storageCacheSize">—</strong>
+                    <button class="btn" id="storageCache" aria-describedby="storageCacheLabel storageCacheSize" disabled>Очистить</button>
+                  </div>
+                  <div class="storage-row">
+                    <span id="storageRuntimesLabel"><i data-icon="coffee"></i>Неиспользуемые версии Java и библиотеки</span>
+                    <strong id="storageRuntimesSize">—</strong>
+                    <button class="btn" id="storageRuntimes" aria-describedby="storageRuntimesLabel storageRuntimesSize" disabled>Очистить</button>
+                  </div>
+                  <div class="storage-row">
+                    <span id="storageLogsLabel"><i data-icon="history"></i>Журналы сбоев</span>
+                    <strong id="storageLogsSize">—</strong>
+                    <button class="btn" id="storageLogs" aria-describedby="storageLogsLabel storageLogsSize" disabled>Очистить</button>
+                  </div>
+                </div>
+              </section>
+              <section class="panel storage-removal" aria-labelledby="storageRemoval">
+                <h3 id="storageRemoval">Удаление</h3>
+                <div class="storage-list">
+                  <div class="storage-row">
+                    <p id="storageInstaller">Деинсталлятор доступен после установки BlockHarbor для Windows.</p>
+                    <button id="removeDev" class="btn danger" aria-haspopup="dialog" disabled><i data-icon="trash"></i>Удалить BlockHarbor</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+    <dialog id="storageDialog" class="bh-dialog" aria-labelledby="storageDialogTitle" aria-describedby="storageWarning">
+      <div class="dialog-top">
+        <h2 id="storageDialogTitle">Удалить BlockHarbor?</h2>
+        <button type="button" class="tool" aria-label="Закрыть" id="storageClose"><i data-icon="close"></i></button>
+      </div>
+      <p id="storageWarning">Откроется деинсталлятор. В нём можно сохранить сборки и настройки.</p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" id="storageCancel" autofocus>Отмена</button>
+        <button class="btn danger" type="button" id="storageConfirm">Открыть</button>
+      </div>
+    </dialog>
+    <div id="importIssue" role="alert" hidden></div>
+    <section id="task" aria-label="Текущая операция" hidden>
+      <button id="downloadToggle" data-download-toggle type="button" aria-expanded="true" aria-controls="downloadProgressBody" aria-label="Скрыть загрузки" hidden></button>
+      <div id="downloadProgressBody">
+        <div class="task-info">
+          <div class="task-label"><strong id="stage" role="status"></strong>
+            <div class="download-progress-heading">
+              <strong><span id="downloadTitle" hidden></span><span id="taskName"></span></strong>
+              <strong id="downloadPercent" data-download-percent hidden></strong>
+            </div>
+            <span id="metric"></span><span id="workCount" role="status" hidden></span>
+          </div>
+          <progress id="progress" aria-labelledby="stage" aria-describedby="metric" max="1"></progress>
+          <p id="playingHint" hidden>Можно закрыть лаунчер. Игра продолжит работать.</p>
+        </div>
+        <button type="button" id="sessionTask" class="btn" aria-haspopup="dialog" hidden>Окна игры</button>
+        <button id="cancel" type="button" class="btn" aria-label="Отменить" title="Отменить"><i data-icon="close"></i>Отменить</button>
+      </div>
+    </section>
+    <span id="message" class="silent-status" role="status"></span>
+    <dialog id="inbox" class="bh-dialog" aria-labelledby="alertsTitle">
+      <div class="dialog-top"><h2 id="alertsTitle">История уведомлений</h2><button class="tool" data-close-box type="button" aria-label="Закрыть"><i data-icon="close"></i></button></div>
+      <div id="notices"></div>
+      <button type="button" id="clearAlerts" class="btn">Очистить</button>
+    </dialog>
+
+    <dialog id="packPlan" class="pack-dialog" aria-labelledby="packPlanTitle">
+      <form novalidate>
+        <div class="dialog-top">
+          <h2 id="packPlanTitle">Импорт сборки</h2>
+          <button class="tool" type="button" aria-label="Закрыть" data-pack-close><i data-icon="close"></i></button>
+        </div>
+        <div class="pack-body">
+          <label>Название новой сборки
+            <input id="packName" class="field" maxlength="24" autocomplete="off" autofocus spellcheck="false">
+          </label>
+          <div class="pack-summary">
+            <strong id="packTarget"></strong>
+            <p id="packContents"></p>
+          </div>
+          <label class="manual" id="packOptionalLabel" hidden><input type="checkbox" id="packOptional"><span></span></label>
+          <ul id="packWarnings" hidden></ul>
+          <p>Сборка будет создана отдельно. Установи игру на главной.</p>
+        </div>
+        <p class="pack-warning">Моды выполняют код на компьютере. Импортируй сборки только от авторов, которым доверяешь.</p>
+        <div class="dialog-actions">
+          <button class="btn" type="button" data-pack-close>Отмена</button>
+          <button class="btn main" type="submit" id="packConfirm"><i data-icon="download"></i>Импортировать</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="skinDialog" aria-labelledby="skinPrompt"></dialog>
+    <span id="coopPortWarning" class="field-warning-status" role="status"></span>
+    <dialog id="coopDialog" aria-labelledby="coopPrompt"></dialog>
+    <dialog id="syncDialog" aria-labelledby="syncDialogTitle"></dialog>
+    <dialog id="modBackups" aria-labelledby="backupTitle">
+      <div class="dialog-top">
+        <h2 id="backupTitle">Копии миров</h2>
+        <button class="tool" type="button" id="backupClose" aria-label="Закрыть"><i data-icon="close"></i></button>
+      </div>
+      <p id="backupHint">Перед обновлением модов здесь сохраняются копии миров.</p>
+      <div id="backupRows"></div>
+      <div id="backupReview" hidden>
+        <strong id="backupWorld" data-user-text dir="auto"></strong>
+        <p id="backupAdvice"></p>
+      </div>
+      <p role="status" id="backupState" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="backupFolder"><i data-icon="folder"></i>Открыть папку копий</button>
+        <button type="button" class="btn" id="backupBack" hidden>Назад</button>
+        <button type="button" class="btn main" id="backupApply" hidden>Восстановить</button>
+      </div>
+    </dialog>
+    <dialog id="modPlan" aria-labelledby="modPlanTitle">
+      <div class="dialog-top">
+        <h2 id="modPlanTitle"></h2>
+        <button class="tool" aria-label="Закрыть" data-mod-dismiss><i data-icon="close"></i></button>
+      </div>
+      <p class="mod-destination"></p>
+      <div id="modReview" tabindex="0">
+        <section id="modWarnings" hidden><h3>Обрати внимание</h3><ul></ul></section>
+        <div id="modChanges"></div>
+        <section id="modOptional" hidden><h3>Необязательные зависимости</h3><p>Они не установятся автоматически.</p><ul></ul></section>
+        <p id="modAdvice"></p>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" id="modDismiss" data-mod-dismiss autofocus>Отмена</button>
+        <button class="btn main" id="modConfirm">Применить</button>
+      </div>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editorTitle">
+      <form novalidate>
+        <div class="dialog-top">
+          <h2 id="editorTitle">Новая сборка</h2>
+          <button class="tool" type="button" data-dismiss aria-label="Закрыть"><i data-icon="close"></i></button>
+        </div>
+        <label><span id="editorLabel">Название сборки</span>
+          <input id="name" aria-describedby="nameWarning" class="field" maxlength="24" autocomplete="off" spellcheck="false" autofocus placeholder="Например, Выживание">
+        </label>
+        <span id="nameWarning" class="field-warning-status" role="status"></span>
+        <div id="versions">
+          <div class="pair">
+            <label id="versionScope" hidden>Тип версии
+              <select id="versionType" class="field">
+                <option value="release">Релизы</option>
+                <option value="snapshot">Снапшоты</option>
+                <option value="old_beta">Бета</option>
+                <option value="old_alpha">Альфа</option>
+              </select>
+            </label>
+          <label id="editorLoader">Загрузчик
+            <select id="loader" class="field">
+              <option value="vanilla">Vanilla</option>
+              <option value="forge">Forge</option>
+              <option value="neoforge">NeoForge</option>
+              <option value="fabric">Fabric</option>
+            </select>
+          </label>
+            <label>Версия Minecraft<select id="game" class="field"></select></label>
+            <label id="loaderField">Версия загрузчика<select id="loaderVersion" class="field"></select></label>
+          </div>
+          <p id="loaderHint" role="status"></p>
+          <button type="button" class="linkbtn" id="buildVanillaChoice" hidden>Выбрать Vanilla</button>
+
+        </div>
+        <button type="button" class="linkbtn" id="retryCatalog" hidden><i data-icon="refresh"></i>Загрузить версии ещё раз</button>
+        <div class="dialog-actions">
+          <button class="btn" type="button" data-dismiss>Отмена</button>
+          <button class="btn main" id="save" type="submit">Создать</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

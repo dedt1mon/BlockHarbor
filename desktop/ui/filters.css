@@ -1,0 +1,85 @@
+/* Size the filters against the available panel, including sidebar and text scale.
+   Equal grid tracks keep the controls stable when a selection changes. */
+:is(#packCatalog, #modCatalog, #visualCatalog, #dataCatalog) {
+  container: catalog / inline-size;
+}
+#maps { container-name: catalog; }
+
+#packCatalog > .mod-fields,
+.addon-catalog > .mod-fields,
+#maps #cfFilters,
+.map-browser #maps #mapTools {
+  display: grid;
+  align-items: center;
+  gap: var(--action-gap);
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+}
+#packCatalog > .mod-fields {
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+}
+#maps #cfFilters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.map-browser #maps #mapTools .btn {
+  min-width: 0;
+  min-height: var(--control-height);
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:is(#modCatalog, #visualCatalog, #dataCatalog).addon-catalog .mod-fields > select.field,
+#packCatalog .mod-fields > select.field,
+#packCatalog .mod-fields > #packGame,
+#maps #mapFilter {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@container catalog (width < max(830px, 58rem)) {
+  #packCatalog > .mod-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #packCatalog > .mod-fields .search {
+    grid-column: 1 / -1;
+  }
+}
+/* With no source switch, let the search fill the two left tracks.
+   When the remote shelf is open, line up with its three filters below. */
+@container catalog (width >= max(650px, 46rem)) {
+  .map-browser #maps #mapTools:has(#mapCurse[hidden], #mapFilter[hidden]) .search {
+    grid-column: span 2;
+  }
+  .map-browser #maps #mapTools:has(#mapFilter[hidden]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container catalog (width < max(650px, 46rem)) {
+  .addon-catalog > .mod-fields,
+  .map-browser #maps #mapTools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .addon-catalog > .mod-fields .search,
+  .map-browser #maps #mapTools:has(#mapFilter:not([hidden])):has(#mapCurse:not([hidden])) .search {
+    grid-column: 1 / -1;
+  }
+}
+@container catalog (width < max(575px, 40rem)) {
+  #packCatalog > .mod-fields,
+  #maps #cfFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #packCatalog > .mod-fields .search {
+    grid-column: auto;
+  }
+  #maps #cfOrder { grid-column: 1 / -1; }
+}
+@container catalog (width < max(380px, 27rem)) {
+  #packCatalog > .mod-fields,
+  .addon-catalog > .mod-fields,
+  #maps #cfFilters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container catalog (width < max(350px, 23rem)) {
+  .map-browser #maps #mapTools { grid-template-columns: minmax(0, 1fr); }
+}

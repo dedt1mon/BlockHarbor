@@ -1,0 +1,279 @@
+/* Classic home follows the 3.0.1 window hierarchy. No animation touches
+   the title, canvas or counters, even when live values arrive out of order. */
+html[data-layout=classic] #windowBar .window-caption {visibility:visible}
+html[data-layout=classic] header {height:78px;margin-bottom:28px}
+html[data-layout=classic] header .crumb {min-width:0;gap:12px}
+html[data-layout=classic] header .crumb > span {display:inline}
+html[data-layout=classic] .appversion {margin-top:0;padding-top:16px}
+html[data-layout=classic] aside {padding-block:32px 17px}
+html[data-layout=classic] aside .nav {
+  font-size:1rem;
+  line-height:1.35;
+  gap:clamp(8px,calc(23px - .65rem),13px);
+  margin:4px 0;
+  padding:13px clamp(7px,calc(31px - 1.05rem),15px);
+}
+aside .nav > i {flex:none}
+aside .nav > .tab-label {overflow-wrap:anywhere}
+@media (min-width:721px) and (max-width:1030px) {
+  html[data-layout=classic] aside .nav {gap:8px;padding-inline:7px}
+}
+html[data-layout=classic] .top-tools {gap:12px}
+html[data-layout=classic] #accountChip {
+  display:flex;align-items:center;gap:12px;font-size:.867rem;font-weight:400;line-height:normal;
+  padding:6px 9px 6px 5px;border:0;border-radius:20px;background:none;color:var(--text);min-height:0;
+}
+html[data-layout=classic] #accountChip:hover {background:var(--card2)}
+#accountChip i {width:27px;height:27px;border-radius:8px;color:var(--lime);background:var(--nav-fill);border:1px solid var(--nav-border)}
+#accountChip i svg {width:15px}
+html[data-layout=classic] main:has(> #home:not([hidden])) {
+  padding:clamp(16px,2.5vw,38px);
+}
+#homeHeading h1, #additionPanel .section-head h2 {line-height:1.3}
+html[data-layout=classic] #homeHeading {margin:0 0 var(--heading-gap);gap:var(--space-3)}
+#homeHeading .actions {justify-content:end}
+/* base-select otherwise sizes itself to the selected option. Switching from
+   a short name to a long one must not wrap the actions or move the hero. */
+#homeHeading #homeBuild {width:285px;min-width:0;max-width:100%;margin:0;padding-block:9px;font-size:.867rem;font-weight:550;overflow:hidden;text-overflow:ellipsis}
+header .actions:has(#homeBuild) {min-width:0;max-width:100%}
+header #homeBuild {min-width:0;overflow:hidden}
+#homeBuild > button {
+  all:unset;display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+html[data-layout=classic] #home .hero {
+  --hero-inset:clamp(16px,2.5vw,32px);min-height:276px;
+}
+#homeScreen.welcome-panel {
+  width:100%;padding:clamp(20px,3vw,32px);border:1px solid var(--line);border-radius:18px;
+  background:radial-gradient(ellipse at 10% 0,var(--selection-fill),transparent 75%),var(--card);color:var(--panel-text);
+}
+html[data-layout=classic] #home #homeScreen .hero.welcome {
+  min-height:0;height:clamp(104px,15vw,184px);margin-bottom:20px;
+  border-radius:12px;isolation:isolate
+}
+html[data-layout=classic] #homeScreen .hero.welcome::before,
+html[data-layout=classic] #homeScreen .hero.welcome .hero-body {display:none}
+#classicWelcome h2 {color:var(--welcome-ink,#fff);margin-bottom:16px;font-size:clamp(1.6rem,3vw,2.533rem);letter-spacing:-.035em;line-height:1.15}
+#classicWelcome p {font-size:1.067rem;line-height:1.65;color:var(--welcome-ink,#fff)}
+#classicWelcome p+p {margin-top:16px}
+html[data-layout=classic] #home .hero-body {max-width:72%;min-width:0;padding:var(--hero-inset)}
+html[data-layout=classic] #home .hero-body .actions {gap:var(--space-4) 24px;margin-top:24px}
+html[data-layout=classic] #home .hero-body .tags {line-height:1.5}
+html[data-layout=classic] #home .hero-body .btn {padding:11px 15px;min-height:var(--control-height);font-size:.8667rem}
+html[data-layout=classic] #home .hero-body .btn i svg {width:16px;height:16px}
+html[data-layout=classic] #home #play {min-width:115px}
+#home #play:not([hidden]) {display:inline-grid;grid-template-columns:minmax(0,auto);gap:0}
+#home #play .play-caption {
+  display:flex;gap:8px;align-items:center;justify-content:center;min-width:0
+}
+/* The hidden sizing text has no line box or accessible name. */
+#home #play[data-captions]::after {
+  content:attr(data-captions);white-space:pre;visibility:hidden;pointer-events:none;
+  height:0;overflow:hidden;padding-inline-start:26px
+}
+#home .hero-body {min-width:0}
+/* Reserve two half-size lines for old names. A missing cover takes up
+   no space, and a saved one does not change the title's line box. */
+#home .hero-build {
+  --title-size:clamp(2.13rem,3.4vw,3.67rem);
+  --title-box:calc(var(--title-size)*1.36);
+  display:grid;grid-template-columns:minmax(0,1fr);
+  align-items:center;gap:var(--space-3);
+}
+#home .hero-build:has(#heroCover:not([hidden])) {
+  grid-template-columns:calc(var(--title-size)*1.06) minmax(0,1fr)
+}
+#heroCover {
+  width:100%;aspect-ratio:1;border-radius:22%;overflow:hidden;
+  background:rgb(var(--dusk,10 20 39) / .45);color:var(--hero-text,#fff);
+  box-shadow:0 0 0 1px #fff3,0 2px 6px #0002
+}
+#heroCover .cover-face, #heroCover img {display:block;width:100%;height:100%;object-fit:cover}
+/* A user-provided title may have a different writing direction from the
+   launcher. Keep the text readable but anchor it to the other hero labels. */
+#home #heroTitle {text-align:left}
+html[dir=rtl] #home #heroTitle {text-align:right}
+#home .hero:not(.welcome) #heroTitle {
+  font-size:var(--title-size); font-weight:700; letter-spacing:-2px;
+  line-height:var(--title-box);height:var(--title-box);max-width:100%;
+  margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext;
+}
+#home .hero:not(.welcome) #heroTitle.fit-title {
+  font-size:calc(var(--title-size)*var(--fit-scale));letter-spacing:calc(-2px*var(--fit-scale));
+  line-height:var(--title-box);
+}
+#home .hero:not(.welcome) #heroTitle.compact-title {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;
+  overflow-wrap:anywhere;letter-spacing:-.015em;font-size:calc(var(--title-size)*.5);line-height:1.35;
+}
+#home .hero:not(.welcome) .tags {display:block;min-width:0}
+#home .hero-meta {flex-wrap:wrap;row-gap:var(--space-2)}
+html[data-layout=classic] #home .hero .hero-meta #accountChip {max-width:100%}
+#home .hero #accountChip #topUser {line-height:1.5}
+html[data-layout=classic] #home .hero:not(.welcome) .tags {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+html[data-layout=classic] #home .hero :is(.eyebrow,h2,.tag,#playDays) {color:var(--hero-text,#fff)}
+html[data-layout=classic] #home .hero .tag {font-size:.933rem;background:transparent}
+html[data-layout=classic] #home .hero .tag + .tag::before {content:"·"}
+html[data-layout=classic] #playDays {
+  display:flex;flex-direction:column;justify-content:center;gap:.22rem;max-width:100%;
+  min-width:0;padding:0;line-height:1.45;color:#fff;
+}
+#playDays > span {color:inherit;font-size:.82rem;font-weight:600;letter-spacing:.01em}
+#playDays .daily-counts, #playDays .daily-counts div {display:flex;align-items:center;gap:.45rem;min-width:0}
+#playDays .daily-counts {gap:.38rem .55rem;flex-wrap:wrap}
+#playDays .daily-counts div > span:first-child {font-size:.82rem;font-weight:500;overflow-wrap:anywhere}
+#playDays .daily-counts strong, #playDays .daily-streak {font-size:1.2rem;line-height:1.3;font-weight:650;font-variant-numeric:tabular-nums}
+#playDays #totalDays {min-inline-size:3ch}
+#playDays .daily-streak {display:flex;align-items:center;gap:.22rem;min-inline-size:calc(3ch + 1.34rem)}
+#playDays #dayFlame[hidden] {display:block!important;visibility:hidden}
+#dayFlame {display:block;width:1.12rem;height:1.32rem;overflow:visible;flex:none;filter:drop-shadow(0 1px 2px #000)}
+#dayFlame.green {color:#22c55e}
+#dayFlame.purple {color:#a855f7}
+#dayFlame.blue {color:#3b82f6}
+#dayFlame.red {color:#ef4444}
+#dayFlame.orange {color:#f59e0b}
+.days-legend {display:flex;flex-wrap:wrap;gap:14px;font-size:.84rem;margin-top:12px;color:var(--panel-muted)}
+.days-legend span:before {display:inline-block;content:"";height:.8em;width:.8em;margin-inline-end:.4em;border-radius:3px;background:var(--primary-fill)}
+#dayCells .other,.days-legend span+span:before {background:var(--panel-muted)}
+html[data-layout=classic] #additionPanel .section-head {margin:var(--heading-gap) 0 var(--card-gap)}
+#additionPanel {container-type:inline-size}
+#additionPanel .addition-grid {
+  --columns:3; --tile-gap:var(--space-3);
+  display:flex; flex-wrap:wrap; justify-content:center; gap:var(--tile-gap)
+}
+#additionPanel .addition-grid .tile {
+  flex:0 0 calc((100% + var(--tile-gap)) / var(--columns) - var(--tile-gap));
+  min-width:0; margin:0
+}
+/* Column breakpoints follow the text scale so a longer caption can
+   wrap without squeezing either the icon or the right-hand count. */
+@container (min-width:58rem) {
+  #additionPanel .addition-grid:has([data-kind=mods][hidden]) {--columns:4}
+}
+@container (width < 58rem) {
+  #additionPanel .addition-grid:has([data-kind=mods][hidden]) {--columns:2}
+}
+@container (width < 46rem) {
+  #additionPanel .addition-grid {--columns:2;--tile-gap:var(--action-gap)}
+}
+@container (width < 26rem) {
+  #additionPanel .addition-grid, #additionPanel .addition-grid:has([data-kind=mods][hidden]) {--columns:1}
+}
+#additionPanel .tile {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  min-height:68px;gap:var(--space-3);padding:var(--card-inset);
+}
+#additionPanel .tile strong {
+  grid-column:auto;min-width:0;line-height:1.4;letter-spacing:-.02em;
+  font-weight:620;text-align:start;font-size:1.033rem;
+}
+#additionPanel .tile small {
+  font-size:.95rem;line-height:1.5;font-weight:600;font-variant-numeric:tabular-nums;text-align:end
+}
+#additionPanel .tile[data-has-errors] small {
+  color:var(--panel-danger-text);background:var(--danger-fill);border:1px solid currentColor;
+  border-radius:1em;min-width:1.65em;padding-inline:.38em;text-align:center;font-weight:700
+}
+#additionPanel .tile-icon {
+  width:35px;height:35px;color:var(--icon-dark);
+  background:color-mix(in srgb,currentColor 12%,transparent)
+}
+:root[data-panel-theme=light] #additionPanel .tile-icon {color:var(--icon-light)}
+#additionPanel .tile-icon svg {width:18px;height:18px}
+#additionPanel [data-kind=mods] {--icon-dark:#71dfba;--icon-light:#067357}
+#additionPanel [data-kind=shaderpacks] {--icon-dark:#ffd17a;--icon-light:#945c04}
+#additionPanel [data-kind=resourcepacks] {--icon-dark:#c5a6ff;--icon-light:#7144ac}
+#additionPanel [data-home-page=maps] {--icon-dark:#83d4ff;--icon-light:#046496}
+#additionPanel [data-home-page=worlds] {--icon-dark:#f99dda;--icon-light:#9e337c}
+#additionPanel [data-home-page=diagnostics] {--icon-dark:#ff9a86;--icon-light:#b73520}
+@media (max-width:1030px) {
+  html[data-layout=classic] #home .hero-body {max-width:100%}
+  #home .hero-body .actions {padding-inline-end:46px}
+}
+@media (max-width:720px) {
+  html[data-layout=classic] header {height:58px;margin-bottom:18px}
+  html[data-layout=classic] header .crumb {font-size:.8rem}
+  html[data-layout=classic] header #topUser {display:none}
+  html[data-layout=classic] aside {padding-block:18px 12px}
+  html[data-layout=classic] aside .nav {padding:14px 4px}
+  html[data-layout=classic] #homeHeading {gap:7px;align-items:flex-start}
+  html[data-layout=classic] #home .hero-build {--title-size:2.267rem}
+  #home .hero-body .actions {padding-inline-end:0}
+  html[data-layout=classic] #home .hero {min-height:235px}
+  html[data-layout=classic] #home #play {min-width:auto}
+  #additionPanel .addition-grid {--tile-gap:var(--space-2)}
+  #additionPanel .tile {min-height:60px;gap:var(--space-2)}
+  #additionPanel .tile strong {font-size:.867rem}
+  #additionPanel .tile-icon {width:29px;height:29px}
+  #homeHeading .actions {width:100%;justify-content:flex-start}
+  html[data-layout=classic] #additionPanel .section-head h2 {font-size:1.27rem}
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.reduce-fx) :is(.btn,.nav,.tool,.tabs button,.linkbtn,#additionPanel .tile) {
+    transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out,opacity 140ms ease-out,transform 120ms ease-out
+  }
+  :root:not(.reduce-fx) dialog[open] {animation:harbor-dialog-in 160ms ease-out}
+  :root:not(.reduce-fx) dialog[open]::backdrop {animation:harbor-backdrop-in 140ms ease-out}
+  /* Keep the version picker legible from its first frame. */
+  :root:not(.reduce-fx) #editor.classic-create[open] {animation:harbor-editor-in 48ms ease-out}
+  :root:not(.reduce-fx) #editor.classic-create[open]::backdrop {animation-duration:48ms}
+  :root:not(.reduce-fx) #notice:not([hidden]) {animation:harbor-notice-in 140ms ease-out}
+}
+@keyframes harbor-editor-in {from {opacity:.92} to {opacity:1}}
+@keyframes harbor-dialog-in {from {opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+@keyframes harbor-backdrop-in {from {opacity:0}to{opacity:1}}
+@keyframes harbor-notice-in {from {opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}
+
+#harborMotion {
+  position:absolute;inset:auto var(--hero-inset,12px) var(--hero-inset,12px) auto;width:34px;height:34px;
+  display:grid;place-items:center;min-height:0;padding:0;
+  color:#fff;background:#09172bcd;border:1px solid #ffffff78;border-radius:9px
+}
+#harborMotion[aria-pressed=false] svg {fill:currentColor}
+#harborMotion[aria-pressed=true] i:first-child,
+#harborMotion[aria-pressed=false] i:last-child {display:none}
+html[dir=rtl] #harborMotion {right:auto;left:var(--hero-inset,12px)}
+/* The days strip can use the entire last row in a narrow window. */
+@media (max-width:720px) {
+  #home .hero:not(.welcome) #harborMotion {top:var(--hero-inset);bottom:auto}
+  #home .hero:not(.welcome) .hero-build {padding-inline-end:46px}
+}
+
+/* Both copies share the same single-line layout. Remove room from
+   metadata only if a large text scale would squeeze the name away. */
+@supports (appearance:base-select) and selector(::picker(select)) {
+  #homeBuild {gap:var(--space-2)}
+  #homeBuild option {font-size:.9rem;justify-content:flex-start;column-gap:0}
+  #homeBuild selectedcontent {display:flex;min-width:0;justify-content:flex-start;gap:0}
+  #homeBuild .home-meta {
+    flex:none;max-width:max(0px,100% - 4ch);
+    white-space:pre;overflow:hidden;text-overflow:ellipsis;
+  }
+  /* Measure each label at its natural width. Only a name which does not
+     fit may shrink. Free space belongs after the version, before the arrow.
+     Inline-size containment here would discard the natural width. */
+  #homeBuild .home-choice {
+    display:block;flex:0 1 auto;min-width:0;overflow:hidden;
+  }
+  #homeBuild .home-choice > span {
+    display:block;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    --home-end:-100%;
+  }
+  #homeBuild:dir(rtl) .home-choice > span {--home-end:100%}
+  /* The two percentages refer to the viewport and the text respectively.
+     They cancel exactly for short labels, including after a font change. */
+  #homeBuild:not(:open):is(:hover,:focus-visible) selectedcontent .home-choice > span,
+  #homeBuild:open option:is(:hover,:focus-visible) .home-choice > span {
+    width:max-content;overflow:visible;inset-inline-start:100%;transform:translateX(var(--home-end));
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    html:not(.reduce-fx) body:not(.reduced-motion) #homeBuild:not(:open):is(:hover,:focus-visible) selectedcontent .home-choice > span,
+    html:not(.reduce-fx) body:not(.reduced-motion) #homeBuild:open option:is(:hover,:focus-visible) .home-choice > span {
+      animation:home-label-pan 5s ease-in-out infinite alternate;
+    }
+  }
+}
+@keyframes home-label-pan {
+  0%,18% {inset-inline-start:0;transform:translateX(0)}
+  82%,100% {inset-inline-start:100%;transform:translateX(var(--home-end))}
+}

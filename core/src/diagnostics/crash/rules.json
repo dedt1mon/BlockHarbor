@@ -1,0 +1,216 @@
+[
+  {
+    "id": "native-memory",
+    "title": "Системе не хватило свободной памяти",
+    "message": "Java не удалось зарезервировать память или создать новый поток. Слишком большой лимит памяти игры тоже может мешать запуску.",
+    "advice": "Закрой лишние программы. Если игре отдана почти вся память компьютера, уменьши лимит в настройках BlockHarbor.",
+    "confidence": "high",
+    "actions": ["settings", "logs"],
+    "any": ["could not reserve enough space", "unable to create native thread", "unable to create new native thread", "insufficient memory", "direct buffer memory", "failed to map memory", "the paging file is too small", "слишком мал файл подкачки"],
+    "all": [["native memory allocation", "failed"], ["could not allocate", "native memory"], ["os::commit_memory", "failed"]],
+    "codes": ["c0000017"]
+  },
+  {
+    "id": "memory",
+    "title": "Игре не хватило памяти Java",
+    "message": "Java исчерпала доступную для игры память. Чаще всего это происходит при загрузке тяжёлой сборки или мира.",
+    "advice": "Проверь лимит оперативной памяти в настройках. Если есть запас, увеличь его постепенно. Закрой лишние приложения и попробуй запустить игру без тяжёлых наборов ресурсов.",
+    "confidence": "high",
+    "actions": ["settings", "graphics", "mods"],
+    "any": ["outofmemoryerror", "java heap space", "gc overhead limit exceeded", "out of memory: java heap", "java.lang.outofmemory"],
+    "except": ["unable to create new native thread", "unable to create native thread", "direct buffer memory", "cannot reserve", "onoutofmemoryerror"]
+  },
+  {
+    "id": "stack",
+    "title": "Переполнился стек вызовов",
+    "message": "Вызовы могли повторяться по кругу. Такое бывает при конфликте обработчиков событий или при ошибке загрузки мира.",
+    "advice": "Сравни последние изменения модов. Проверь запуск в тестовом мире. Сохрани копию основного мира до любых изменений.",
+    "confidence": "high",
+    "actions": ["mods", "worlds", "logs"],
+    "any": ["stackoverflowerror", "exception_stack_overflow"],
+    "codes": ["c00000fd"]
+  },
+  {
+    "id": "java",
+    "title": "Версия Java не подходит одному из компонентов",
+    "message": "Игра, загрузчик или мод требуют другой версии Java.",
+    "advice": "Сверь версии Minecraft и загрузчика с выпуском мода. Проверь файлы сборки, чтобы восстановить подобранную лаунчером Java.",
+    "confidence": "high",
+    "actions": ["verify", "mods", "logs"],
+    "any": ["unsupportedclassversionerror", "unsupported class file major version", "unsupported java", "unsupported major.minor version", "compiled by a more recent version of the java runtime", "java version is not supported"],
+    "all": [["class file version", "only recognizes"], ["requires", "java 17"], ["requires", "java 21"], ["requires", "java 25"], ["requires version", "of 'java'"], ["requires", "java version"], ["requires", "of java (java)"]]
+  },
+  {
+    "id": "java-args",
+    "title": "Java отклонила параметры запуска",
+    "message": "Создание виртуальной машины прервалось при проверке её настроек.",
+    "advice": "Проверь лимит памяти. Запусти проверку файлов сборки и проверь, нет ли дополнительных параметров Java в переменных среды Windows.",
+    "confidence": "high",
+    "actions": ["settings", "verify", "logs"],
+    "any": ["unrecognized vm option", "unrecognized option: -x", "invalid maximum heap size", "invalid initial heap size", "incompatible minimum and maximum heap sizes", "initial heap size set to a larger value than the maximum heap size"]
+  },
+  {
+    "id": "disk",
+    "title": "Недостаточно места на диске",
+    "message": "Игра не смогла записать файлы из-за нехватки места или превышения квоты.",
+    "advice": "Проверь свободное место на диске сборки и в папке временных файлов Windows. До запуска сохрани копию затронутого мира на другом диске.",
+    "confidence": "high",
+    "actions": ["worlds", "logs"],
+    "any": ["no space left on device", "not enough space on the disk", "disk quota exceeded", "there is not enough space on the disk", "недостаточно места на диске", "недостаточно свободного места на диске"]
+  },
+  {
+    "id": "world-lock",
+    "title": "Мир занят другим процессом",
+    "message": "Minecraft не удалось получить исключительный доступ к папке сохранения.",
+    "advice": "Закрой другие экземпляры игры и сервера, которые открывали этот мир. Дождись их завершения. Не удаляй session.lock, пока мир используется.",
+    "confidence": "high",
+    "actions": ["worlds", "logs"],
+    "any": ["already locked (possibly by other minecraft instance", "directorylock$lockexception", "failed to check session lock", "the save is being accessed from another location"],
+    "all": [["session.lock", "already locked"], ["session.lock", "another process"], ["session.lock", "занят другим процессом"]]
+  },
+  {
+    "id": "file-access",
+    "title": "Нет доступа к файлу",
+    "message": "Игра не смогла открыть файл или изменить его. Доступ мог ограничить другой процесс или права папки.",
+    "advice": "Закрой вторую копию игры. Убедись, что в папку сборки можно записывать файлы, затем повтори проверку.",
+    "confidence": "medium",
+    "actions": ["verify", "logs"],
+    "any": ["accessdeniedexception", "the process cannot access the file because it is being used by another process", "permission denied", "отказано в доступе"],
+    "except": ["session.lock"]
+  },
+  {
+    "id": "file",
+    "title": "Не удалось прочитать архив JAR или ZIP",
+    "message": "Структура или контрольная сумма архива указывает на повреждение либо неполную загрузку.",
+    "advice": "Проверь файлы сборки. Если в журнале указан конкретный мод или ресурс-пак, скачай его повторно из доверенного источника.",
+    "confidence": "high",
+    "actions": ["verify", "mods", "logs"],
+    "any": ["zipexception", "zip end header not found", "invalid loc header", "invalid cen header", "invalid or corrupt jarfile", "zip file is empty", "invalid entry crc", "error in opening zip file", "invalid zip file", "zip file open error"],
+    "except": ["not in gzip format", "invalid gzip header"]
+  },
+  {
+    "id": "duplicate",
+    "title": "Найдены повторяющиеся моды",
+    "message": "Загрузчик сообщил о нескольких файлах с одинаковым идентификатором мода.",
+    "advice": "Сверь версии в разделе «Моды». Оставь включённой одну подходящую версию каждого дубликата, затем проверь состав ещё раз.",
+    "confidence": "high",
+    "actions": ["mods", "logs"],
+    "any": ["duplicatemodsfoundexception", "duplicatemodsexception", "duplicatemodexception", "duplicate mod ", "duplicate mod:", "duplicate mods", "duplicate modid", "duplicated mods", "found duplicate mods", "multiple mods with the same mod id", "multiple versions of mod"]
+  },
+  {
+    "id": "dependencies",
+    "title": "Есть проблема с зависимостями модов",
+    "message": "Не найдена требуемая библиотека или установленный выпуск не подходит одному из модов.",
+    "advice": "Открой список модов и проверь, какие библиотеки нужны. Изучи предлагаемые версии и изменения перед установкой зависимостей.",
+    "confidence": "medium",
+    "actions": ["mods", "repair", "logs"],
+    "any": ["missing mandatory dependenc", "missing or unsupported mandatory dependenc", "missing dependenc", "missing required dependenc", "modresolutionexception", "mod resolution encountered", "mod resolution failed", "modresolutionerror", "incompatible mod set", "missingmodsexception", "requires a mod that is not installed", "missing required mods", "requires the following mods"],
+    "all": [["requires", "which is missing"], ["requires version", " of "], ["requires", "is not installed"], ["requires", "currently, "], ["requires", "only the wrong version is present"], ["requested by:", "actual version:", "[missing]"]],
+    "except": ["optional dependency", "optional dependencies", "of java (java)", "of 'java'"]
+  },
+  {
+    "id": "mod-init",
+    "title": "Сбой при запуске мода",
+    "message": "Загрузчик остановился во время инициализации одного из модов. Причина может быть в самом моде или в библиотеке, которую он вызывает.",
+    "advice": "Проверь требования мода к версии игры, загрузчику и библиотекам. Проверь запуск без последнего установленного мода.",
+    "confidence": "medium",
+    "actions": ["mods", "logs"],
+    "any": ["could not execute entrypoint stage", "failed to create mod instance", "failed to instantiate mod class", "failed to initialize mod ", "failed to initialize mod:"],
+    "all": [["failure message:", "has failed to load correctly"]]
+  },
+  {
+    "id": "incompatible",
+    "title": "Загрузчик выявил проблему с модами",
+    "message": "Сочетание модов, их версий или загрузчика может быть несовместимым.",
+    "advice": "Открой раздел «Моды», проверь конфликты и версию загрузчика. Отключай по одному подозрительному моду и проверяй запуск.",
+    "confidence": "medium",
+    "actions": ["mods", "logs"],
+    "any": ["incompatible mod", "some of your mods are incompatible", "modloadingexception", "modloadingerror", "invalidmodfileexception", "is incompatible with any version of mod", "conflicts with any version of mod", "mod file is for an older version", "wrongminecraftversionexception", "does not support minecraft", "incompatible with this version of minecraft", "cannot be loaded by this version of forge"]
+  },
+  {
+    "id": "graphics",
+    "title": "Не удалось создать окно OpenGL",
+    "message": "Игра не смогла инициализировать графический контекст. Возможна проблема с драйвером или поддержкой OpenGL.",
+    "advice": "Проверь поддержку OpenGL и драйвер видеокарты. На ноутбуке проверь, какая видеокарта выбрана для Java. Повтори запуск без шейдеров.",
+    "confidence": "high",
+    "actions": ["graphics", "logs"],
+    "any": ["glfw error", "glfwerror", "failed to create window", "failed to create opengl", "pixel format not accelerated", "could not initialize glfw", "failed to initialize glfw", "couldn't set pixel format", "unable to create display", "lwjglexception: could not open x display connection", "lwjglexception: failed to find a valid pixel format", "lwjglexception: could not create context", "lwjglexception: could not set display mode", "lwjglexception: could not choose pixel format"],
+    "all": [["wgl:", "opengl"], ["opengl", "not supported"], ["opengl", "does not appear to support"]]
+  },
+  {
+    "id": "shader",
+    "title": "Ошибка загрузки шейдера",
+    "message": "В журнале есть сбой компиляции или связывания графической программы.",
+    "advice": "Проверь запуск без последнего установленного шейдера или ресурс-пака. Сверь совместимость с версией игры и графического мода.",
+    "confidence": "medium",
+    "actions": ["graphics", "mods", "logs"],
+    "any": ["shadercompileexception", "shader compilation failed", "failed to compile shader", "couldn't compile vertex program", "couldn't compile fragment program", "could not compile shader", "shaderlinkexception", "failed to link program", "failed to load shaderpack", "failed to load shader pack", "could not reload shaders"]
+  },
+  {
+    "id": "mixin",
+    "title": "Не удалось применить Mixin",
+    "message": "Мод не смог изменить нужный класс игры. Это бывает при несовместимых версиях или пересечении изменений нескольких модов.",
+    "advice": "Сверь версии игры и загрузчика. Проверь недавно изменённые моды. Упомянутый в журнале мод стоит проверить вместе с его зависимостями.",
+    "confidence": "medium",
+    "actions": ["mods", "logs"],
+    "any": ["mixinapplyerror", "mixintransformererror", "invalidmixinexception", "critical injection failure", "mixin apply failed", "mixin prepare failed", "invalidinjectionexception", "mixininitialisationerror"],
+    "all": [["mixin transformation of ", "failed"]]
+  },
+  {
+    "id": "classpath",
+    "title": "Не загрузился класс Java",
+    "message": "Возможно, отсутствуют файлы библиотеки или её версия не подходит для одного из компонентов.",
+    "advice": "Нажми «Проверить файлы», затем проверь зависимости модов. Если ошибка появилась после обновления, сверь версии модов и библиотек.",
+    "confidence": "medium",
+    "actions": ["verify", "mods", "logs"],
+    "any": ["classnotfoundexception", "noclassdeffounderror", "could not find or load main class", "nosuchmethoderror", "nosuchfielderror", "abstractmethoderror", "incompatibleclasschangeerror", "illegalaccesserror"]
+  },
+  {
+    "id": "native-library",
+    "title": "Не загрузилась системная библиотека",
+    "message": "Java не удалось подключить нативную библиотеку. Возможны повреждённые файлы или несовпадение архитектуры.",
+    "advice": "Проверь файлы сборки и установленную Java. Не заменяй отдельные DLL файлами с посторонних сайтов.",
+    "confidence": "high",
+    "actions": ["verify", "logs"],
+    "any": ["unsatisfiedlinkerror", "failed to load library: lwjgl", "unable to load library 'lwjgl", "can't load amd 64-bit .dll on a ia 32-bit platform", "can't load ia 32-bit .dll on a amd 64-bit platform"]
+  },
+  {
+    "id": "world-data",
+    "title": "Не удалось прочитать данные мира",
+    "message": "Сбой произошёл во время чтения сохранения. Причиной может быть версия игры, состав модов, датапак или повреждение данных.",
+    "advice": "Сначала создай отдельную копию мира. Сверь версию игры, недавние изменения модов и датапаков. Проверь запуск на новом мире перед восстановлением предыдущего состояния.",
+    "confidence": "medium",
+    "actions": ["worlds", "mods", "logs"],
+    "any": ["failed to load level.dat", "failed to read level.dat", "failed to read world data", "failed to load world data", "world data corruption", "failed to load datapacks", "errors in currently selected datapacks", "failed to load registries due to above errors", "failed to load registries due to errors"]
+  },
+  {
+    "id": "jvm-fatal",
+    "title": "Критическая ошибка виртуальной машины Java",
+    "message": "Сбой произошёл на уровне Java или нативной библиотеки. По одному этому признаку нельзя определить конкретный мод.",
+    "advice": "Проверь файлы сборки и драйверы. Повтори запуск без последних изменений и сохрани отчёт Java до следующего запуска.",
+    "confidence": "high",
+    "actions": ["verify", "logs"],
+    "any": ["a fatal error has been detected by the java runtime environment", "exception_access_violation", "sigsegv (0x", "sigbus (0x"],
+    "codes": ["c0000005"]
+  },
+  {
+    "id": "network-reset",
+    "title": "Прервано соединение с игровым сервером",
+    "message": "В журнале есть разрыв соединения. Сам по себе он не объясняет завершение игры.",
+    "advice": "Проверь доступность сервера. Если проблема повторяется, сравни время разрыва с журналом сервера.",
+    "confidence": "low",
+    "actions": ["settings", "logs"],
+    "any": ["an existing connection was forcibly closed by the remote host", "connection reset by peer", "socketexception: connection reset", "ioexception: connection reset", "удаленный хост принудительно разорвал существующее подключение", "удалённый хост принудительно разорвал существующее подключение"]
+  },
+  {
+    "id": "network",
+    "title": "Есть признаки ошибки подключения",
+    "message": "В журнале есть сетевой сбой. Он может относиться к фоновому запросу и не объяснять сам вылет.",
+    "advice": "Проверь доступность сервера и подключение к интернету. Для сбоя загрузки проверь режим прокси в настройках.",
+    "confidence": "low",
+    "actions": ["settings", "logs"],
+    "any": ["unknownhostexception", "connectexception", "sockettimeoutexception", "network is unreachable", "sslhandshakeexception", "pkix path building failed"],
+    "except": ["disconnectexception"],
+    "all": [["java.net.", "connection refused"], ["steamapi_init", "fail"]]
+  }
+]

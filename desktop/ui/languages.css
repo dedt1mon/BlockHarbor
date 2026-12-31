@@ -1,0 +1,14 @@
+#uiLanguage { max-width: 100%; }
+#uiLanguage option { direction: ltr; }
+html[dir=rtl] #windowBar { direction: ltr; }
+html[dir=rtl] :is(.nav,.build-pick,.mod-info,.world-info,.compat-label,.panel,.compat-note,th,td) { text-align: start; }
+html[dir=rtl] :is(#trashCount,.active-mark,#metric) { margin-left: 0; margin-right: auto; }
+html[dir=rtl] .search i { right: 12px; left: auto; }
+html[dir=rtl] .search input { padding-right: 38px; padding-left: 12px; }
+html[dir=rtl] :is(#nick,#gameVersion,#loaderName,.mod-file,#maintDirectory,.appversion) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html:not([lang=ru]) :is(.setting-row h3, .setting-row p, .dialog-top h2, .btn, .linkbtn, .nav span) { overflow-wrap: anywhere; }
+html:not([lang=ru]) :is(.profile-picker, .mod-nav) { min-width: 0; flex-wrap: wrap; }
+html:not([lang=ru]) :is(.btn, .linkbtn, .profile-picker button) { white-space: normal; height: auto; }

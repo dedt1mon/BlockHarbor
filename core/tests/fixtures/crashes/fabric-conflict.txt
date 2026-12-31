@@ -1,0 +1,5 @@
+[13:25:00] [main/WARN]: Mod resolution failed
+[13:25:01] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+    - Mod 'Old visuals' (oldvis) 1.0 is incompatible with any version of mod 'New visuals' (newvis).
+    at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:1)

@@ -1,0 +1,4 @@
+[18:12:34] [main/ERROR] [ne.mi.fm.lo.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:
+    Mod ID: 'demo_api', Requested by: 'examplemod', Expected range: '[2.0,)', Actual version: '[MISSING]'
+[18:12:35] [main/FATAL] [ne.mi.fm.ModLoader/CORE]: Error during pre-loading phase
+net.minecraftforge.fml.ModLoadingException: Mod examplemod requires demo_api 2.0 or above

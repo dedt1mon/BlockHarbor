@@ -1,0 +1,113 @@
+/* Labels include an optional addon count. Icons and button padding
+   stay outside the marker, with the full target remaining clickable. */
+:where(aside .nav,#addonTabs button,.settings-tabs button,.season-tabs button) {
+  position:relative;
+  overflow:visible;
+  --marker-edge:-4px;
+}
+/* The active label and animated line are two separate
+   surfaces. Nothing here applies to badges, dropdowns or the season cards. */
+html[data-layout=classic] :is(aside .nav,#addonTabs button,.settings-tabs button,.season-tabs button):not(:hover,.sel,[aria-selected=true],[aria-pressed=true]) {
+  color:var(--inactive-label,var(--muted));
+}
+html[data-layout=classic] aside .nav:not(:hover,.sel) {
+  color:var(--inactive-label,var(--sidebar-muted));
+}
+html[data-layout=classic] :is(aside .nav,#addonTabs button,.settings-tabs button,.season-tabs button):is(.sel,[aria-pressed=true],[aria-selected=true]) {
+  color:var(--tab-label);
+}
+html[data-layout=classic] .season-tabs button {
+  padding-inline:8px;
+  border-radius:var(--control-radius);
+}
+html[data-layout=classic] .season-tabs {gap:6px}
+.season-tabs button {--marker-edge:-5px}
+.tab-label {
+  position:relative;
+  display:inline-block;
+  vertical-align:baseline;
+  max-width:100%;
+  min-width:0;
+  font:inherit;
+  line-height:inherit;
+  pointer-events:none;
+}
+.tab-label::after {
+  content:"";
+  position:absolute;
+  pointer-events:none;
+  z-index:2;
+  left:var(--label-left,0px);
+  width:var(--label-width,100%);
+  bottom:var(--marker-edge);
+  height:2px;
+  border-radius:2px;
+  background:var(--tab-indicator,var(--panel-lime));
+  transform-origin:center;
+  transform:scaleX(0);
+  opacity:0;
+}
+/* Hover gives a faint preview but never changes the selected route. */
+@media (hover:hover) {
+  button:where(:enabled:hover) > .tab-label::after {transform:scaleX(1);opacity:.36}
+}
+button:where(:focus-visible) > .tab-label::after {transform:scaleX(1);opacity:.5}
+button:is(.sel,[aria-pressed=true],[aria-selected=true]) > .tab-label::after {
+  transform:scaleX(1);
+  opacity:1;
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) .tab-label::after {
+    transition:opacity 150ms ease-out,transform 180ms ease-out;
+  }
+  /* The same transform stays in flight across hover, focus and selection.
+     Selecting a preview changes only its opacity, even mid-transition. */
+  html:not(.reduce-fx) button:is(:hover,:focus-visible,.sel,[aria-pressed=true],[aria-selected=true]) > .tab-label::after {
+    transition:opacity 220ms ease-out,transform 320ms cubic-bezier(.23,.68,.3,1);
+  }
+}
+/* At icon-only widths the text and its line are hidden together. */
+@media (max-width:720px) {
+  aside .nav.sel > i {color:var(--tab-label)}
+}
+/* Selection differs from keyboard focus. Paint only the keyboard target,
+   not the focused field, row, tab, colour square or surrounding container. */
+html[data-layout=classic] body :is(.nav,#addonTabs button,[role=tab]):focus,
+html[data-layout=classic][data-pointing] body :is(button,[role=button],.btn,.tool):focus,
+html body :focus:not(button,[role=button],.btn,.tool) {outline:none}
+html:not([data-pointing]) :is(summary,a:not(.btn)):focus-visible {
+  text-decoration:underline dotted; text-underline-offset:.2em;
+}
+html:not([data-pointing]) :is(.nav,#addonTabs button,[role=tab]):focus-visible i {
+  color:var(--focus-ring)
+}
+html:not([data-pointing]) :is(select,input,textarea).field:focus-visible {
+  background-color:color-mix(in srgb,var(--focus-ring) 9%,var(--control-fill));
+}
+html:not([data-pointing]) :is(input[type=range],input[type=checkbox],input[type=radio],#characterPreview canvas,#backdropPreview):focus-visible {
+  filter:brightness(1.2);
+}
+@media(forced-colors:active) {
+  :where(aside .nav.sel,#addonTabs button[aria-pressed=true],.settings-tabs button[aria-selected=true],.season-tabs button[aria-selected=true]) > .tab-label::after {
+    background:Highlight;forced-color-adjust:none
+  }
+  html:not([data-pointing]) body :focus-visible {outline:2px solid Highlight!important}
+}
+html[data-layout=classic] #home button#play:is(:enabled,:disabled) {opacity:1;filter:none}
+html {-webkit-tap-highlight-color:transparent}
+html[data-layout=classic] body button:is(#mediaPrev,#mediaNext,#mediaArchivePrev,#mediaArchiveNext,#cfBack,#cfNext,#downloadToggle):is(:enabled,:disabled) {
+  background:transparent!important; border-color:transparent; box-shadow:none; filter:none;
+}
+html[data-layout=classic] body button:is(#mediaPrev,#mediaNext,#mediaArchivePrev,#mediaArchiveNext,#cfBack,#cfNext,#downloadToggle):enabled:hover:not(:focus-visible) {
+  outline:none;
+}
+:is(button,summary):where(:not(.media-navigation > button)):enabled:hover i:is([data-icon=arrow],[data-icon=back]),
+summary:hover::marker {color:var(--hover-ink,var(--panel-lime,var(--lime)))}
+@supports (appearance:base-select) {
+  select:enabled:hover::picker-icon {color:var(--hover-ink,var(--panel-lime,var(--lime)))}
+}
+@media(prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) :is(i[data-icon=arrow],i[data-icon=back]):where(:not(.media-navigation i)) {transition:color .16s ease}
+  html:not(.reduce-fx) select::picker-icon {transition:rotate .2s ease,transform .2s ease,color .16s ease}
+}
+html[data-file-over] main {outline:2px dashed var(--lime);outline-offset:-6px}

@@ -1,0 +1,9 @@
+#
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x1000, pid=217, tid=1
+#
+# Problematic frame:
+# C  [nvoglv64.dll+0x100]
+#
+Command Line: --accessToken synthetic-value --username SamplePlayer -Xmx4G

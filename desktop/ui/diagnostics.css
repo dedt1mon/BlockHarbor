@@ -1,0 +1,101 @@
+/* Reuse the current season's text, panel and intent colors. */
+#goToDiagnostics { display: flex; margin-top: 3px; color: var(--panel-lime); }
+#diagnostics .page-head { align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+#diagnostics .page-head > div:first-child { flex: 1 1 220px; min-width: 0; }
+#diagBuild { overflow-wrap: anywhere; font-size: clamp(26px, 2.45vw, 36px); letter-spacing: -.9px; }
+#diagTarget { margin-top: 5px; font-size: .93rem; }
+#diagTools { gap: 7px; }
+#diagLogs { color: var(--muted); }
+#diagIntro { max-width: 410px; margin-inline: auto; padding-block: clamp(26px,9vh,86px); }
+#diagCount { font-weight: normal; font-variant-numeric: tabular-nums; }
+#diagCount:empty { display: none; }
+#diagWorkspace .panel { padding: 17px 19px; margin-bottom: 9px; overflow-wrap: anywhere; user-select: text; }
+#diagWorkspace p { font-size: .92rem; line-height: 1.5; margin-top: 5px; }
+#diagSummary { display: flex; align-items: center; gap: 15px; }
+#diagSummary .btn { flex: none; margin-left: auto; }
+#diagSummary h2 { font-size: 1.13rem; }
+#diagSummary p { font-variant-numeric: tabular-nums; }
+#diagWorkspace [data-level] { --signal: var(--panel-muted); }
+#diagWorkspace [data-level=error] { --signal: var(--panel-danger-text); }
+#diagWorkspace [data-level=warning] { --signal: var(--panel-warning-text); }
+#diagWorkspace [data-level=unknown] { --signal: var(--panel-purple-text); }
+#diagWorkspace [data-level=ok] { --signal: var(--panel-lime); }
+.diag-icon, .diag-level {
+  color: var(--signal); background: color-mix(in srgb, currentColor 11%, transparent);
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 7px;
+}
+.diag-icon { width: 43px; height: 43px; flex: none; border-radius: 12px; }
+.diag-icon svg { width: 24px; height: 24px; }
+#diagFilters, .diag-heading, .diag-files, .diag-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+}
+#diagFilters:not(:empty) { margin: 14px 0; gap: 6px; }
+.diag-filter {
+  border-radius: var(--control-radius); border: 1px solid var(--control-border);
+  padding: 6px 11px; font-size: .86rem; background: transparent; color: var(--muted);
+}
+.diag-filter:hover { color: var(--text); }
+.diag-filter[aria-pressed=true] { background: var(--selection-fill); color: var(--lime); }
+.diag-heading h3 { font-size: 1.01rem; }
+.diag-level { font-size: .81rem; font-weight: 600; padding: 4px 8px; }
+.diag-files { margin-block: 9px; gap: 5px; }
+.diag-file { text-align: left; background: transparent; padding: 0; color: var(--panel-lime); }
+.diag-file:hover { text-decoration: underline; }
+.diag-files bdi, .diag-sources {
+  display: block; overflow-wrap: anywhere;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 6px; padding: 4px 8px; font-size: .85rem;
+}
+#diagWorkspace .diag-advice { color: var(--panel-text); }
+.diag-actions { margin-top: 9px; gap: 3px 20px; }
+.diag-actions button { color: var(--panel-lime); }
+.diag-actions button:hover { text-decoration: underline; }
+#diagWorkspace #diagHint { font-size: .88rem; margin-bottom: 14px; }
+#diagWorkspace .diag-record { padding: 0; }
+.diag-record summary {
+  cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; padding: 16px 19px; list-style: none;
+}
+.diag-record summary::-webkit-details-marker { display: none; }
+.diag-record summary:hover strong { color: var(--panel-lime); }
+.diag-record[open] summary svg { transform: rotate(180deg); }
+#diagWorkspace .diag-record .diag-sources { margin: 0 19px 14px; font-size: .83rem; }
+#diagWorkspace .diag-record .diag-card {
+  border: none; border-radius: 0; border-top: 1px solid var(--line); margin-bottom: 0; background: transparent;
+}
+#diagWorkspace .diag-meta { font-size: .82rem; color: var(--panel-muted); }
+@media (max-width: 780px) {
+  #diagWorkspace .panel:not(.diag-record), .diag-record summary { padding: 13px 15px; }
+  #diagWorkspace .mod-nav .profile-picker button { padding-inline: 5px; }
+  #diagSummary { gap: 10px; flex-wrap: wrap; }
+  #diagSummary > div { flex: 1 1 70%; }
+  #diagSummary .btn { min-height: 34px; }
+}
+@media (max-width: 580px) {
+  #diagnostics .page-head > div:first-child { flex-basis: 135px; }
+  #diagTools { gap: 0; }
+  #diagExport { padding-inline: 8px; min-height: 36px; }
+  #diagBuild { font-size: 1.37rem; }
+  #diagTarget { font-size: .83rem; }
+  #diagWorkspace .mod-nav .profile-picker { width: 100%; grid-template-columns: 2fr 3fr; }
+  #diagWorkspace .mod-nav .profile-picker button { gap: 4px; font-size: .86rem; }
+  .diag-icon { width: 34px; height: 34px; }
+  .diag-icon svg { width: 20px; height: 20px; }
+  #diagSummary h2 { font-size: 1rem; }
+  #diagWorkspace p { font-size: .88rem; }
+}
+@media (max-height: 555px) {
+  aside { padding-block: 10px; }
+  aside .nav { margin-block: 2px; padding-block: 8px; }
+}
+@media (max-height: 395px) {
+  aside { padding-block: 6px; }
+  aside .nav { padding-block: 7px; }
+}
+
+/* The dashed empty state stands alone, in line with the other build tabs. */
+html[data-layout=classic] #diagnostics #buildErrorsPanel:not(.panel) {
+  padding:0; margin:0; border:none; background:transparent;
+}
+#diagnostics #buildErrorsPanel #diagRecords {margin-block:0}
+#diagnostics #buildErrorsPanel #diagRecords .empty {margin:0}

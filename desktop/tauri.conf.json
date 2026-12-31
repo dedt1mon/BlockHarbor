@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "BlockHarbor 4",
+  "version": "4.0.0",
+  "identifier": "dev.dedtimon.blockharbor.v4",
+  "build": {"frontendDist":"ui"},
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "capabilities": ["main"],
+      "freezePrototype": true,
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), payment=(), usb=(), serial=(), hid=()"
+      },
+      "csp": "default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self' data:; connect-src http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; worker-src 'none'"
+    }
+  },
+  "bundle":{"active":false,"icon":["icons/icon.ico","icons/icon.png"]}
+}

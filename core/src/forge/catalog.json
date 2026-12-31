@@ -1,0 +1,606 @@
+{
+  "forge": {
+    "1.12.2": [
+      {
+        "version": "14.23.5.2859",
+        "sha1": "6b3d5be8b58d5385fda9c4d285367f4cb6e697b2"
+      },
+      {
+        "version": "14.23.5.2864",
+        "sha1": "b5ec0016c292830f2325e39417d1ec4d9e166cab"
+      }
+    ],
+    "1.13.2": [
+      {
+        "version": "25.0.223",
+        "sha1": "7ac4c121dbada61674fda81aebbbcc2cfd3f28cd"
+      },
+      {
+        "version": "25.0.222",
+        "sha1": "430b6e037b1ac1b03e17b0dabd4869c556480348"
+      }
+    ],
+    "1.14.2": [
+      {
+        "version": "26.0.63",
+        "sha1": "cbf4fc5af4f0e19fc86186e62494af2f881f5081"
+      },
+      {
+        "version": "26.0.62",
+        "sha1": "23b70b181379570b36aca1b8ea722330f854d0af"
+      }
+    ],
+    "1.14.3": [
+      {
+        "version": "27.0.60",
+        "sha1": "8ff2e9088f754c4566d7aee16cdcf69685eb8f4e"
+      },
+      {
+        "version": "27.0.59",
+        "sha1": "042d21b523d55415e2d56cf723780c0b23d05c83"
+      }
+    ],
+    "1.14.4": [
+      {
+        "version": "28.2.26",
+        "sha1": "ffbeba315833c324e8c71091b76d8c655e778c41"
+      },
+      {
+        "version": "28.2.30",
+        "sha1": "9b35820be01892d2da68de981db1d1972e1215fc"
+      }
+    ],
+    "1.15": [
+      {
+        "version": "29.0.4",
+        "sha1": "50850bb351f3d89738614dde8432aa11ac2ae112"
+      },
+      {
+        "version": "29.0.3",
+        "sha1": "3c253fd2d02e41a22bcfba9b66344488c61ae97f"
+      }
+    ],
+    "1.15.1": [
+      {
+        "version": "30.0.51",
+        "sha1": "f1d3b1b00af78868af5bfd73b9a8bb72ad9b703d"
+      },
+      {
+        "version": "30.0.50",
+        "sha1": "b6b472ca18b800f6527324bc11aadb0dc68be774"
+      }
+    ],
+    "1.15.2": [
+      {
+        "version": "31.2.57",
+        "sha1": "85408fff4e9fdcedc417f378618a8a6870268913"
+      },
+      {
+        "version": "31.2.62",
+        "sha1": "b360e3febe85acb1c2bd0ed05124051f9d9cca75"
+      }
+    ],
+    "1.16.1": [
+      {
+        "version": "32.0.108",
+        "sha1": "b7f404cc797771e0e84e928ce3f98fc311cfc4c3"
+      },
+      {
+        "version": "32.0.107",
+        "sha1": "655b6d95d16de9da39fe1abcb9ec501eeb539371"
+      }
+    ],
+    "1.16.2": [
+      {
+        "version": "33.0.61",
+        "sha1": "63213c0cc50856e13b52b3f32843600e65b69173"
+      },
+      {
+        "version": "33.0.60",
+        "sha1": "f4f32cc86f91c4f983f2060ab44f9f189897e91e"
+      }
+    ],
+    "1.16.3": [
+      {
+        "version": "34.1.0",
+        "sha1": "98a0aff9f72fcf12825089a413077a9e7d9783c1"
+      },
+      {
+        "version": "34.1.42",
+        "sha1": "10e3c85aa71f9f3b92a2c129c66f312e74e0c6df"
+      }
+    ],
+    "1.16.4": [
+      {
+        "version": "35.1.4",
+        "sha1": "e75014ff94a573624359bb8c60008f9672aef7f5"
+      },
+      {
+        "version": "35.1.37",
+        "sha1": "8127206a3a3df2ab2f1a5bf16ece0a729755f0cd"
+      }
+    ],
+    "1.16.5": [
+      {
+        "version": "36.2.34",
+        "sha1": "ab306b654c44d659ce69da5d4f87590b66dc91e8"
+      },
+      {
+        "version": "36.2.42",
+        "sha1": "e09ecf910e4d5eae12fb3564d9b7de212c1958b2"
+      }
+    ],
+    "1.17.1": [
+      {
+        "version": "37.1.1",
+        "sha1": "356db842e0f316d37f566dfa8e0742230c36b094"
+      },
+      {
+        "version": "37.1.0",
+        "sha1": "ac111c8eb7095d2b510dd9496f17530c1c8527a0"
+      }
+    ],
+    "1.18": [
+      {
+        "version": "38.0.17",
+        "sha1": "7dadd12a1654d801fe1d3ad810b3a9f8228a7e57"
+      },
+      {
+        "version": "38.0.16",
+        "sha1": "d0560d5b0050ec1621b54f79c6dc92a622038446"
+      }
+    ],
+    "1.18.1": [
+      {
+        "version": "39.1.0",
+        "sha1": "759510af0e0b98b17217b47fca5d548852c64c27"
+      },
+      {
+        "version": "39.1.2",
+        "sha1": "5995ae06814a2d2d8dcf4d099435d5161af730fc"
+      }
+    ],
+    "1.18.2": [
+      {
+        "version": "40.3.0",
+        "sha1": "d267e3dbd2df4e6849bdb2a81aa0b920c354efa6"
+      },
+      {
+        "version": "40.3.12",
+        "sha1": "d7f759dec5b52ddb342c3e12511da1674d0401bf"
+      }
+    ],
+    "1.19": [
+      {
+        "version": "41.1.0",
+        "sha1": "2ec08e34a53788e55036e9bb45f0b995f20a3554"
+      },
+      {
+        "version": "41.0.113",
+        "sha1": "7ad838224d090855f506433ce2e2f76195db1cb2"
+      }
+    ],
+    "1.19.1": [
+      {
+        "version": "42.0.9",
+        "sha1": "057c532e57ef6ca74890a2cc12cb2abec2a9c847"
+      },
+      {
+        "version": "42.0.8",
+        "sha1": "d14dc69a6038d7d42f3c1bd92a162d76dc337862"
+      }
+    ],
+    "1.19.2": [
+      {
+        "version": "43.5.0",
+        "sha1": "0a45a1d96388403c5f16556df81165ba4d96987a"
+      },
+      {
+        "version": "43.5.2",
+        "sha1": "d242b6786039d4acb9ea7579624772b6809bda91"
+      }
+    ],
+    "1.19.3": [
+      {
+        "version": "44.1.0",
+        "sha1": "e52360a98ab94dc6ce9aaf022f280f16c52bb547"
+      },
+      {
+        "version": "44.1.23",
+        "sha1": "3003448f3c814077cffebc01ddd08709b572cc3a"
+      }
+    ],
+    "1.19.4": [
+      {
+        "version": "45.4.0",
+        "sha1": "e4f3fdcd271f83d7a78ec6590d108217563d2253"
+      },
+      {
+        "version": "45.4.5",
+        "sha1": "39220c86d601f0f783546628a6c3db73cb74a7fe"
+      }
+    ],
+    "1.20": [
+      {
+        "version": "46.0.14",
+        "sha1": "3b16dc21ecf3bff67c64ebb20157b5384434d877"
+      },
+      {
+        "version": "46.0.13",
+        "sha1": "2c964963973c0b18a2ec6118dc1616128292bbbd"
+      }
+    ],
+    "1.20.1": [
+      {
+        "version": "47.4.32",
+        "sha1": "f0cc7ca229a7df939e17357ebf8078401879bd29"
+      },
+      {
+        "version": "47.4.30",
+        "sha1": "bc109386962cafd98ba453dfc9d4d5a24b4967d5"
+      }
+    ],
+    "1.20.2": [
+      {
+        "version": "48.1.0",
+        "sha1": "e15577724cc665f8f7691333c3deb73f317103d8"
+      },
+      {
+        "version": "48.0.49",
+        "sha1": "695256daf002d096510dbae5b5f391657652d475"
+      }
+    ],
+    "1.20.3": [
+      {
+        "version": "49.0.2",
+        "sha1": "652287f19aed44ad920631c6a62a9a3ffe62fb87"
+      },
+      {
+        "version": "49.0.1",
+        "sha1": "368e171145a76fc70351c82498127844cab8c930"
+      }
+    ],
+    "1.20.4": [
+      {
+        "version": "49.2.13",
+        "sha1": "425dfd59b887e2357c6d0b447e52b94d4b3953ac"
+      },
+      {
+        "version": "49.2.12",
+        "sha1": "760f70502aad4276f64f003c74efc9f802b6da27"
+      }
+    ],
+    "1.20.6": [
+      {
+        "version": "50.2.17",
+        "sha1": "086ae4b7828d1c086819d3125ccb1a98aba18bc5"
+      },
+      {
+        "version": "50.2.15",
+        "sha1": "03318d3332be577db6b363662e9a6170146ec52d"
+      }
+    ],
+    "1.21": [
+      {
+        "version": "51.0.33",
+        "sha1": "5249b3c3ca3d9a2cb8a8d321e3eef67ca64af85f"
+      },
+      {
+        "version": "51.0.32",
+        "sha1": "481690af242c6812b87969d5f02da9942523a594"
+      }
+    ],
+    "1.21.1": [
+      {
+        "version": "52.1.22",
+        "sha1": "7747e17b19d2ec3524b5c47c10ba3e8703377773"
+      },
+      {
+        "version": "52.1.21",
+        "sha1": "622de5b8d38255a9d5d5dc7ade41aced78bbabdb"
+      }
+    ],
+    "1.21.3": [
+      {
+        "version": "53.1.16",
+        "sha1": "85c7016e39cb2d5149f8fc1600c149caf7abb047"
+      },
+      {
+        "version": "53.1.15",
+        "sha1": "438b2990316bff4c9d9022226735ff5d97df601a"
+      }
+    ],
+    "1.21.4": [
+      {
+        "version": "54.1.22",
+        "sha1": "c445499201106cd56123029315a8e53228ea677b"
+      },
+      {
+        "version": "54.1.21",
+        "sha1": "dead512f13ed6053a5432fb76bf3ee21dfd5931a"
+      }
+    ],
+    "1.21.5": [
+      {
+        "version": "55.1.18",
+        "sha1": "f96f6aac412bb752de40ffeb7289e346c9ef8cd7"
+      },
+      {
+        "version": "55.1.17",
+        "sha1": "4af9da14af661937f1fb950fdc0bc58f59c5ed3a"
+      }
+    ],
+    "1.21.6": [
+      {
+        "version": "56.0.9",
+        "sha1": "85c544e401730e643ec96585fcf012422e90dd62"
+      },
+      {
+        "version": "56.0.8",
+        "sha1": "f2d75c708e2b74a7a25db58778297556ea33eeb6"
+      }
+    ],
+    "1.21.7": [
+      {
+        "version": "57.0.3",
+        "sha1": "ee3f98d48df31ca7462bdbc6d09bc1d23273a45a"
+      },
+      {
+        "version": "57.0.2",
+        "sha1": "1ed4e763c37984d588d9e7a4ae59d7944a1c7e29"
+      }
+    ],
+    "1.21.8": [
+      {
+        "version": "58.1.26",
+        "sha1": "0b6c40f8a434391511df081bdc9def4451223a83"
+      },
+      {
+        "version": "58.1.25",
+        "sha1": "834e2236be604f7d5131f2d8b85f49d8bd3a9f95"
+      }
+    ],
+    "1.21.9": [
+      {
+        "version": "59.0.5",
+        "sha1": "fb3387dce1ef5a71d99fd46653388fc068c46388"
+      },
+      {
+        "version": "59.0.4",
+        "sha1": "f6cc4d7c23b485ecfe8af370e9fe7e4073f3c8bc"
+      }
+    ],
+    "1.21.10": [
+      {
+        "version": "60.1.18",
+        "sha1": "95051482e9e500fc28a20a22c302e569b44d9d82"
+      },
+      {
+        "version": "60.1.17",
+        "sha1": "14102a40e9b02d67915e34cb6bd005aef6a947be"
+      }
+    ],
+    "1.21.11": [
+      {
+        "version": "61.2.6",
+        "sha1": "fb64edda26b4bb58b6d2aac5c874c23f78db17e3"
+      },
+      {
+        "version": "61.2.5",
+        "sha1": "74513382a8b92ca003530a4300318d355132b0e1"
+      }
+    ],
+    "26.1": [
+      {
+        "version": "62.0.9",
+        "sha1": "c056b14c0f11226a0b6a03ed5e27452310353404"
+      },
+      {
+        "version": "62.0.8",
+        "sha1": "7e03a4c1af53774ec417902d44d7f13271482fa3"
+      }
+    ],
+    "26.1.1": [
+      {
+        "version": "63.0.2",
+        "sha1": "e62ae992c27bb98989fbabc70eb627b840bcd168"
+      },
+      {
+        "version": "63.0.1",
+        "sha1": "603d6cb181af9a1628d3cbf33835f2600a574d14"
+      }
+    ],
+    "26.1.2": [
+      {
+        "version": "64.1.8",
+        "sha1": "22f324eda3c0252fc322ec1c04ee152a6705ccbe"
+      },
+      {
+        "version": "64.1.7",
+        "sha1": "14d83d20b6587ea8c183b1b3451a93cd85aca2f8"
+      }
+    ],
+    "26.2": [
+      {
+        "version": "65.1.10",
+        "sha1": "c2cc966ee031a135d66815a6dbcd57ac1620fcdf"
+      },
+      {
+        "version": "65.1.9",
+        "sha1": "89919ac6914a29f39cce7b8ee3c9dbae50aa929b"
+      }
+    ],
+    "26.3": [
+      {
+        "version": "66.1.13",
+        "sha1": "c388121002abbcef5603ff505f298af04082e484"
+      },
+      {
+        "version": "66.1.12",
+        "sha1": "acc6a18c94de3a2d57323f8e25bd4bafc3a6cd41"
+      }
+    ],
+    "26.4": [
+      {
+        "version": "67.0.8",
+        "sha1": "a294978a627da62d5bc939ec24c8943c71003ca2"
+      },
+      {
+        "version": "67.0.7",
+        "sha1": "2b4e6ff1de9af968bc4ebd251a5d469593a512a8"
+      }
+    ],
+    "26.4.1": [
+      {
+        "version": "68.0.1",
+        "sha1": "473876c63f20d393713af37090362e9f3a438e2b"
+      },
+      {
+        "version": "68.0.0",
+        "sha1": "a24a139c9f52f5ef873043345f8433d54eb3de80"
+      }
+    ]
+  },
+  "neoforge": {
+    "1.20.2": [
+      {
+        "version": "20.2.93",
+        "sha1": "b481e125b0d3f7800fc9d6003100aa7f913cee4c"
+      },
+      {
+        "version": "20.2.92",
+        "sha1": "69f21ee55fcf195b37865ece0eedb26ea4166cb0"
+      }
+    ],
+    "1.20.4": [
+      {
+        "version": "20.4.253",
+        "sha1": "869a592831df2f0b386f62c638fbf43adf32c279"
+      },
+      {
+        "version": "20.4.251",
+        "sha1": "8b80db7063076a31be74dc3df3506185cbb370b9"
+      }
+    ],
+    "1.20.6": [
+      {
+        "version": "20.6.144",
+        "sha1": "09e72eebd49ebdc7028fafd7756fda76fe71e97b"
+      },
+      {
+        "version": "20.6.141",
+        "sha1": "c99a9f99b26cb8f75cc0e105c1f15a11883c8159"
+      }
+    ],
+    "1.21": [
+      {
+        "version": "21.0.167",
+        "sha1": "5c4aa4c2c91ca1c0afe4525171f75300f6675a73"
+      },
+      {
+        "version": "21.0.166",
+        "sha1": "7690a8c7af9b7af7e01f8b8f28f4a97185ee558e"
+      }
+    ],
+    "1.21.1": [
+      {
+        "version": "21.1.268",
+        "sha1": "616fbe33217edd12e7a74b0264176efa831a1cdd"
+      },
+      {
+        "version": "21.1.267",
+        "sha1": "4565232f0bf231d0edfe512b949664dc5ff88fd8"
+      }
+    ],
+    "1.21.3": [
+      {
+        "version": "21.3.100",
+        "sha1": "0ce447edb1058de2ab674fa91cbad99b39be7cbd"
+      },
+      {
+        "version": "21.3.97",
+        "sha1": "1c0037d68055998b8359da8654f66ced8fdc5d0f"
+      }
+    ],
+    "1.21.4": [
+      {
+        "version": "21.4.161",
+        "sha1": "e8076536b210e05f74b63b2cbd9b163efe16d630"
+      },
+      {
+        "version": "21.4.158",
+        "sha1": "361846076eed51d7240ad63510d66ac0fd545bcc"
+      }
+    ],
+    "1.21.5": [
+      {
+        "version": "21.5.101",
+        "sha1": "1cf208dfb8ccab00225fd982330eea5972ff746a"
+      },
+      {
+        "version": "21.5.98",
+        "sha1": "3d94a3650264fcd812798595004c235fedb2cdf7"
+      }
+    ],
+    "1.21.8": [
+      {
+        "version": "21.8.57",
+        "sha1": "4d6e8c4c7a878621a979bd6f4b6e485e7a3e5b8a"
+      },
+      {
+        "version": "21.8.54",
+        "sha1": "4e620be388fc720cb37dc4f6201b900a3cd2bc00"
+      }
+    ],
+    "1.21.10": [
+      {
+        "version": "21.10.64",
+        "sha1": "fbf109b7ee9b40108ca21ba7d3656a16e10df0f7"
+      },
+      {
+        "version": "21.10.63",
+        "sha1": "c043f81dce834a2710671b9f4ea77d964fd62fdf"
+      }
+    ],
+    "1.21.11": [
+      {
+        "version": "21.11.48",
+        "sha1": "cbee85d1bfd39bec102e8ce181a9d1b27319eb54"
+      },
+      {
+        "version": "21.11.45",
+        "sha1": "040069577abf286e8d2348756b4aa2a8fb51fefe"
+      }
+    ],
+    "26.1.2": [
+      {
+        "version": "26.1.2.130",
+        "sha1": "ed78b45171441ef57036b4dea5b218fcc9dfa8fb"
+      },
+      {
+        "version": "26.1.2.129",
+        "sha1": "04bb807e775ee5a4ac117977c6f7a6e0775fd1ec"
+      }
+    ],
+    "26.2": [
+      {
+        "version": "26.2.0.95",
+        "sha1": "70f09ae3a331bea6f247a20f08219eda00c15e4b"
+      },
+      {
+        "version": "26.2.0.94",
+        "sha1": "e753bdc26c706b17c49c801c6e736105e1ac9099"
+      }
+    ],
+    "26.3": [
+      {
+        "version": "26.3.0.119",
+        "sha1": "088eb0a44f7644ad86fd65a35f30e1c9ad27723d"
+      },
+      {
+        "version": "26.3.0.118",
+        "sha1": "1192755b853dc34c196858eaaf94dc3211626d8e"
+      }
+    ]
+  }
+}

@@ -1,0 +1,520 @@
+use super::*;
+use crate::manager::{Boot, Manager};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use std::fs;
+
+const TEST_KEY: &str = include_str!("fixture.pub");
+thread_local! {
+    pub(super) static TRIAL: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+fn example() -> Vec<u8> {
+    STANDARD.decode(include_str!("fixture.b64").trim()).unwrap()
+}
+
+// Reuse the repository's two signed, inert payloads (archive + inventory).
+// The only thing executed is the launcher code under test. Switching test
+// identities models the base/child boundary on this thread and nowhere else.
+const BASE: &str = "4.0.0-alpha.14";
+const CHILD: &str = "4.0.0-alpha.14.1";
+fn trial<T>(version: &'static str, work: impl FnOnce() -> T) -> T {
+    struct Reset(Option<&'static str>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TRIAL.set(self.0);
+        }
+    }
+    let _reset = Reset(TRIAL.replace(Some(version)));
+    work()
+}
+
+#[test]
+fn signed_first_run_defers_for_game_then_acknowledges_and_rolls_back() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("BlockHarbor-4");
+    let root = data.join("updates");
+    let inbox = root.join("inbox/development.bhupdate");
+    fs::create_dir_all(inbox.parent().unwrap()).unwrap();
+    fs::write(&inbox, example()).unwrap();
+    assert_eq!(Bundle::from_path(&inbox).err().unwrap(), SIGNATURE);
+    let boot = |busy| startup::select(&root, temp.path(), busy).unwrap();
+    let state = || Ledger::read(&root).unwrap();
+    let slot = trial(BASE, || {
+        let journal = root.join("state-400-v1.json");
+        assert!(boot(true).is_none());
+        assert!(!journal.exists());
+        assert!(boot(false).is_none());
+        let s = state();
+        assert!(matches!(s.notice, Some(Notice::Staged)));
+        let target = s.pending.unwrap().target;
+        assert_eq!(target.version, CHILD);
+        let dir = root.join("versions").join(target.id.unwrap());
+        assert_eq!(s.active, Slot::base(BASE));
+        assert!(startup::select(&root, &dir, false).is_err());
+        assert!(boot(true).is_none());
+        assert!(matches!(state().notice, Some(Notice::Deferred)));
+        assert_eq!(boot(false), Some(dir.join(package::EXE)));
+        assert_eq!(state().attempts, 1);
+        assert!(matches!(state().notice, Some(Notice::Applied)));
+        trial(CHILD, || {
+            assert!(startup::select(&root, &dir, false).unwrap().is_none());
+            let mut app = Runtime::default();
+            app.run(&data, Op::Ready {}, None).unwrap();
+            assert_eq!(state().attempts, 0);
+            // Leaving the already installed package in the inbox must not
+            // schedule it again or touch the update journal on each poll.
+            let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+            fs::File::options()
+                .write(true)
+                .open(&journal)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+            app.check_idle(&data).unwrap();
+            assert_eq!(fs::metadata(&journal).unwrap().modified().unwrap(), old);
+            assert!(state().pending.is_none());
+            let reply = app.run(&data, Op::Rollback {}, None).unwrap();
+            assert_eq!(reply["pending"], json!({"version":BASE,"rollback":true}));
+            assert_eq!(reply["automatic"], false);
+        });
+        assert!(boot(false).is_none());
+        assert!(matches!(state().notice, Some(Notice::Reverted)));
+        assert_eq!(state().active, Slot::base(BASE));
+        assert!(boot(false).is_none());
+        assert!(state().pending.is_none() && !state().automatic);
+        dir
+    });
+    assert_eq!(running_version(), CURRENT);
+    assert_eq!(Bundle::from_path(&inbox).err().unwrap(), SIGNATURE);
+    let id = slot.file_name().unwrap().to_str().unwrap();
+    assert!(package::check_slot(&slot, CHILD, id).is_err());
+}
+
+#[test]
+fn signed_slot_recovery_covers_bad_staging_failed_boot_and_modified_child() {
+    trial(BASE, || {
+        for scenario in ["staged", "extra", "crash", "active"] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().join("updates");
+            let inbox = root.join("inbox/development.bhupdate");
+            fs::create_dir_all(inbox.parent().unwrap()).unwrap();
+            fs::write(&inbox, example()).unwrap();
+            let mut app = Runtime::default();
+            app.check_idle(temp.path()).unwrap();
+            let state = || Ledger::read(&root).unwrap();
+            let target = state().pending.unwrap().target;
+            let slot = root.join("versions").join(target.id.unwrap());
+            let boot = || startup::select(&root, temp.path(), false).unwrap();
+            match scenario {
+                "staged" => fs::write(slot.join("steam_appid.txt"), b"481").unwrap(),
+                "extra" => fs::write(slot.join("extra.dll"), b"extra").unwrap(),
+                "crash" => {
+                    assert_eq!(boot(), Some(slot.join(package::EXE)));
+                    assert_eq!(boot(), Some(slot.join(package::EXE)));
+                    assert_eq!(state().attempts, 2);
+                }
+                "active" => {
+                    assert_eq!(boot(), Some(slot.join(package::EXE)));
+                    fs::write(slot.join("release.json.sig"), b"bad").unwrap();
+                    trial(CHILD, || {
+                        assert!(startup::select(&root, &slot, false).is_err())
+                    });
+                }
+                _ => unreachable!(),
+            }
+            assert!(boot().is_none(), "{scenario}");
+            let s = state();
+            assert_eq!(s.active, Slot::base(BASE));
+            assert!(s.pending.is_none() && !s.automatic && s.attempts == 0);
+            if scenario == "crash" {
+                assert!(matches!(s.notice, Some(Notice::Recovery)));
+            } else {
+                assert!(matches!(s.notice, Some(Notice::Invalid)));
+            }
+        }
+    });
+}
+
+#[test]
+fn signed_candidate_is_rechecked_before_install_and_can_be_cancelled() {
+    trial(BASE, || {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let file = data.join("test.bhupdate");
+        let root = data.join("updates");
+        let original = example();
+        fs::write(&file, &original).unwrap();
+        let mut app = Runtime::default();
+        let settings = |channel| Op::Settings {
+            channel,
+            automatic: true,
+        };
+        let stage = || Op::Stage {
+            hash: package::digest(&original),
+        };
+        app.run(data, settings(Channel::Beta), None).unwrap();
+        assert!(app.run(data, Op::Pick {}, Some(file.clone())).is_err());
+        app.run(data, settings(Channel::Development), None).unwrap();
+        app.run(data, Op::Pick {}, Some(file.clone())).unwrap();
+        fs::write(&file, &original[..original.len() - 1]).unwrap();
+        assert!(app.run(data, stage(), None).is_err());
+        assert!(!root.join("versions").exists());
+        fs::write(&file, &original).unwrap();
+        assert_eq!(app.run(data, stage(), None).unwrap_err(), STALE);
+        app.run(data, Op::Pick {}, Some(file)).unwrap();
+        let staged = app.run(data, stage(), None).unwrap();
+        assert_eq!(staged["pending"], json!({"version":CHILD,"rollback":false}));
+        assert_eq!(
+            app.run(data, settings(Channel::Beta), None).unwrap_err(),
+            BUSY
+        );
+        let cancelled = app.run(data, Op::Cancel {}, None).unwrap();
+        assert!(cancelled["pending"].is_null());
+        assert_eq!(cancelled["automatic"], false);
+        assert!(startup::select(&root, data, false).unwrap().is_none());
+        assert_eq!(Ledger::read(&root).unwrap().active, Slot::base(BASE));
+    });
+}
+
+#[test]
+fn newer_base_keeps_the_previous_channel_and_opt_out_but_not_stale_slots() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("updates");
+    let mut old = Ledger::new("4.0.0-alpha.1");
+    old.channel = Channel::Beta;
+    old.automatic = false;
+    old.active = Slot {
+        version: "4.0.0-beta.1".into(),
+        id: Some("b".repeat(64)),
+    };
+    old.previous = Some(Slot::base(&old.base));
+    old.attempts = 1;
+    old.save(&root).unwrap();
+    assert!(startup::select(&root, temp.path(), false)
+        .unwrap()
+        .is_none());
+    let fresh = Ledger::read(&root).unwrap();
+    assert_eq!(fresh.active, Slot::base(CURRENT));
+    assert_eq!(fresh.channel, Channel::Beta);
+    assert!(!fresh.automatic && fresh.previous.is_none() && fresh.attempts == 0);
+}
+
+#[test]
+fn desktop_boots_once_on_a_clean_database_and_releases_writer_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("BlockHarbor-4");
+    for _ in 0..2 {
+        let Boot::Open(app, None) = Manager::desktop(data.clone()).unwrap() else {
+            panic!("unexpected handoff")
+        };
+        assert!(Manager::desktop(data.clone()).is_err());
+        let reply = app.maintenance(Op::Status {}).unwrap();
+        assert_eq!(reply["version"], CURRENT);
+        assert_eq!(reply["automatic"], true);
+        assert_eq!(reply["online"], false);
+        drop(app);
+    }
+}
+#[test]
+fn empty_database_before_first_completed_boot_is_recoverable() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("BlockHarbor-4");
+    fs::create_dir(&data).unwrap();
+    fs::File::create(data.join("settings.sqlite3")).unwrap();
+    assert!(matches!(Manager::desktop(data), Ok(Boot::Open(_, None))));
+}
+
+#[test]
+fn tauri_cli_fixture_uses_separate_trust_anchor_and_binds_the_release() {
+    let raw = example();
+    let b = Bundle::parse(TEST_KEY, &raw).unwrap();
+    assert_eq!(b.version, "4.0.0-alpha.14.1");
+    assert_eq!(b.size as usize, raw.len());
+    assert_eq!(b.channel, Channel::Development);
+    assert_eq!(b.hash, package::digest(&raw));
+    assert!(package::hash_ok(&b.id));
+    assert_eq!(
+        Bundle::parse(include_str!("public.key"), &raw)
+            .err()
+            .unwrap(),
+        SIGNATURE
+    );
+}
+#[test]
+fn truncated_envelopes_wrong_signature_lengths_and_tampering_are_rejected() {
+    let input = example();
+    for n in [0, 1, 7, 8, 11, 12, 16, 128, input.len() - 1] {
+        assert!(Bundle::parse(TEST_KEY, &input[..n]).is_err());
+    }
+    for i in [0, 7, 8, 11, 20, 401, input.len() / 2, input.len() - 1] {
+        let mut bad = input.clone();
+        bad[i] ^= 7;
+        assert!(Bundle::parse(TEST_KEY, &bad).is_err());
+    }
+    let mut bad = input.clone();
+    bad.extend_from_slice(b"trailing");
+    assert!(Bundle::parse(TEST_KEY, &bad).is_err());
+}
+#[test]
+fn channel_semver_and_pending_checks_prevent_downgrades() {
+    let b = Bundle::parse(TEST_KEY, &example()).unwrap();
+    let mut l = Ledger::new("4.0.0-alpha.14");
+    l.available(&b).unwrap();
+    l.channel = Channel::Beta;
+    assert!(l.available(&b).is_err());
+    assert!(Channel::Beta.accepts("4.0.0-beta.2"));
+    for v in [
+        "4.0.0-beta.01",
+        "5.0.0-beta.5",
+        "4.0.0-beta.1+2",
+        "4.0.0",
+        "4.0.0-beta.a",
+    ] {
+        assert!(!Channel::Beta.accepts(v))
+    }
+    for v in ["4.0.0-alpha.14.1", "4.0.0-alpha.15", "4.0.0-beta.1"] {
+        assert_eq!(Ledger::new(v).available(&b).unwrap_err(), NO_NEW);
+    }
+    assert!(newer("4.0.0-alpha.10", "4.0.0-alpha.9"));
+}
+#[test]
+fn settings_persist_and_picker_only_accepts_native_selections() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut r = Runtime::default();
+    let st = r
+        .run(
+            d,
+            Op::Settings {
+                channel: Channel::Beta,
+                automatic: true,
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(st["channel"], "beta");
+    assert!(d.join("updates/inbox").is_dir());
+    let mut r = Runtime::default();
+    assert_eq!(r.run(d, Op::Status {}, None).unwrap()["automatic"], true);
+    assert!(r.run(d, Op::Rollback {}, None).is_err());
+    assert!(r
+        .run(
+            d,
+            Op::Stage {
+                hash: "a".repeat(64)
+            },
+            None
+        )
+        .is_err());
+    assert!(serde_json::from_value::<Op>(json!({"action":"pick","path":"x"})).is_err());
+    assert!(serde_json::from_value::<Op>(
+        json!({"action":"settings","channel":"stable","automatic":true})
+    )
+    .is_err());
+    let f = d.join("updates/inbox/beta.bhupdate");
+    fs::write(&f, example()).unwrap();
+    assert!(r.run(d, Op::Check {}, None).is_err());
+    startup::select(&d.join("updates"), d, false).unwrap();
+    assert!(Ledger::read(&d.join("updates")).unwrap().pending.is_none());
+}
+#[test]
+fn no_linked_update_or_oversize_allocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.bhupdate");
+    let file = fs::File::create(&path).unwrap();
+    file.set_len(81 * 1024 * 1024).unwrap();
+    drop(file);
+    assert!(Bundle::from_path(&path).is_err());
+    fs::write(&path, example()).unwrap();
+    let link = dir.path().join("second.bhupdate");
+    fs::hard_link(&path, &link).unwrap();
+    assert!(package::read(&path, 1 << 20).is_err());
+    #[cfg(unix)]
+    {
+        let symlink = dir.path().join("linked.bhupdate");
+        std::os::unix::fs::symlink(&path, &symlink).unwrap();
+        assert!(package::read(&symlink, 1 << 20).is_err());
+    }
+}
+
+// Point BH_UPDATE_FIXTURE at a signed, newer Development package.
+// No executable is started. Exercise the real hashes and files in isolation.
+#[test]
+#[ignore = "runs against a signed follow-up build"]
+fn signed_candidate_roundtrip() {
+    let path = PathBuf::from(std::env::var_os("BH_UPDATE_FIXTURE").unwrap());
+    let b = Bundle::from_path(&path).unwrap();
+    let channel = b.channel;
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("BlockHarbor-4");
+    let root = data.join("updates");
+    let mut r = Runtime::default();
+    r.run(
+        &data,
+        Op::Settings {
+            channel,
+            automatic: true,
+        },
+        None,
+    )
+    .unwrap();
+    let incoming = root.join("inbox").join(channel.file());
+    fs::copy(&path, &incoming).unwrap();
+    let boot = |busy| startup::select(&root, tmp.path(), busy).unwrap();
+    assert!(boot(true).is_none());
+    assert!(Ledger::read(&root).unwrap().pending.is_none());
+    assert!(boot(false).is_none());
+    assert!(Ledger::read(&root).unwrap().pending.is_some());
+    assert!(boot(true).is_none());
+    let exe = boot(false).unwrap();
+    assert_eq!(exe.file_name().unwrap(), package::EXE);
+    let version = Ledger::read(&root).unwrap().active.version;
+    verify_distribution(exe.parent().unwrap(), &path).unwrap_err(); // running the base
+    assert_eq!(
+        package::verify(exe.parent().unwrap(), &version).unwrap()["ok"],
+        true
+    );
+    assert_eq!(boot(false), Some(exe.clone()));
+    assert!(boot(false).is_none()); // third start, no UI acknowledgement
+    let mut s = Ledger::read(&root).unwrap();
+    assert_eq!(s.active.version, CURRENT);
+    assert!(!s.automatic);
+    let view = r.run(&data, Op::Pick {}, Some(incoming.clone())).unwrap();
+    let hash = view["available"]["hash"].as_str().unwrap().to_owned();
+    r.run(&data, Op::Stage { hash }, None).unwrap();
+    assert_eq!(boot(false), Some(exe.clone()));
+    s = Ledger::read(&root).unwrap();
+    s.attempts = 0;
+    s.save(&root).unwrap();
+    let file = exe.parent().unwrap().join("steam_appid.txt");
+    fs::write(file, b"481").unwrap();
+    assert_eq!(
+        package::verify(exe.parent().unwrap(), &version).unwrap()["changed"],
+        json!(["steam_appid.txt"])
+    );
+    assert!(boot(false).is_none());
+    assert_eq!(Ledger::read(&root).unwrap().active.version, CURRENT);
+}
+
+// Run this half against the package matching this build. It verifies the real
+// child-slot layout and permission to acknowledge launch and request rollback.
+#[test]
+#[ignore = "configure BH_UPDATE_FIXTURE and run from the trial source tree"]
+fn child_ack_and_rollback() {
+    let path = PathBuf::from(std::env::var_os("BH_UPDATE_FIXTURE").unwrap());
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("BlockHarbor-4");
+    let root = data.join("updates");
+    let b = Bundle::from_path(&path).unwrap();
+    assert_eq!(b.version, CURRENT);
+    let mut l = Ledger::new("4.0.0-alpha.1");
+    l.prepare(&root, &b).unwrap();
+    l.save(&root).unwrap();
+    let child = root.join("versions").join(&b.id);
+    assert!(startup::select(&root, &child, false).is_err());
+    l.active = l.pending.take().unwrap().target;
+    l.previous = Some(Slot::base(&l.base));
+    l.attempts = 1;
+    l.save(&root).unwrap();
+    assert!(startup::select(&root, &child, false).unwrap().is_none());
+    verify_distribution(&child, &path).unwrap();
+    let mut r = Runtime::default();
+    r.run(&data, Op::Ready {}, None).unwrap();
+    assert_eq!(Ledger::read(&root).unwrap().attempts, 0);
+    let st = r.run(&data, Op::Rollback {}, None).unwrap();
+    assert_eq!(
+        st["pending"],
+        json!({"version":"4.0.0-alpha.1","rollback":true})
+    );
+    assert_eq!(st["automatic"], false);
+    fs::write(child.join("other.dll"), b"extra file").unwrap();
+    assert!(startup::select(&root, &child, false).is_err());
+    fs::remove_file(child.join("other.dll")).unwrap();
+    verify_distribution(&child, &path).unwrap();
+
+    // A reinstall of this same version must not redirect to that older
+    // signed copy even if it is valid and marked active in the ledger.
+    for busy in [true, false] {
+        let mut old = Ledger::new(CURRENT);
+        old.active = l.active.clone();
+        old.attempts = 1;
+        old.channel = Channel::Beta;
+        old.automatic = true;
+        old.save(&root).unwrap();
+        assert!(startup::select(&root, &child, busy).is_err());
+        assert!(startup::select(&root, tmp.path(), busy).unwrap().is_none());
+        let saved = Ledger::read(&root).unwrap();
+        assert_eq!(saved.active, Slot::base(CURRENT));
+        assert_eq!(saved.attempts, 0);
+        assert!(saved.automatic && saved.channel == Channel::Beta);
+    }
+}
+
+#[test]
+fn four_series_release_versions_remain_bound_to_their_channel_and_major() {
+    for version in ["4.0.0", "4.0.1", "4.1.0", "4.10.11"] {
+        assert!(Channel::Development.accepts(version), "{version}");
+        assert!(!Channel::Beta.accepts(version), "{version}");
+    }
+    for version in [
+        "4", "4.0", "4.0.00", "4.0.1+build", "4.0.1-rc.2",
+        "4.0.1-alpha", "4.0.1-alpha.01", "5.0.0",
+    ] {
+        assert!(!Channel::Development.accepts(version), "{version}");
+        assert!(!Channel::Beta.accepts(version), "{version}");
+    }
+    assert!(Channel::Beta.accepts("4.0.1-beta.1"));
+    assert!(!Channel::Development.accepts("4.0.1-beta.1"));
+    assert!(!Channel::Beta.accepts("4.0.1-alpha.1"));
+    assert!(newer("4.0.0", "4.0.0-beta.1"));
+    assert!(newer("4.0.1", "4.0.0"));
+    assert!(!newer("4.0.0", "4.0.0"));
+    assert!(!newer("4.0.0", "4.0.1"));
+    assert!(!newer("4.0.0", "3.1.0"));
+    assert!(!newer("5.0.0", "4.0.0"));
+    let signed = Bundle::parse(TEST_KEY, &example()).unwrap();
+    for version in ["3.1.0", "4.0.0"] {
+        assert_eq!(Ledger::new(version).available(&signed).unwrap_err(), NO_NEW);
+    }
+}
+
+#[test]
+fn three_one_is_a_separate_development_line() {
+    for version in ["3.1.0", "3.1.1", "3.10.0"] {
+        assert!(Channel::Development.accepts(version));
+        assert!(!Channel::Beta.accepts(version));
+    }
+    for version in ["3.0.1", "3.1.0+build", "3.1.1-beta.1", "3.1.1-rc.2"] {
+        assert!(!Channel::Development.accepts(version));
+    }
+    assert!(Channel::Beta.accepts("3.1.1-beta.1"));
+    assert!(newer("3.1.1-beta.1", "3.1.0"));
+    assert!(!newer("4.0.0-alpha.19", "3.1.0"));
+    assert!(!newer("3.1.0", "4.0.0-alpha.19"));
+    let tmp = tempfile::tempdir().unwrap();
+    let legacy = tmp.path().join("state-v1.json");
+    let bytes = serde_json::to_vec(&Ledger::new("4.0.0-alpha.19")).unwrap();
+    fs::write(&legacy, &bytes).unwrap();
+    let fresh = Ledger::read(tmp.path()).unwrap();
+    assert_eq!(fresh.base, CURRENT);
+    assert!(fresh.automatic);
+    fresh.save(tmp.path()).unwrap();
+    assert_eq!(fs::read(legacy).unwrap(), bytes);
+}
+
+#[test]
+#[ignore = "local R66 distribution fixture and separate development key"]
+fn r66_setup_signature_is_not_an_update_key() {
+    let path = PathBuf::from(std::env::var_os("BH_SETUP_FIXTURE").unwrap());
+    let bundle = Bundle::distribution(&path).unwrap();
+    assert_eq!(bundle.version, CURRENT);
+    assert!(Bundle::from_path(&path).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    let staged = stage_setup(dir.path(), &path).unwrap();
+    verify_distribution(&staged, &path).unwrap();
+    assert!(package::check_slot(&staged, CURRENT, &bundle.id).is_err());
+    let changed = dir.path().join("changed.bhupdate");
+    let mut bytes = fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&changed, bytes).unwrap();
+    assert!(Bundle::distribution(&changed).is_err());
+}

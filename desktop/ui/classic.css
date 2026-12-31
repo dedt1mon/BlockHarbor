@@ -1,0 +1,91 @@
+/* Shell and the shared build tools. */
+html[data-layout=classic] .hero-body .actions {display:flex;flex-wrap:wrap;align-items:center}
+html[data-layout=classic] #homeHeading, html[data-layout=classic] #buildHeading {margin-bottom:20px;gap:12px;flex-wrap:wrap;align-items:center}
+html[data-layout=classic] #homeHeading .actions,html[data-layout=classic] #buildHeading .actions {gap:10px;display:flex;flex-wrap:wrap;max-width:100%;min-width:0}
+.top-tools {display:flex;gap:8px;align-items:center;min-width:0}
+.top-tools .tool {flex-shrink:0;position:relative}
+#alerts span {background:var(--iconNotifications, #ff675f);position:absolute;inset-block-start:5px;inset-inline-end:5px;width:7px;height:7px;border-radius:50%}
+#accountChip {border-radius:25px;padding-inline:14px;min-width:0}
+#topUser {display:block;text-overflow:ellipsis;max-width:150px;overflow:hidden;white-space:nowrap;unicode-bidi:isolate}
+#calendar {margin-top:20px}
+#calendar h3 {font-size:.88rem;color:var(--panel-muted)}
+#dayCells {display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px;margin-top:10px}
+#dayCells>span {aspect-ratio:1;border:1px solid var(--control-border);border-radius:4px;background:var(--card2)}
+#dayCells .played {background:var(--primary-fill)}
+#additionPanel .section-head {gap:12px;flex-wrap:wrap;margin:23px 0 14px}
+#additionPanel .section-head .linkbtn {color:var(--lime)}
+.addition-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.addition-grid .tile {display:grid;grid-template-columns:auto 1fr;align-items:center;text-align:start;padding:19px;gap:15px;color:var(--panel-text);transition:border-color .15s,background .15s}
+.addition-grid .tile:hover {background:var(--card2);border-color:var(--control-hover)}
+.addition-grid small {font-size:.88rem;color:var(--panel-muted);justify-self:end;font-variant-numeric:tabular-nums}
+.addition-grid strong {grid-column:1/-1;font-size:1.06rem;font-weight:640;overflow-wrap:anywhere}
+.addition-grid .tile-icon {height:43px;width:43px;color:var(--panel-lime);margin:0;background:color-mix(in srgb,currentColor 12%,transparent)}
+.addition-grid .tile-icon.purple {color:var(--panel-purple-text)}
+.addition-grid .tile-icon.blue {color:var(--panel-info-text)}
+.addition-grid .tile-icon svg {width:22px;height:22px}
+#identity {margin-bottom:18px}
+#identity .setting-row {flex-wrap:wrap}
+#identity h3 {overflow-wrap:anywhere}
+
+#paint {padding:20px;margin-bottom:16px;display:grid;gap:20px}
+.paint-lower,.paint-options,.paint-options label,.paint-lower label,.launch-pref {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.paint-lower,.paint-options {justify-content:space-between;gap:15px}
+#paint input[type=color] {cursor:pointer;width:46px;height:32px;padding:3px;border-radius:7px;border:1px solid var(--control-border);background:var(--input-fill)}
+#paint label,.launch-pref,#startOptions>label {font-size:.9rem}
+#typeScale {width:auto;max-width:100%}
+.launch-pref {margin-top:6px;flex-wrap:nowrap;color:var(--panel-muted)}
+#paint input[type=checkbox],.launch-pref input {width:17px;height:17px;accent-color:var(--lime);flex:none}
+.reduce-fx *, .reduce-fx *::before,.reduce-fx *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+#inbox {padding:24px;width:min(620px,94vw);max-height:88vh;overflow:auto;background:var(--card);color:var(--panel-text)}
+.bh-dialog .dialog-top {display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:14px}
+/* 3.x opens the selected build in place. Keep the same Rust-backed
+   workspaces and hide their duplicate headings only when sharing this one. */
+#contents .page-head {margin-bottom:20px}
+#contents h1 {min-width:0;max-width:100%;overflow-wrap:anywhere}
+#contentTitle {cursor:text}
+#contents .build-settings-bar {display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-bottom:22px}
+#contents .build-tags {display:flex;gap:10px;flex-wrap:wrap;min-width:0}
+#contents .tag {background:var(--card2);border-color:var(--control-border);color:var(--text);overflow-wrap:anywhere}
+#contents .tag em {background:var(--lime)}
+#contents .build-settings-bar .actions {margin-inline-start:auto;justify-content:flex-end}
+#contents .actions {gap:8px;max-width:100%}
+#contents .btn {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#contentOpen[aria-expanded=true] i {transform:rotate(180deg)}
+#contentExtra {padding:16px;margin-bottom:16px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--panel-text)}
+#addonTabs {display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding-bottom:13px;border-bottom:1px solid var(--line);margin-bottom:16px}
+#addonTabs button {background:transparent;color:var(--muted);border:1px solid transparent;border-radius:var(--control-radius,8px);padding:8px 12px;min-height:var(--control-compact,34px);font-size:.867rem;white-space:normal;text-align:center;max-width:100%;overflow-wrap:anywhere}
+#addonTabs button:not([aria-pressed=true]):hover {color:var(--hover-ink,var(--text))}
+#contents:not([hidden]) ~ :is(#mods,#visual,#diagnostics,#worlds) > .page-head {justify-content:flex-end;margin-bottom:14px}
+#contents:not([hidden]) ~ :is(#mods,#visual,#diagnostics,#worlds) > .page-head:has(.actions[hidden]),
+#contents:not([hidden]) ~ :is(#mods,#visual,#diagnostics,#worlds) > .page-head > div:first-child,
+#contents:not([hidden]) ~ #visual .visual-nav .profile-picker {display:none}
+html[data-layout=classic] :is(#modTools,#visualTools) {width:100%;gap:8px;flex-wrap:wrap}
+html[data-layout=classic] :is(#modImport,#visualAdd) {margin:0;margin-inline-start:auto}
+html[data-layout=classic] :is(#modTools,#visualTools) .btn {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+html[data-layout=classic] #modWorkspace .mod-nav .profile-picker {grid-template-columns:repeat(3,auto)}
+@media (min-width:1150px){
+  html[data-layout=classic] .build-row button:has(.action-name) {width:auto;gap:7px;display:flex;padding-inline:9px;white-space:nowrap;font-size:.84rem}
+}
+@media (max-width:1149px){ .action-name{display:none} }
+@media (max-width:960px){
+  html[data-layout=classic] header:has(#homeBuild:not([hidden])) .crumb {display:none}
+  .addition-grid .tile {padding:14px;gap:11px}
+  .addition-grid {gap:9px}
+}
+@media (max-width:760px){
+  html[data-layout=classic] #library .build-row {flex-wrap:wrap;justify-content:flex-end;padding:4px 10px 8px}
+  html[data-layout=classic] #library .build-pick {flex-basis:100%;padding:10px 6px}
+  html[data-layout=classic] header .crumb strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html[data-layout=classic] header .actions {min-width:0;gap:6px}
+  html[data-layout=classic] .top-tools {margin-inline-start:auto;gap:4px}
+  #accountChip {padding:9px}
+  #additionPanel .section-head {gap:5px}
+  .addition-grid .tile {padding:10px;gap:9px}
+  .addition-grid strong {font-size:.88rem}
+  .addition-grid .tile-icon {width:30px;height:30px}
+  .addition-grid .tile-icon svg {width:18px;height:18px}
+  #inbox {padding:16px}
+  .paint-options label {justify-content:space-between;width:100%}
+  .paint-lower .btn {width:100%}
+}
+

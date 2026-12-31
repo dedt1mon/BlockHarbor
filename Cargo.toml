@@ -1,0 +1,10 @@
+[workspace]
+members = ["core","desktop","sync","tunnel","steam","skin"]
+resolver = "3"
+default-members = ["core","sync","tunnel","steam","skin"]
+
+[profile.release]
+opt-level = "s"
+debug = false
+strip = true
+codegen-units = 8

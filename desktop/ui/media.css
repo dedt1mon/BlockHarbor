@@ -1,0 +1,217 @@
+/* The gallery is a navigable page. Follow the 3.0.1 grid, caption and control
+   geometry while allowing long translated labels to wrap on narrow screens. */
+#mediaAlbum .page-head, #mediaAlbum .actions, .gallery-controls, .media-line,
+#mediaPages, .gallery-card-actions, .gallery-file-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  min-width:0;
+}
+#mediaAlbum .page-head { align-items:center; }
+#mediaAlbum .actions { margin-inline-start:auto; gap:8px; max-width:100%; }
+#mediaAlbum #mediaTools { flex-wrap:nowrap; gap:4px; }
+#mediaAlbum .field { min-width:0; max-width:100%; margin:0; }
+#mediaAlbum #mediaBuild {
+  width:auto;
+  max-width:min(285px,46vw);
+  padding-block:9px;
+  font-size:.867rem;
+  font-weight:550;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#mediaBuild > button {
+  all:unset;
+  display:block;
+  min-width:0;
+  flex:1;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#mediaBuild > button::after {
+  content:attr(data-labels);
+  display:block;
+  visibility:hidden;
+  white-space:pre;
+  height:0;
+}
+#mediaSlot { width:auto; }
+.gallery-controls { gap:var(--action-gap); margin:0 0 var(--card-gap); }
+#mediaStatus:empty, #mediaDetails:empty {display:none;}
+.gallery-controls > span { color:var(--muted); font-size:.86rem; }
+#mediaAlbum .gallery-controls .btn { overflow-wrap:anywhere; max-width:100%; white-space:normal; }
+#mediaAlbum .gallery-controls .btn > span { min-width:0; }
+#mediaBody { min-width:0; }
+#mediaEmpty { overflow-wrap:anywhere; }
+.gallery-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));
+  gap:var(--card-gap);
+}
+.gallery-card {
+  min-width:0;
+  margin:0;
+  border:1px solid var(--line);
+  border-radius:var(--surface-radius);
+  background:var(--card);
+  color:var(--text);
+  overflow:hidden;
+}
+.media-frame {
+  display:block;
+  width:100%;
+  aspect-ratio:16/9;
+  background:var(--backdrop);
+  color:var(--muted);
+  font-size:.88rem;
+  padding:0;
+  overflow:hidden;
+  border:0;
+  border-radius:0;
+  cursor:zoom-in;
+}
+.media-frame:disabled { cursor:default; }
+.media-frame:focus-visible { outline-offset:-3px; }
+.media-frame img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; min-height:0; image-rendering:auto; }
+.gallery-card figcaption { padding:var(--card-inset); font-size:.83rem; overflow-wrap:anywhere; }
+.gallery-card small { display:block; color:var(--muted); margin-top:8px; }
+.gallery-card { display:flex; flex-direction:column; }
+.gallery-card figcaption { display:flex; flex-direction:column; flex:1; }
+.gallery-card-actions { margin-top:auto; padding-top:var(--space-3); }
+.gallery-file-actions { gap:var(--action-gap); flex:1; align-items:stretch; }
+.gallery-card .gallery-icon {
+  display:inline-flex; align-items:center; justify-content:center;
+  flex:1 1 84px; min-width:0; min-height:var(--control-compact);
+  height:auto; max-width:100%; gap:5px; padding:7px 5px;
+  font-size:.82rem; line-height:1.35; white-space:normal;
+}
+.gallery-card .gallery-icon span {min-width:0; overflow-wrap:anywhere}
+.gallery-card .gallery-icon svg {flex:none; width:15px;height:15px}
+#mediaAlbum .gallery-trash, #mediaDelete {
+  color:var(--delete-ink,var(--danger-text));
+  background:var(--delete-fill,var(--danger-fill));
+  border-color:var(--delete-border,var(--danger-border));
+}
+#mediaAlbum .gallery-trash:hover:not(:disabled), #mediaDelete:hover:not(:disabled) {
+  color:var(--delete-ink,var(--danger-text));
+  background:var(--delete-hover,var(--danger-hover));
+  border-color:var(--delete-border,var(--danger-border));
+}
+#mediaPages { gap:5px; padding-block:14px; font-size:.82rem; justify-content:flex-end; }
+.media-line { gap:var(--action-gap); }
+/* The viewer fills the available launcher, keeping native window controls
+   usable. An open viewer never overlays a different screen on navigation. */
+#mediaViewer {
+  position:fixed; inset:0; inset-inline-start:var(--sidebar-width); z-index:800; display:flex; flex-direction:column;
+  padding:var(--card-inset); gap:var(--space-3); min-width:0;
+  background:var(--bg); color:var(--text); overflow:auto; overscroll-behavior:contain;
+}
+html[data-native-host] #mediaViewer { inset-block-start:36px; }
+
+#mediaViewer .media-line { flex-wrap:nowrap; flex:none; }
+#mediaViewerTitle {
+  flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  font-size:clamp(1.05rem,2vw,1.35rem); line-height:1.4; letter-spacing:-.02em; margin:0;
+}
+#mediaCanvas {
+  position:relative; width:100%; height:0; min-height:min(120px,30dvh); flex:1;
+  overflow:hidden; border-radius:var(--surface-radius); background:var(--backdrop);
+}
+#mediaCanvas img {
+  display:block; position:absolute; inset:0; width:100%; height:100%;
+  object-fit:contain; image-rendering:auto; background:var(--backdrop);
+}
+#mediaLarge:not([src]) { color:transparent; }
+#mediaDetails {
+  position:absolute; inset-inline:var(--space-3); bottom:var(--space-3); margin:0 auto;
+  width:fit-content; max-width:calc(100% - 2 * var(--space-3)); padding:6px 10px;
+  border-radius:var(--surface-radius); background:var(--card); color:var(--text);
+  font-size:.88rem; overflow-wrap:anywhere; text-align:center; pointer-events:none;
+}
+#mediaGrid {overflow-anchor:none}
+/* A single file action disables the other card actions temporarily. Avoid
+   flashing the entire gallery at half opacity during each file move. */
+#mediaListing[aria-busy=true] .gallery-icon:disabled,
+#mediaListing[aria-busy=true] #mediaAll:disabled,
+#mediaCanvas[aria-busy=true] ~ .media-navigation #mediaExport:disabled {
+  opacity:1;
+}
+#mediaViewer .media-navigation {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  align-items:stretch; align-self:center; width:min(100%,30rem);
+  container-type:inline-size;
+}
+#mediaViewer .media-navigation .btn {
+  min-height:var(--control-height); height:auto; padding-inline:clamp(4px,2cqi,12px);
+  gap:clamp(4px,1.5cqi,8px); white-space:normal;
+}
+#mediaViewer .media-navigation .btn span { min-width:0; overflow-wrap:anywhere; }
+#mediaViewer .media-navigation i { flex:none; }
+#mediaViewer .media-navigation:dir(rtl) :is(#mediaOlder,#mediaNewer) i { transform:scaleX(-1); }
+@container (max-width:23rem) {
+  #mediaViewer .media-navigation .btn { flex-direction:column; }
+  #mediaNewer i { order:-1; }
+}
+#mediaName { margin-top:9px; }
+#mediaError { color:var(--danger-text); }
+#mediaRetain { color:var(--panel-muted); font-size:.85rem; }
+#mediaArchive[open] {
+  display:flex;
+  flex-direction:column;
+  width:min(760px,94vw);
+  height:fit-content;
+  max-height:calc(100dvh - 24px);
+  overflow:hidden;
+}
+#mediaArchive .dialog-top {flex:none;margin-bottom:var(--card-gap)}
+#mediaArchive h2 {min-width:0;max-height:2.6em;overflow:auto;overflow-wrap:anywhere;line-height:1.3}
+#mediaArchive p {font-size:.86rem;color:var(--panel-muted);margin:0 0 12px}
+#mediaArchive #mediaArchiveError {color:var(--danger-text)}
+#mediaArchiveList {
+  max-height:58dvh;
+  min-height:72px;
+  overflow:auto;
+  padding-inline-end:var(--space-2);
+  scrollbar-gutter:stable;
+  overscroll-behavior:contain;
+}
+
+.gallery-trash-batch {
+  display:flex;align-items:flex-start;justify-content:space-between;gap:var(--card-gap);
+  padding:var(--card-gap) 0;border-bottom:1px solid var(--line);flex-wrap:wrap;
+}
+.gallery-trash-batch:first-child {padding-top:0}
+.gallery-trash-batch:last-child {padding-bottom:0;border-bottom:0}
+.gallery-trash-batch > div:first-child {min-width:0;flex:1 1 152px}
+.gallery-trash-batch small {display:block;color:var(--panel-muted);margin-top:6px}
+.gallery-trash-batch details {margin-top:10px;font-size:.85rem}
+.gallery-trash-batch summary {cursor:pointer;color:var(--panel-muted)}
+.gallery-file-list {
+  max-height:200px; overflow:auto; margin:6px 0 0; padding:0; list-style:none;
+  line-height:1.7; overscroll-behavior:contain; user-select:text;
+}
+.gallery-file-list li { width:max-content; min-width:100%; text-align:start; }
+.media-archive-file {
+  display:block; white-space:nowrap; color:var(--panel-text); padding:2px 0;
+}
+.gallery-trash-actions {
+  display:flex;align-items:stretch;gap:var(--action-gap);flex-wrap:wrap;margin-inline-start:auto;
+}
+.gallery-trash-actions .btn {min-height:var(--control-height);white-space:normal}
+#mediaArchivePages {display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:8px}
+@media (max-width:800px) {
+  #mediaAlbum .gallery-controls > .actions { margin-inline-start:0; width:100%; }
+  #mediaAlbum .gallery-controls .btn { flex:1 1 auto; }
+  .gallery-trash-actions {width:100%;margin-inline-start:0}
+  .gallery-trash-actions .btn {flex:1 1 0;min-width:min(100%,140px)}
+}
+@media (max-height:550px) {
+  #mediaArchive[open] {display:block;overflow:auto;padding:16px}
+}
+@media (max-width:720px) {
+  #mediaAlbum .page-head { gap:7px; }
+  #mediaAlbum .page-head > .actions:has(select:not([hidden])) { width:100%; }
+  #mediaAlbum #mediaBuild { max-width:min(285px,100%); }
+}
+

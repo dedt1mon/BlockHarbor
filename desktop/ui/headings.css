@@ -1,0 +1,58 @@
+/* Text scaling and the user's font are applied to the document. One size
+   per viewport tier keeps headings equal even in narrower nested panels. */
+:root {
+  --page-title-size: 2.4rem;
+  --page-title-leading: 1.22;
+  --section-title-size: 1.26667rem;
+  --card-title-size: 1.06667rem;
+}
+@media (max-width: 1000px) {
+  :root { --page-title-size: 2rem; }
+}
+@media (max-width: 720px) {
+  :root { --page-title-size: 1.8rem; }
+}
+
+/* Align the first line instead of centring the title against a multi-row
+   group of buttons. Let long translations and build names grow down. */
+html[data-layout=classic] main :is(.page-head,#homeHeading,#buildHeading,#coopHeading,#mediaHeading,#contents .build-head) {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: var(--action-gap);
+}
+html[data-layout=classic] main :is(.page-head,#homeHeading,#buildHeading,#coopHeading,#mediaHeading,#contents .build-head) h1 {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  font-family: inherit;
+  font-size: var(--page-title-size);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: var(--page-title-leading);
+  padding-block: max(0px, (var(--control-height) - 1lh) / 2);
+  overflow-wrap: anywhere;
+}
+html[data-layout=classic] main .page-head:has(h1) > :is(.actions,#coopRoomPicker) {
+  min-height: max(var(--control-height), var(--page-title-size) * var(--page-title-leading));
+}
+html[data-layout=classic] main .page-head:has(h1) > #coopRoomPicker {
+  min-height: var(--control-height);
+  margin-block-start: max(0px, (var(--page-title-size) * var(--page-title-leading) - var(--control-height)) / 2);
+}
+
+/* Hero titles are artwork captions. Keep the responsive treatment of the
+   selected build and the welcome greeting independent of section titles. */
+html[data-layout=classic] :is(main,dialog,#settingsPanel) h2:not(#heroTitle,#welcomeTitle) {
+  font-family: inherit;
+  font-size: var(--section-title-size);
+  font-weight: 650;
+  letter-spacing: -.02em;
+  line-height: 1.3;
+}
+html[data-layout=classic] :is(main,dialog,#settingsPanel) h3 {
+  font-family: inherit;
+  font-size: var(--card-title-size);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.4;
+}

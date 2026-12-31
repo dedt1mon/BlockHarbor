@@ -1,0 +1,308 @@
+/* BlockHarbor 3.x download drawer. Keep the shared controls in the expanded
+   layout's original flex flow. Only the classic task floats over the page. */
+#downloadProgressBody,
+.download-progress-heading, .download-progress-heading > strong:first-child { display: contents; }
+#task[data-dock] {
+  --grip: 26px;
+  --inset: max(12px, env(safe-area-inset-bottom));
+  position: fixed;
+  inset: auto auto var(--inset) calc(50% + var(--sidebar-width, 0px) / 2);
+  transform: translateX(-50%);
+  margin: 0;
+  z-index: 50;
+  box-sizing: border-box;
+  width: min(480px, calc(100% - var(--sidebar-width, 0px) - 36px));
+  height: auto;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--grip) 1fr;
+  gap: 0;
+  align-items: normal;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+html[dir=rtl] #task[data-dock] { left: calc(50% - var(--sidebar-width,0px) / 2); }
+/* The dock can overlap stats or metadata when a window is short. Fade into
+   the current theme behind the two lines, leaving the grip transparent. */
+#task[data-dock]:not([data-collapsed=true])::before {
+  content:"";
+  position:absolute;
+  inset:calc(var(--grip) - 6px) -7px -6px;
+  z-index:-1;
+  border-radius:8px;
+  background:color-mix(in srgb,var(--bg) 94%,transparent);
+  box-shadow:0 0 12px 4px color-mix(in srgb,var(--bg) 65%,transparent);
+  pointer-events:none;
+}
+#task[hidden], #task [hidden] { display: none !important; }
+#task::backdrop { background: transparent; pointer-events: none; }
+#task[data-dock] #downloadProgressBody {
+  grid-row: 2;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  align-content: start;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr) auto;
+  line-height: 1.25;
+  gap: 3px 6px;
+}
+#task[data-dock] :is(.task-info, .task-label) { display: contents; font-size: inherit; }
+#task[data-dock] .download-progress-heading {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+#task[data-dock] .download-progress-heading > strong:first-child, #task[data-dock] #stage {
+  display:block;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#task[data-dock] #taskName { color:inherit; }
+#task[data-dock] #taskName:not(:empty)::before {content:" · ";}
+#task[data-dock]:not(.playing) .download-progress-heading {display:contents}
+#task[data-dock]:not(.playing) .download-progress-heading > strong:first-child {grid-area:1/1;min-width:0;align-self:center}
+#task[data-dock] #downloadPercent {grid-area:2/2;align-self:center;justify-self:end;line-height:1.25;font-variant-numeric:tabular-nums}
+#task[data-dock]:not(.playing) #stage {align-self:center}
+#task[data-dock]:not(.playing) #progress {grid-row:3}
+#task[data-dock] #stage {grid-area:2/1;min-width:0;color:var(--muted);font-weight:400;}
+#task[data-dock] #progress {
+  grid-column:1/-1;
+  height:4px;
+  margin:2px 0 0;
+  accent-color:var(--lime);
+  border-radius:99px;
+  pointer-events:auto;
+}
+#task[data-dock] #progress:determinate::-webkit-progress-bar {background:var(--line)}
+#task[data-dock] #progress::-webkit-progress-value {background:var(--lime)}
+#task[data-dock] #metric {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;}
+#task[data-dock] :is(.download-progress-heading,#stage,#playingHint) {
+  text-shadow:0 1px 2px var(--bg),0 0 4px var(--bg);
+}
+#task[data-dock] :is(#cancel,#downloadToggle,#sessionTask) {
+  flex:none;
+  min-width:24px;
+  min-height:26px;
+  padding:3px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:11px;
+  line-height:1.1;
+  border:0;
+  border-radius:7px;
+  background:transparent;
+  color:var(--text);
+  pointer-events:auto;
+}
+#task[data-dock] :is(#cancel,#sessionTask):is(:hover:not(:disabled),:focus-visible) {
+  color:var(--lime);
+  background:color-mix(in srgb,currentColor 10%,transparent);
+}
+#task[data-dock] #cancel, #task[data-dock] #sessionTask {grid-column:2;grid-row:1/3;align-self:center;}
+#task[data-dock] #cancel {grid-row:1;justify-self:end;align-self:start;margin:0;font-size:0;gap:0;position:relative;}
+#task[data-dock] #cancel i { display:none; }
+#task[data-dock] #cancel::before, #task[data-dock] #cancel::after {
+  content:"";
+  position:absolute;
+  width:13px;
+  height:1.5px;
+  background:currentColor;
+  border-radius:2px;
+  transform:rotate(45deg);
+}
+#task[data-dock] #cancel::after {transform:rotate(-45deg);}
+#task[data-dock] #downloadToggle {
+  justify-self:center;
+  width:84px;
+  height:var(--grip);
+  background:transparent;
+  color:var(--muted);
+}
+#task[data-dock] #downloadToggle::before {
+  content:"";
+  width:52px;
+  height:5px;
+  border-radius:999px;
+  background:currentColor;
+}
+#task[data-dock] #downloadToggle:is(:hover,:focus-visible,[aria-expanded=false]) {color:var(--progress-color,var(--lime));}
+#task[data-dock] #downloadToggle:is(:hover,:focus-visible)::before {width:60px;}
+#task[data-dock][data-collapsed=true] {
+  --inset:max(2px, env(safe-area-inset-bottom));
+  grid-template-rows:var(--grip) 0fr;
+}
+#downloadProgressBody[inert] {opacity:0;visibility:hidden;}
+#task[data-dock].playing #stage {grid-area:1/1;display:flex;color:var(--text);}
+#task[data-dock].playing .download-progress-heading {display:none;}
+#task[data-dock].playing #playingHint {grid-area:2/1;font-size:12px;color:var(--muted);margin:0;}
+#task[data-dock].playing #sessionTask {color:var(--lime);font-weight:600;max-width:140px;}
+#task[data-dock].playing.warning #playingHint {color:var(--danger-text);}
+body:has(#task:not([hidden])) > #notice {bottom:96px;}
+/* Keep a failed installation at the download position. The retry is tied
+   to the original instance, with network/diagnostics links kept intact. */
+html[data-layout=classic] body > #notice[data-failed-build]:has(#repeatInstall:not([hidden])) {
+  inset:auto auto max(6px,env(safe-area-inset-bottom)) calc(50% + var(--sidebar-width, 0px) / 2);
+  translate:-50% 0;
+  width:min(494px,calc(100% - var(--sidebar-width, 0px) - 22px));
+  gap:4px;
+  padding:6px 7px;
+  font-size:12px;
+  line-height:1.35;
+  color:var(--danger-text);
+  background:color-mix(in srgb,var(--bg) 96%,transparent);
+  box-shadow:0 0 12px 4px color-mix(in srgb,var(--bg) 65%,transparent);
+  border:0;
+  border-radius:8px;
+}
+html[dir=rtl][data-layout=classic] body > #notice[data-failed-build]:has(#repeatInstall:not([hidden])) {
+  left:calc(50% - var(--sidebar-width, 0px) / 2);
+}
+#notice[data-failed-build] > div {flex:1;overflow-wrap:anywhere;}
+#failedDownload {display:block;color:var(--text);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#notice[data-failed-build] #message {display:block;}
+#notice[data-failed-build] .linkbtn {
+  display:inline-flex;
+  color:var(--lime);
+  font-size:11px;
+  min-height:26px;
+  margin:0;
+  padding:3px;
+}
+#notice[data-failed-build] #repeatInstall {font-weight:600;}
+#notice[data-failed-build] .linkbtn i {display:none;}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) body:not(.reduced-motion) #task[data-dock][data-drawer-motion] {
+    transition:grid-template-rows 200ms ease,bottom 200ms ease;
+  }
+  html:not(.reduce-fx) body:not(.reduced-motion) #task[data-dock] #downloadProgressBody {
+    transition:opacity 160ms ease,visibility 160ms;
+  }
+  html:not(.reduce-fx) body:not(.reduced-motion) #downloadToggle::before {
+    transition:width var(--motion-fast,120ms),background-color var(--motion-fast,120ms);
+  }
+}
+@media (max-width:540px) {
+  #task[data-dock] #cancel {min-width:21px;}
+  #task[data-dock] #downloadProgressBody {column-gap:2px;}
+  #task[data-dock] .download-progress-heading {gap:4px;}
+}
+
+/* Successful actions arrive at the 3.x bell. Keep their history available
+   without covering an actionable network warning or requiring a click. */
+.notification-anchor {position:relative;display:inline-flex;align-items:center;flex:none;}
+#notificationAnchor #notice {
+  position:absolute;
+  inset:auto;
+  inset-inline-end:calc(100% + 10px);
+  top:50%;
+  transform:translateY(-50%);
+  transform-origin:right center;
+  z-index:80;
+  width:max-content;
+  max-width:min(360px,calc(100vw - 140px));
+  padding:10px 14px;
+  border:1px solid var(--control-border);
+  border-radius:10px;
+  color:var(--panel-text);
+  background:var(--card);
+  box-shadow:0 5px 18px #0002;
+  font-size:12px;
+  line-height:1.5;
+  overflow:hidden;
+  pointer-events:none;
+}
+#notificationAnchor #notice > div {
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+  text-overflow:ellipsis;
+}
+#notificationAnchor #notice .tool {display:none;}
+#notificationAnchor #notice.is-leaving {opacity:0;}
+html[dir=rtl] #notificationAnchor #notice {transform-origin:left center;}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) body:not(.reduced-motion) #notificationAnchor #notice:not([hidden]) {
+    animation:arrival-in 180ms ease-out;
+    transition:transform 340ms cubic-bezier(.4,0,.8,.5), opacity 300ms ease-in;
+  }
+  html:not(.reduce-fx) body:not(.reduced-motion) #notificationAnchor #notice.is-leaving {
+    transform:translate(30px,-50%) scale(.05);
+  }
+  html[dir=rtl]:not(.reduce-fx) body:not(.reduced-motion) #notificationAnchor #notice.is-leaving {
+    transform:translate(-30px,-50%) scale(.05);
+  }
+}
+@keyframes arrival-in {from {opacity:0;transform:translate(8px,-50%);} to {opacity:1;transform:translateY(-50%);}}
+
+.download-arrival {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 10000;
+  display: flex;
+  width: 32px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--selection-border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--lime);
+  box-shadow: 0 3px 12px #0003;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+}
+.download-arrival svg { width: 24px; height: 26px; }
+.header-downloads.download-arrival-received,
+#windowBar #downloads.download-arrival-received {
+  color: var(--lime);
+  background: var(--selection-fill);
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+}
+@media (forced-colors: active) {
+  .download-arrival { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .header-downloads.download-arrival-received,
+  #windowBar #downloads.download-arrival-received { outline: 1px solid Highlight; }
+}
+
+/* Same width, edge and sidebar offset as the progress drawer. Keep both
+   visible above an active download, including in RTL and a modal dialog. */
+html body :is(#noticeActions,#importIssue):not([hidden]) {
+  --inset:max(12px, env(safe-area-inset-bottom));
+  position:fixed; z-index:110;
+  inset:auto auto calc(var(--inset) + var(--dock-offset,0px)) calc(50% + var(--sidebar-width,0px)/2);
+  transform:translateX(-50%);margin:0;
+  width:min(480px,calc(100vw - var(--sidebar-width,0px) - 36px));
+  max-height:min(34dvh,calc(100dvh - 48px - var(--dock-offset,0px)));
+  box-sizing:border-box;overflow:auto;
+  background:var(--card);color:var(--panel-text);
+  border:1px solid var(--line);border-inline-start:3px solid var(--panel-danger-text,var(--danger-text));
+  border-radius:var(--surface-radius);padding:13px 16px;
+  box-shadow:0 8px 24px #0004;line-height:1.4;font-size:.92rem;
+  white-space:pre-line;overflow-wrap:anywhere;user-select:text;
+}
+html body #noticeActions:not([hidden]) {white-space:normal}
+html[dir=rtl] body :is(#noticeActions,#importIssue):not([hidden]) {
+  left:calc(50% - var(--sidebar-width,0px)/2)
+}
+:is(#noticeActions,#importIssue)::backdrop {background:transparent;pointer-events:none}
+html body #importIssue:not([hidden]) {pointer-events:none}
+
+html body #importIssue[data-theme-success]:not([hidden]) {border-inline-start-color:var(--panel-lime)}

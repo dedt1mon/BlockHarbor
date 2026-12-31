@@ -1,0 +1,19 @@
+// Compiled once per legacy GUI signature. The template refers only to the
+// public GuiButton constructor and the game's normal mousePressed callback.
+import java.util.function.Consumer;
+
+public final class LegacyButton_CLIENT extends BUTTON {
+    private final Consumer<Object> onPress;
+
+    public LegacyButton_CLIENT(int x, String label, Consumer<Object> click) {
+        // Legacy GuiButton draws both texture halves at exactly 20 px.
+        super(-1, x, 4, 112, 20, label);
+        onPress = click;
+    }
+
+    @Override public boolean c(CLIENT client, int x, int y) {
+        boolean pressed = super.c(client, x, y);
+        if (pressed) onPress.accept(this);
+        return pressed;
+    }
+}

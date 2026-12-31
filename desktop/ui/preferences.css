@@ -1,0 +1,553 @@
+.stack > * + * {
+  margin-top: 12px;
+}
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: var(--card-gap);
+  margin-bottom: var(--card-gap);
+}
+.settings-grid > .panel {
+  min-width: 0;
+  margin-bottom: 0;
+}
+.settings-tabs { flex-wrap: wrap; }
+.support-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--card-gap); }
+.support-grid > .panel { min-width: 0; margin-bottom: 0; }
+.support-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--card-gap); }
+.support-card h3 { display: flex; align-items: center; gap: 10px; margin: 0; }
+.support-card p { margin: 0; }
+.support-card > .btn { margin-top: auto; }
+.settings-card {
+  display: flex;
+  flex-direction: column;
+}
+.settings-card > * {
+  min-width: 0;
+}
+#settingsPanel .settings-card.stack {
+  gap: var(--card-gap);
+}
+#settingsPanel .settings-card.stack > * { margin-top: 0; }
+#settingsPanel .panel p {
+  max-width: none;
+}
+#classicConfig .tabs {
+  gap: 4px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0;
+}
+#classicConfig .tabs button {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  padding: 8px 12px;
+  min-height: var(--control-compact);
+  font-size: .866667rem;
+  white-space: normal;
+  text-align: center;
+}
+#classicConfig .tabs button:not([aria-selected=true]):hover {color:var(--hover-ink,var(--text))}
+/* The slider commits only on release. The fill and value update live. */
+.launch-fields .memory-field { display:flex; align-items:center; min-width:0; gap:8px; padding-inline:12px 8px; }
+#ram { flex:1; min-width:32px; margin:0; height:24px; padding:0; border:0; appearance:none; background:transparent; cursor:pointer; }
+#ram::-webkit-slider-runnable-track { height:5px; border-radius:4px; background:linear-gradient(to right,var(--memory-slider,var(--lime)) var(--fill),var(--control-border) var(--fill)); }
+#ram:dir(rtl)::-webkit-slider-runnable-track { background:linear-gradient(to left,var(--memory-slider,var(--lime)) var(--fill),var(--control-border) var(--fill)); }
+#ram::-webkit-slider-thumb { appearance:none; height:15px; width:15px; margin-top:-5px; border-radius:50%; background:var(--memory-slider,var(--lime)); }
+#ram::-moz-range-progress { height:5px; border-radius:4px; background:var(--memory-slider,var(--lime)); }
+#ram::-moz-range-track { height:5px; border-radius:4px; background:var(--control-border); }
+#ram::-moz-range-thumb { width:15px; height:15px; border-radius:50%; border:0; background:var(--memory-slider,var(--lime)); }
+#ramValue { font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#ramReset { display:grid; place-items:center; width:24px; height:24px; padding:0; color:var(--muted); background:transparent; border-radius:5px; }
+#ramReset i { width:15px; height:15px; }
+#ramReset:hover:not(:disabled) { color:var(--lime); }
+#windowDimensions:not([hidden]) { grid-column:-2/-1; display:flex; align-items:center; gap:8px; }
+.launch-fields #windowDimensions .field { min-width:0; margin-top:0; padding-inline:8px; }
+/* Keep the same content edge around switches, fields and history. */
+#settingsPanel [data-pref-panel=downloads] {
+  display:grid; gap:var(--card-gap); grid-template-columns:repeat(2,minmax(0,1fr));
+  align-content:start; container-type:inline-size;
+}
+#settingsPanel [data-pref-panel=downloads] > .panel {
+  margin:0; min-width:0; padding:var(--card-inset);
+}
+#settingsPanel [data-pref-panel=downloads] > :is(.install-dir,#transferPanel) {grid-column:1/-1}
+#settingsPanel #maintEmbedded #maintBody {padding:0}
+#settingsPanel [data-pref-panel=downloads] .switch-explanation {
+  color:var(--panel-muted); font-size:.92rem; line-height:1.5; margin:6px 0 0; overflow-wrap:anywhere;
+}
+#settingsPanel :is(#maintAutomatic,#starterToggle):checked::before {background:var(--toggle-ink)}
+@container (max-width:660px) {
+  #settingsPanel [data-pref-panel=downloads] > .panel {grid-column:1/-1}
+}
+#settingsPanel .install-dir {
+  display:grid; align-items:center; gap:10px;
+  grid-template-columns:max-content minmax(0,1fr) max-content;
+}
+#settingsPanel :is(.install-dir label,#maintEmbedded .updater-auto-control strong,#starterPanel strong,#transferPanel h2) {
+  color:var(--panel-text); font-size:1.08rem; line-height:1.35; font-weight:650; overflow-wrap:anywhere;
+}
+#settingsPanel #installationDirectory {
+  width:100%; margin:0; min-width:0; text-overflow:ellipsis; user-select:text; cursor:text;
+  font-weight:400; font-size:13px; min-height:var(--control-height);
+}
+#installationDirectory:focus { text-overflow:clip; }
+#settingsPanel #changeDirectory {
+  margin:0; min-height:var(--control-height); padding-inline:14px; line-height:1.25;
+  justify-content:center; text-align:center; min-width:0; white-space:normal;
+}
+#settingsPanel #directoryStatus {grid-column:1/-1; margin:0; font-size:.9rem; overflow-wrap:anywhere}
+#settingsPanel #transferPanel .transfer-heading { margin-bottom:var(--space-3); }
+#settingsPanel #transferPanel .empty {
+  box-sizing:border-box; width:calc(100% + 12px); max-width:none; margin:0 -6px;
+  padding:16px 12px; overflow-wrap:anywhere;
+}
+#settingsPanel #transferPanel .transfer-row {padding:8px 0}
+#settingsPanel #transferPanel .transfer-row:last-child {padding-bottom:0}
+@container (max-width:620px) {
+  #settingsPanel .install-dir { grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+  #settingsPanel #installDirLabel {grid-column:1/-1}
+}
+@container (max-width:410px) {
+  #settingsPanel .install-dir {grid-template-columns:minmax(0,1fr);}
+}
+.appearance-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--card-gap); width: 100%; align-items: end; }
+.appearance-options > label { min-width: 0; }
+#classicConfig .appearance-options > label {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+}
+#classicConfig .appearance-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--action-gap);
+}
+#classicConfig .appearance-actions h3 {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#classicConfig .appearance-actions > .btn {
+  width: var(--control-compact);
+  height: var(--control-compact);
+  min-height: 0;
+  padding: 0;
+}
+.appearance-save-status { margin: 0; align-self: center; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.appearance-save-status[data-save-state="error"] { color: var(--danger-text); }
+.appearance-save-status[hidden] { display: none; }
+.appearance-color-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
+.appearance-hex-label { display: block; margin-top: 12px; min-width: 0; font-size: 11px; line-height: 1.4; }
+.appearance-hex-label > .appearance-hex { margin: 6px 0 0; height: var(--control-height); min-height: var(--control-height); }
+.appearance-color-fields > .appearance-swatch { margin: 0; height: var(--control-height); min-height: var(--control-height); }
+.appearance-hex { font-family: Consolas, monospace; letter-spacing: .06em; direction:ltr; }
+.appearance-swatch { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 5px; cursor: pointer; }
+.appearance-swatch-fill { flex: 1; align-self: stretch; min-width: 0; border-radius: calc(var(--control-radius) - 4px); box-shadow: inset 0 0 0 1px #ffffff24; }
+.appearance-swatch > i { flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted); }
+.appearance-popover {
+  position:fixed; inset:auto; z-index:140; box-sizing:border-box; margin:0; padding:12px;
+  display:flex; flex-direction:column; container-type:inline-size;
+  overflow:auto; overscroll-behavior:contain;
+  color:var(--text); background:var(--card);
+  border:1px solid var(--control-border); border-radius:12px; box-shadow:0 12px 32px #0005;
+}
+/* Only the colour surface contracts when the available height is limited.
+   Very short windows keep all the controls reachable by scrolling. */
+.appearance-popover > :not(.appearance-color-square) { flex:none; min-inline-size:0; }
+.appearance-popover::backdrop { background: transparent; pointer-events:none; }
+.appearance-popover[hidden] { display: none; }
+.appearance-popover-heading { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:10px; }
+.appearance-popover-heading > strong { font-size: .93333rem; line-height:1.35; font-weight:600; }
+@container (width < 10rem) {
+  .appearance-popover-heading {flex-wrap:wrap}
+  .appearance-popover .appearance-popover-heading > strong {order:1;flex-basis:100%}
+  .appearance-popover .appearance-hex {padding-inline:6px;font-size:min(13px,15cqi)}
+}
+.appearance-color-close { display: inline-flex; flex: 0 0 28px; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 5px; color: var(--muted); background: transparent; cursor: pointer; }
+.appearance-color-square { position:relative; height:min(76cqi,28dvh,170px); min-height:88px; border-radius:7px; background:linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--picker-hue, #f00); cursor:crosshair; touch-action:none; }
+html:not([data-pointing]) .appearance-color-square:focus-within .appearance-color-marker {scale:1.2}
+.appearance-color-marker { position: absolute; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000b, inset 0 0 0 1px #0005; pointer-events: none; }
+.appearance-color-channel { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.appearance-hue-label { display: block; margin-top: 12px; font-size: 11px; }
+.appearance-hue { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 14px; margin: 9px 0 0; padding: 0; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); border: 0; border-radius: 999px; cursor: pointer; }
+.appearance-hue::-webkit-slider-thumb { appearance: none; width: 14px; height: 20px; border: 2px solid #fff; border-radius: 5px; background: transparent; box-shadow: 0 0 0 1px #0009; }
+.appearance-hue::-moz-range-thumb { width: 10px; height: 16px; border: 2px solid #fff; border-radius: 5px; background: transparent; box-shadow: 0 0 0 1px #0009; }
+.appearance-color-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 10px; color: var(--muted); }
+@media (forced-colors: active) {
+  .appearance-swatch-fill, .appearance-color-square, .appearance-hue { forced-color-adjust: none; }
+  .appearance-popover { border-color: ButtonText; }
+}
+/* Size the controls from the actual card width at any display scaling. */
+.launch-settings, .appearance-settings { container-type: inline-size; }
+.launch-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--card-gap);
+}
+.launch-fields > * { min-width: 0; }
+.launch-fields label, .appearance-options > label {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.launch-fields #languageSaveStatus { display: block; margin-top: 5px; }
+.launch-fields select, .appearance-options select { text-overflow: ellipsis; font-weight: 500; }
+.launch-fields select > button {
+  all: unset;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (width < 590px) {
+  .launch-fields { gap: 12px 16px; }
+}
+@container (width < 510px) {
+  .appearance-settings .appearance-options { gap: 12px 16px; }
+}
+@container (width < 585px) {
+  .launch-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@container (width < 350px) {
+  .appearance-settings .appearance-options { grid-template-columns: minmax(0, 1fr); }
+}
+.settings-toolbar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--card-gap); margin-bottom: var(--card-gap); }
+.settings-toolbar > .settings-tabs { margin-bottom: 0; flex: 0 1 auto; min-width: 0; }
+#settingsPanel .season-choices { margin-top:var(--card-gap); gap:var(--card-gap); }
+#settingsPanel .season-head { gap:var(--action-gap); }
+#settingsPanel .support-grid { margin-bottom:var(--card-gap); }
+#settingsPanel .support-card h3 { gap:var(--action-gap); }
+/* The launch card stays above the palette at every window width.
+   Choose the column count from the actual space in the palette. */
+#settingsPanel .settings-grid:has(> .appearance-settings) {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 48 colour controls and 7 icons plus reset fit complete rows at each width. */
+.appearance-colors, #dashboardIcons:not([hidden]) {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:var(--card-gap);
+  align-items:end;
+  width:100%;
+}
+:where(.appearance-colors,#dashboardIcons) > * { min-width:0; }
+@container (width < 42rem) {
+  .appearance-colors, #dashboardIcons:not([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (width < 23rem) {
+  .appearance-colors, #dashboardIcons:not([hidden]) {grid-template-columns:minmax(0,1fr)}
+}
+#classicConfig :is(#resetPaint,#resetIcons) {
+  width:100%;
+  min-height:var(--control-height);
+  padding:3px 8px;
+  overflow-wrap:anywhere;
+}
+.appearance-selection-preview {
+  padding-block-end: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+.appearance-selection-preview mark {
+  background: var(--text-highlight,var(--default-highlight));
+  color: var(--highlight-ink,var(--default-highlight-ink));
+  border-radius: 5px;
+  padding: 1px 3px;
+}
+.bh-selecting .appearance-selection-preview mark { background: transparent; }
+#classicConfig .appearance-color legend,
+#classicConfig .appearance-options > label,
+#classicConfig .launch-fields > label {
+  max-width:100%;
+  font-size:.93333rem;
+  font-weight:500;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+#classicConfig .appearance-color legend {margin:0 0 6px}
+#classicConfig .appearance-color-fields > .appearance-swatch {
+  box-sizing:border-box;
+  inline-size:100%;
+  height:var(--control-height);
+  min-height:var(--control-height);
+  margin:0;
+}
+.appearance-popover-heading > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.appearance-inherit {
+  display: grid; place-items: center; color: var(--muted);
+  flex: 0 0 28px; height: 28px; border-radius: 7px;
+  background: transparent; padding: 0; cursor: pointer;
+}
+.appearance-inherit:disabled { opacity: .4; cursor: default; }
+.appearance-inherit:hover:not(:disabled) { background: var(--card2); color: var(--text); }
+.appearance-inherit svg { width: 16px; height: 16px; }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select.field,
+  .build-picker select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select.field,
+  .build-picker select {
+    /* A label's block-field rule must not replace the selectable control's
+       internal flex layout. Center the chosen value at every control height. */
+    display: flex;
+    align-items: center;
+    line-height: 1.4;
+  }
+  :is(select.field, .build-picker select) {
+    padding-inline: 12px 15px;
+    background-image: none;
+  }
+  :is(select.field, .build-picker select)::picker-icon {
+    content: "";
+    flex: 0 0 8px;
+    block-size: 8px;
+    margin-inline-start: auto;
+    color: var(--muted);
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform var(--motion-fast), color var(--motion-fast);
+  }
+  :is(select.field, .build-picker select):open::picker-icon {
+    transform: translateY(2px) rotate(225deg);
+    color: var(--focus-ring);
+  }
+  ::picker(select) {
+    /* Padding alone leaves the native scrollbar over the rounded corners.
+       Inset its track inside the surface and draw the outline outside it. */
+    box-sizing: border-box;
+    margin-block: 5px;
+    padding: 0;
+    border: 6px solid var(--card);
+    border-radius: var(--surface-radius);
+    background: var(--card);
+    box-shadow: 0 8px 22px #0004;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-width: thin;
+    scrollbar-gutter: auto;
+  }
+  select optgroup {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--panel-text, var(--text));
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 11px;
+    min-height: 36px;
+    border-radius: 7px;
+    font-size: 13px;
+    line-height: 1.35;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  select option:disabled { opacity: .55; cursor: not-allowed; }
+  select option:enabled:hover,
+  select option:focus-visible {
+    background: var(--card2);
+    outline: none;
+  }
+  select option:checked {
+    color: var(--lime);
+    background: var(--selection-fill);
+    font-weight: 650;
+  }
+  select option::checkmark {
+    content: "";
+    width: 6px;
+    height: 11px;
+    flex: 0 0 6px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+    margin-inline-start: auto;
+    margin-inline-end: 3px;
+    order: 1;
+    color: var(--lime);
+  }
+}
+/* Shared controls and their selected states use the same palette as the menu. */
+#classicConfig .tabs {display:flex;align-items:center}
+#classicConfig .tabs button {display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+:root select option:checked {background:var(--nav-fill);color:var(--nav-text)}
+#classicConfig .settings-card h3 {margin:0}
+#classicConfig .settings-card label {color:var(--panel-muted)}
+#classicConfig .field {min-width:0;width:100%}
+#classicConfig .appearance-color {border:0;padding:0;margin:0}
+#classicConfig legend {padding:0;color:var(--panel-text)}
+#classicConfig .appearance-options select {margin-top:0}
+.launch-fields .field {margin-top:6px}
+.launch-fields .memory-field .field {margin-top:0}
+#classicConfig .connection-settings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+#classicConfig .connection-settings .setting-row {display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;min-width:0;gap:14px}
+#classicConfig .connection-settings h3 {overflow-wrap:anywhere;margin:0}
+#classicConfig .connection-settings .field,#classicConfig .connection-settings .btn {grid-column:1/-1;width:100%;max-width:100%;height:auto;min-height:44px}
+@media(max-width:780px){
+  #classicConfig .connection-settings {grid-template-columns:minmax(0,1fr);gap:0}
+  #classicConfig .connection-settings .setting-row {grid-template-columns:minmax(0,1fr)}
+  #classicConfig .connection-settings .tile-icon {display:none}
+}
+#classicConfig .appearance-popover {color:var(--panel-text)}
+#classicConfig .appearance-popover button {border:none}
+
+
+#classicConfig .setting-row,.support-grid {margin-bottom:16px}
+#classicConfig .support-grid p {color:var(--panel-muted)}
+#classicConfig .settings-tabs i {flex-shrink:0}
+#classicConfig .settings-tabs button {min-width:0;overflow-wrap:anywhere}
+:root .btn.danger {background:var(--delete-fill);border-color:var(--delete-border);color:var(--delete-ink)}
+:root .btn.danger:hover:not(:disabled) {background:var(--delete-hover);border-color:var(--delete-border);color:var(--delete-ink)}
+:root input[type="checkbox"]:checked {accent-color:var(--toggle-fill);background-color:var(--toggle-fill);border-color:var(--toggle-border);color:var(--toggle-ink)}
+:root ::selection {background-color:var(--text-highlight,var(--default-highlight));color:var(--highlight-ink,var(--default-highlight-ink))}
+:root select option:not(:checked) {color:var(--panel-text)}
+@supports not (appearance:base-select) {
+  select option {background:var(--card)}
+}
+@media (max-width:900px) {
+  .support-grid {grid-template-columns:1fr}
+  .settings-toolbar {align-items:stretch}
+  .settings-toolbar > .settings-tabs {width:100%}
+}
+@media(max-width:620px) {
+  #classicConfig .tabs button {width:100%;justify-content:flex-start}
+  #classicConfig .settings-toolbar {gap:10px;margin-bottom:14px}
+}
+
+#classicConfig select > button {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;text-align:start}
+#classicConfig select selectedcontent {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+
+#classicConfig .launch-privacy {margin-top:12px; color:var(--panel-muted); font-size:.9rem}
+#classicConfig .launch-privacy summary {cursor:pointer; width:fit-content; max-width:100%}
+#classicConfig .launch-privacy label {display:flex; align-items:center; gap:9px; margin-top:12px; cursor:pointer}
+#classicConfig .launch-privacy input {margin:0; flex-shrink:0; width:17px; height:17px; accent-color:var(--lime)}
+
+/* Keep the individual icon editor independent of the backdrop selection. */
+#dashboardIcons:not([hidden]) {margin-top:var(--card-gap)}
+#dashboardIcons legend {display:flex;align-items:center;gap:8px}
+#dashboardIcons legend i {flex:none;width:20px;height:20px}
+#classicConfig .appearance-swatch[aria-expanded=true] > i {transform:rotate(180deg)}
+#classicConfig .appearance-swatch:is([aria-expanded=true],:hover) > i {color:var(--panel-lime)}
+@media (prefers-reduced-motion:no-preference) {
+  #classicConfig .appearance-swatch > i {transition:transform .2s ease,color .15s ease}
+}
+:root #additionPanel [data-kind=mods] .tile-icon {color:var(--iconMods)}
+:root #additionPanel [data-kind=shaderpacks] .tile-icon {color:var(--iconShaders)}
+:root #additionPanel [data-kind=resourcepacks] .tile-icon {color:var(--iconResources)}
+:root #additionPanel [data-home-page=maps] .tile-icon {color:var(--iconMaps)}
+:root #additionPanel [data-home-page=worlds] .tile-icon {color:var(--iconDatapacks)}
+:root #additionPanel [data-home-page=diagnostics] .tile-icon {color:var(--iconErrors)}
+
+/* One list in semantic order. Six grid tracks fit three equal steps above
+   a shared base, then three, two or one down-reading columns of names. */
+#communityBoard {container-type:inline-size; padding:var(--card-inset)}
+#communityBoard h3 {margin:0}
+#communityBoard p {margin:6px 0 var(--card-gap); color:var(--panel-muted)}
+#communityRanks {
+  --rank-rows:16; --rank-span:2;
+  display:grid; grid-auto-flow:column;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  grid-template-rows:auto auto repeat(var(--rank-rows),auto);
+  column-gap:clamp(3px,.65cqi,7px); padding:0; margin:0; list-style:none;
+}
+#communityRanks::before {
+  content:""; grid-area:2 / 1 / 3 / -1; height:6px; margin-bottom:var(--action-gap);
+  background:color-mix(in srgb,var(--panel-text) 22%,var(--card));
+  border-radius:0 0 5px 5px; box-shadow:inset 0 1px #ffffff24,0 3px 5px #0002;
+}
+#communityRanks li {display:flex; align-items:center; min-width:0; line-height:1.35}
+#communityRanks bdi {min-width:0; max-width:100%}
+#communityRanks span {font-variant-numeric:tabular-nums}
+/* Keep the rank on the left of each row, independently of the board's
+   column order. The nickname centres in the space after the divider. */
+#communityRanks li:nth-child(n+4) {
+  grid-column:span var(--rank-span); display:grid; direction:ltr;
+  grid-template-columns:3em minmax(0,1fr); text-align:center;
+  padding-block:.43em; border-radius:6px; font-size:.92rem;
+}
+#communityRanks li:nth-child(n+4):nth-child(even) {background:color-mix(in srgb,var(--panel-text) 4%,transparent)}
+#communityRanks li:nth-child(n+4) span {
+  color:var(--panel-muted); font-weight:600;
+  border-inline-end:1px solid color-mix(in srgb,var(--panel-muted) 28%,transparent);
+}
+#communityRanks li:nth-child(n+4) bdi {
+  padding-inline:.6em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#communityRanks .vacant bdi {color:var(--panel-muted)}
+/* Keep physical 2–1–3 even when the UI reads right to left. */
+#communityRanks li:first-child {--rank:#ffda83; --face:#463217; --rise:0; --place:3}
+#communityRanks li:nth-child(2) {--rank:#d3e3f6; --face:#2b394d; --rise:1; --place:1}
+#communityRanks li:nth-child(3) {--rank:#ffb58a; --face:#482b23; --rise:2; --place:5}
+#communityRanks:dir(rtl) li:nth-child(2) {--place:5}
+#communityRanks:dir(rtl) li:nth-child(3) {--place:1}
+#communityRanks li:nth-child(-n+3) {
+  grid-area:1 / var(--place) / 2 / span 2;
+  margin-block-start:calc(var(--rise) * clamp(12px,3.1cqi,25px));
+  position:relative; isolation:isolate; overflow:hidden;
+  flex-direction:column; justify-content:center; text-align:center; gap:.33rem;
+  padding:clamp(10px,1.7cqi,18px) clamp(3px,.9cqi,10px);
+  border-radius:var(--control-radius) var(--control-radius) 0 0;
+  color:var(--rank); background-color:var(--face);
+  background-image:radial-gradient(ellipse 85% 120% at 50% 0%,color-mix(in srgb,var(--rank) 13%,transparent),transparent),
+                   linear-gradient(180deg,transparent,#080d1859);
+  box-shadow:inset 0 3px var(--rank),inset 0 0 0 1px color-mix(in srgb,var(--rank) 36%,transparent);
+}
+#communityRanks li:nth-child(-n+3)::before,
+#communityRanks li:nth-child(-n+3)::after {
+  content:""; position:absolute; bottom:0; left:0; width:min(24%,74px); aspect-ratio:1.4;
+  background:currentColor; opacity:.075; z-index:-1;
+  clip-path:polygon(0 0,20% 0,20% 30%,36% 30%,36% 55%,65% 55%,65% 78%,100% 78%,100% 100%,0 100%);
+}
+#communityRanks li:nth-child(-n+3)::after {left:auto; right:0; transform:scaleX(-1)}
+#communityRanks li:nth-child(-n+3) span {
+  position:relative; display:grid; place-items:center; flex:none;
+  /* The face is at (48, 23) in a 96 × 54 SVG. Centre the text in the
+     first 46 units and leave the last eight for the tails of the ribbon. */
+  width:min(4.25em,100%); aspect-ratio:96/54;
+  grid-template-rows:minmax(0,46fr) minmax(0,8fr);
+  font-size:clamp(1rem,3.2cqi,1.58rem); line-height:normal; font-weight:700;
+}
+#communityRanks span svg {position:absolute; pointer-events:none}
+#communityRanks span svg:first-of-type {inset:0; width:100%; height:100%; z-index:-1}
+#communityRanks span :is(.rank-crown,.rank-wreath) {
+  bottom:calc(100% + clamp(1.5px,.35cqi,3px)); left:50%; transform:translateX(-50%); width:auto;
+}
+#communityRanks .rank-crown {height:min(48%,clamp(13px,2.85cqi,26px))}
+#communityRanks .rank-wreath {height:min(35%,clamp(10px,1.96cqi,19px))}
+#communityRanks li:nth-child(-n+3) bdi {
+  overflow-wrap:anywhere; color:color-mix(in srgb,var(--rank) 35%,white);
+  font-size:clamp(.87rem,3.4cqi,1.12rem); font-weight:650;
+}
+#communityRanks li:first-child bdi {font-size:clamp(.95rem,3.8cqi,1.26rem)}
+@container (max-width:38rem) {
+  #communityRanks {--rank-rows:24; --rank-span:3}
+}
+@container (max-width:25rem) {
+  #communityRanks {--rank-rows:47; --rank-span:6}
+}

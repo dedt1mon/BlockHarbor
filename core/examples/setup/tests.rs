@@ -1,0 +1,328 @@
+use super::*;
+use std::path::PathBuf;
+use tempfile::tempdir;
+fn mock(dir: &Path) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join(ID), OWNED).unwrap();
+    fs::write(dir.join("BlockHarbor.exe"), b"v1").unwrap();
+    fs::write(dir.join("Uninstall.exe"), b"v1").unwrap();
+}
+
+#[test]
+fn no_takeover_of_foreign_folders() {
+    let t = tempdir().unwrap();
+    let dest = t.path().join(DIR);
+    for other in [
+        t.path().join("BlockHarbor"),
+        t.path().join("BlockHarbor").join(DIR),
+        t.path().join("BlockHarbor-4").join(DIR),
+        t.path().join("child").join("..").join(DIR),
+        PathBuf::from(DIR),
+    ] {
+        assert!(inspect(&other, true).is_err());
+    }
+    fs::create_dir(&dest).unwrap();
+    assert!(inspect(&dest, true).unwrap());
+    assert!(inspect(&dest, false).is_err());
+    fs::write(dest.join("Uninstall.exe"), b"other").unwrap();
+    assert!(inspect(&dest, true).is_err());
+    mock(&dest);
+    assert!(inspect(&dest, false).unwrap());
+    fs::write(dest.join("notes.txt"), b"personal").unwrap();
+    assert!(remove(&dest, t.path(), true).is_err());
+    assert_eq!(fs::read(dest.join("notes.txt")).unwrap(), b"personal");
+}
+
+#[test]
+fn application_only_keeps_worlds_full_removal_excludes_stable() {
+    for purge in [false, true] {
+        let t = tempdir().unwrap();
+        let base = t.path();
+        let dest = base.join(DIR);
+        let data = base.join("BlockHarbor-4");
+        let stable = base.join("BlockHarbor");
+        let browser = base.join("dev.dedtimon.blockharbor.v4/WebView2");
+        mock(&dest);
+        for root in [&data, &stable, &browser] {
+            fs::create_dir_all(root).unwrap();
+            fs::write(root.join("example"), b"keep").unwrap();
+        }
+        let guard = Manager::setup_lock(&data, false).unwrap();
+        assert_eq!(remove(&dest, base, purge), Err(BUSY));
+        assert!(dest.exists() && data.exists());
+        drop(guard);
+        remove(&dest, base, purge).unwrap();
+        assert!(!dest.exists());
+        assert_eq!(data.join("example").exists(), !purge);
+        assert_eq!(browser.join("example").exists(), !purge);
+        assert_eq!(fs::read(stable.join("example")).unwrap(), b"keep");
+    }
+}
+
+#[test]
+fn invalid_bundle_does_not_replace_program() {
+    let t = tempdir().unwrap();
+    let dest = t.path().join(DIR);
+    mock(&dest);
+    fs::write(t.path().join("development.bhupdate"), b"BHUPD1\r\nbad").unwrap();
+    assert_eq!(
+        install(t.path(), &dest, &t.path().join("BlockHarbor-4")),
+        Err(INVALID)
+    );
+    assert_eq!(
+        fs::read(dest.join("BlockHarbor.exe")).unwrap(),
+        b"v1"
+    );
+}
+
+#[test]
+fn repair_and_failed_rename_preserve_previous_program() {
+    let t = tempdir().unwrap();
+    let dest = t.path().join(DIR);
+    mock(&dest);
+    let next = t.path().join("staging");
+    let prev = t.path().join("backup");
+    assert_eq!(publish(&next, &dest, &prev), Err(IO));
+    assert_eq!(
+        fs::read(dest.join("BlockHarbor.exe")).unwrap(),
+        b"v1"
+    );
+    assert!(!prev.exists());
+    mock(&next);
+    fs::write(next.join("BlockHarbor.exe"), b"v2").unwrap();
+    publish(&next, &dest, &prev).unwrap();
+    assert_eq!(
+        fs::read(dest.join("BlockHarbor.exe")).unwrap(),
+        b"v2"
+    );
+    assert_eq!(
+        fs::read(prev.join("BlockHarbor.exe")).unwrap(),
+        b"v1"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reject_redirected_directory_and_nested_symlink() {
+    let t = tempdir().unwrap();
+    let base = t.path();
+    let dest = base.join(DIR);
+    let data = base.join("BlockHarbor-4");
+    let other = base.join("other");
+    mock(&other);
+    std::os::unix::fs::symlink(&other, &dest).unwrap();
+    assert!(inspect(&dest, true).is_err());
+    fs::remove_file(&dest).unwrap();
+    mock(&dest);
+    fs::create_dir(&data).unwrap();
+    std::os::unix::fs::symlink(&other, data.join("link")).unwrap();
+    assert_eq!(remove(&dest, base, true), Err(PATH));
+    assert!(other.join(ID).exists());
+}
+
+#[test]
+#[ignore = "set BH_SETUP_FIXTURE to a matching signed package"]
+fn signed_setup_roundtrip() {
+    let src = PathBuf::from(std::env::var_os("BH_SETUP_FIXTURE").unwrap());
+    let t = tempdir().unwrap();
+    let base = t.path();
+    let dest = base.join("Тест с пробелами").join(DIR);
+    let data = base.join("BlockHarbor-4");
+    fs::copy(src, base.join("development.bhupdate")).unwrap();
+    for x in EXTRAS {
+        fs::write(base.join(x), b"test").unwrap();
+    }
+    let run = || install(base, &dest, &data).unwrap();
+    run();
+    assert!(bh_core::seasonal::installed_icon(&dest).unwrap().is_some());
+    for i in 0..4 {
+        assert!(bh_core::seasonal::check_link_icon(&dest, i).unwrap());
+    }
+    let icon = dest.join(bh_core::seasonal::LINK_ICONS[0]);
+    fs::write(&icon, b"custom").unwrap();
+    assert!(inspect(&dest, true).is_err());
+    assert!(inspect(&dest, false).is_err());
+    fs::remove_file(icon).unwrap();
+    // Upgrading while SQLite has an exclusive writer must not persist the
+    // calendar fallback in place of a previously selected manual season.
+    let settings = data.join("settings.sqlite3");
+    let db = rusqlite::Connection::open(&settings).unwrap();
+    db.execute_batch(
+        "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);
+         INSERT INTO settings VALUES ('uiSeason','spring');",
+    )
+    .unwrap();
+    let previous = fs::read(&settings).unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert_eq!(preferred_season(&data), None);
+    assert_eq!(install(base, &dest, &data), Err(BUSY));
+    db.execute_batch("ROLLBACK").unwrap();
+    drop(db);
+    assert_eq!(fs::read(&settings).unwrap(), previous);
+    assert_eq!(preferred_season(&data).as_deref(), Some("spring"));
+    run();
+    let package = base.join("development.bhupdate");
+    maintenance::verify_distribution(&dest, &package).unwrap();
+    fs::write(dest.join("WebView2Loader.dll"), b"damage").unwrap();
+    assert!(maintenance::verify_distribution(&dest, &package).is_err());
+    run();
+    assert_eq!(bh_core::seasonal::installed_icon(&dest).unwrap(), Some(1));
+    assert_eq!(fs::read(&settings).unwrap(), previous);
+    maintenance::verify_distribution(&dest, &package).unwrap();
+    remove(&dest, base, false).unwrap();
+    assert!(data.exists() && !dest.exists());
+}
+
+#[test]
+fn installer_season_is_read_only_scoped_and_handles_old_installations() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("BlockHarbor-4");
+    assert_eq!(preferred_season(&data), None);
+    assert!(!data.exists());
+    fs::create_dir(&data).unwrap();
+    let db = data.join("settings.sqlite3");
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    connection
+        .execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);")
+        .unwrap();
+    for season in ["spring", "winter", "autumn", "summer", "auto", "tampered"] {
+        connection
+            .execute(
+                "INSERT OR REPLACE INTO settings VALUES ('uiSeason', ?1)",
+                [season],
+            )
+            .unwrap();
+        let before = fs::read(&db).unwrap();
+        assert_eq!(
+            preferred_season(&data).as_deref(),
+            bh_core::seasonal::fixed(season).map(|_| season)
+        );
+        assert_eq!(fs::read(&db).unwrap(), before);
+    }
+    assert_eq!(preferred_season(&dir.path().join("BlockHarbor")), None);
+}
+
+#[test]
+#[ignore = "set BH_SETUP_FIXTURE, optional BH_PREVIOUS_SETUP_FIXTURE is a package or a verified previous tree"]
+fn upgrade_keeps_summer_and_worlds() {
+    use bh_core::seasonal::{check_link_icon, installed_icon};
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let current = PathBuf::from(std::env::var_os("BH_SETUP_FIXTURE").unwrap());
+    let previous = std::env::var_os("BH_PREVIOUS_SETUP_FIXTURE").map(PathBuf::from);
+    let t = tempdir().unwrap();
+    let base = t.path();
+    let dest = base.join("Игры на ПК").join(DIR);
+    let data = base.join("BlockHarbor-4");
+    let world = data.join("instances/one/saves/Мир/level.dat");
+    fs::create_dir_all(world.parent().unwrap()).unwrap();
+    fs::write(&world, b"world fixture").unwrap();
+    // Keep the original bytes of application-independent game and mod preferences.
+    let instance = data.join("instances/one");
+    fs::create_dir_all(instance.join("config")).unwrap();
+    let user_files = [
+        (
+            "options.txt",
+            b"lang:fr_fr\r\nfullscreen:true\r\nkey_key.jump:key.keyboard.p".as_slice(),
+        ),
+        ("config/preferences.toml", b"distance=17".as_slice()),
+        ("optionsshaders.txt", b"shaderPack=Ocean.zip".as_slice()),
+        ("servers.dat", b"server list".as_slice()),
+    ];
+    for (file, bytes) in user_files {
+        fs::write(instance.join(file), bytes).unwrap();
+    }
+    let settings = data.join("settings.sqlite3");
+    let db = rusqlite::Connection::open(&settings).unwrap();
+    db.execute_batch(
+        "CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT);
+        INSERT INTO settings VALUES('uiSeason','winter');",
+    )
+    .unwrap();
+    drop(db);
+    let package = base.join("development.bhupdate");
+    for x in EXTRAS {
+        fs::write(base.join(x), b"test").unwrap();
+    }
+    // A development build may have its own installation-only signing key.
+    // Model its installed tree without teaching production code to trust it.
+    if let Some(dir) = previous.as_ref().filter(|p| p.is_dir()) {
+        mock(&dest);
+        for &name in FILES {
+            if name != ID && name != bh_core::seasonal::ICON_NAME {
+                fs::copy(dir.join(name), dest.join(name)).unwrap();
+            }
+        }
+        for name in EXTRAS {
+            fs::copy(base.join(name), dest.join(name)).unwrap();
+        }
+        bh_core::seasonal::sync_icon(&dest, 0).unwrap();
+        bh_core::seasonal::install_link_icons(&dest).unwrap();
+        assert!(inspect(&dest, false).is_ok());
+    } else {
+        fs::copy(previous.as_ref().unwrap_or(&current), &package).unwrap();
+        install(base, &dest, &data).unwrap();
+    }
+    assert_eq!(installed_icon(&dest).unwrap(), Some(0));
+    let old_exe = fs::read(dest.join("BlockHarbor.exe")).unwrap();
+    let db = rusqlite::Connection::open(&settings).unwrap();
+    db.execute_batch("UPDATE settings SET value='summer' WHERE key='uiSeason';")
+        .unwrap();
+    drop(db);
+    let saved = fs::read(&settings).unwrap();
+    let journal = data.join("updates/state-400-v1.json");
+    fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    let disabled = br#"{"schema":1,"base":"3.1.0","channel":"beta","automatic":false,"active":{"version":"3.1.0","id":null},"previous":null,"pending":null,"attempts":0,"notice":null}"#;
+    fs::write(&journal, disabled).unwrap();
+    let check_profile = || {
+        assert_eq!(fs::read(&settings).unwrap(), saved);
+        assert_eq!(fs::read(&journal).unwrap(), disabled);
+        assert_eq!(fs::read(&world).unwrap(), b"world fixture");
+        for (file, bytes) in user_files {
+            assert_eq!(fs::read(instance.join(file)).unwrap(), bytes);
+        }
+    };
+
+    let assert_rejected = || {
+        assert_eq!(install(base, &dest, &data), Err(INVALID));
+        assert!(old_exe == fs::read(dest.join("BlockHarbor.exe")).unwrap());
+        assert_eq!(installed_icon(&dest).unwrap(), Some(0));
+        check_profile();
+    };
+    // First simulate an interrupted copy of the incoming package.
+    let mut prefix = [0; 1024];
+    fs::File::open(&current)
+        .unwrap()
+        .read_exact(&mut prefix)
+        .unwrap();
+    fs::write(&package, prefix).unwrap();
+    assert_rejected();
+    // Then corrupt one byte in a full-sized disposable copy. Its header,
+    // declared length and signature are still those of the intact package.
+    let len = fs::copy(&current, &package).unwrap();
+    {
+        let mut copy = fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&package)
+            .unwrap();
+        copy.seek(SeekFrom::Start(len / 2)).unwrap();
+        let mut byte = [0];
+        copy.read_exact(&mut byte).unwrap();
+        copy.seek(SeekFrom::Current(-1)).unwrap();
+        copy.write_all(&[byte[0] ^ 1]).unwrap();
+        assert_eq!(copy.metadata().unwrap().len(), len);
+    }
+    assert_rejected();
+    // Recovery uses the original package, the same directory and the same data.
+    fs::copy(&current, &package).unwrap();
+    install(base, &dest, &data).unwrap();
+    if previous.is_some() {
+        assert!(old_exe != fs::read(dest.join("BlockHarbor.exe")).unwrap());
+    }
+    maintenance::verify_distribution(&dest, &package).unwrap();
+    assert_eq!(installed_icon(&dest).unwrap(), Some(2));
+    for i in 0..4 {
+        assert!(check_link_icon(&dest, i).unwrap());
+    }
+    check_profile();
+}

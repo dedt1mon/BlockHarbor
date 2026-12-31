@@ -1,0 +1,59 @@
+/* The floating surface borrows the outside edges of the field, including
+   fractional pixels. The scrollbar, when needed, belongs inside that box. */
+:root {--picker-step:max(36px,2.25rem)}
+@supports (appearance:base-select) and selector(::picker(select)) {
+  select:open {anchor-name:--bh-picker-field}
+  select:not([multiple])::picker(select) {
+    position:fixed;
+    position-anchor:--bh-picker-field;
+    position-area:none;
+    position-try-fallbacks:flip-block;
+    inset:auto;
+    left:anchor(left);
+    top:calc(anchor(bottom) + 5px);
+    margin:0;
+    box-sizing:border-box;
+    width:anchor-size(width);
+    min-width:0;
+    max-width:anchor-size(width);
+    height:auto;
+    max-height:calc(12px + var(--picker-rows,5) * var(--picker-step));
+    scroll-padding:0;
+    scrollbar-gutter:auto;
+    scroll-snap-type:y mandatory;
+  }
+  select:not([multiple]) option {
+    box-sizing:border-box;
+    min-width:0;
+    height:var(--picker-step);
+    min-height:var(--picker-step);
+    max-height:var(--picker-step);
+    padding-block:0;
+    overflow:hidden;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+    scroll-snap-align:start;
+  }
+  select option[hidden] {display:none}
+  /* WebView clones the highlighted option's children into selectedcontent.
+     Inline-size containment belongs only to the popup. Its clone must
+     contribute the label's intrinsic width to the closed field. */
+  select option > .picker-clip {display:block;min-width:0;overflow:hidden;container-type:inline-size;flex:1}
+  select option .picker-label {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  select:open option:is(:hover,:focus-visible) .picker-label {
+    --picker-shift:min(0px,100cqi - 100%);
+    width:max-content;overflow:visible;transform:translateX(var(--picker-shift));
+  }
+  select:open option:dir(rtl):is(:hover,:focus-visible) .picker-label {
+    --picker-shift:max(0px,100% - 100cqi)
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    html:not(.reduce-fx) body:not(.reduced-motion) select:open option:is(:hover,:focus-visible) .picker-label {
+      animation:picker-pan 5s ease-in-out infinite alternate
+    }
+  }
+}
+@keyframes picker-pan {
+  0%,18% {transform:translateX(0)}
+  82%,100% {transform:translateX(var(--picker-shift))}
+}

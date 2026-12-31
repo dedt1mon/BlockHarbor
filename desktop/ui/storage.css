@@ -1,0 +1,83 @@
+/* Occupancy and cleanup figures overlap. The bar represents the volume,
+   while each number below is an independent measurement. */
+#storagePanel {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--card-gap);
+  container-type:inline-size; contain:layout style; align-content:start; overflow-wrap:anywhere;
+}
+#storagePanel .panel { margin:0; padding:var(--card-inset); }
+#storagePanel h3 {
+  color:var(--panel-text); font-size:1.08rem; font-weight:650; line-height:1.35; margin:0;
+}
+#storagePanel .storage-heading, #storagePanel .storage-volume, #storagePanel .storage-row > span {
+  display:flex; align-items:center; gap:var(--action-gap); min-width:0;
+}
+#storagePanel .storage-heading {flex-wrap:wrap}
+#storagePanel .storage-heading h3 {margin-inline-end:auto}
+#storagePanel .storage-volume {
+  flex-wrap:wrap; gap:5px; color:var(--panel-muted); font-size:.9rem; font-variant-numeric:tabular-nums;
+}
+#storageFree {color:var(--panel-text)}
+#storagePanel #storageMeter {margin-top:var(--space-3); width:100%; height:7px}
+#storagePanel .storage-overview {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  margin:var(--card-gap) 0 0; gap:var(--card-gap);
+}
+#storagePanel .storage-overview > div {
+  display:flex; flex-direction:column; justify-content:space-between; gap:4px;
+}
+#storagePanel .storage-overview > div + div {border-inline-start:1px solid var(--line); padding-inline-start:var(--card-gap)}
+#storagePanel dt {font-size:.9rem; color:var(--panel-muted)}
+#storagePanel dd {font-size:1.16rem; font-weight:650; margin:0; font-variant-numeric:tabular-nums}
+#storageReclaim {color:var(--panel-lime)}
+#storageCount:not(:empty) {font-variant-numeric:tabular-nums}
+#storageCount:not(:empty)::before {content:" · "}
+#storagePanel .storage-notices p {margin:var(--space-3) 0 0; font-size:.9rem}
+#storagePanel #storageStatus {color:var(--panel-lime)}
+#storagePanel #storageStatus[data-error] {color:var(--panel-danger-text)}
+#storagePanel .storage-list {
+  margin-top:var(--card-gap); display:grid;
+  grid-template-columns:minmax(0,1fr) fit-content(27%) fit-content(34%);
+}
+#storagePanel .storage-row {
+  display:grid; grid-column:1/-1; grid-template-columns:subgrid;
+  gap:var(--card-gap); align-items:center; min-width:0;
+}
+#storagePanel .storage-list { column-gap:var(--card-gap); }
+#storagePanel .storage-row + .storage-row {padding-top:var(--action-gap); border-top:1px solid var(--line)}
+#storagePanel .storage-row:not(:last-child) {padding-bottom:var(--action-gap)}
+#storagePanel .storage-row > span i {flex:none; color:var(--panel-muted)}
+#storagePanel .storage-row > strong {text-align:end; font-variant-numeric:tabular-nums; font-weight:550}
+#storagePanel .storage-removal .storage-list {grid-template-columns:minmax(0,1fr) fit-content(50%)}
+#storagePanel .storage-removal p {font-size:.92rem; margin:0}
+#storagePanel .btn, #storageDialog .btn {
+  min-width:0; max-width:100%; line-height:1.3; white-space:normal; overflow-wrap:anywhere;
+}
+#storagePanel .btn {min-height:var(--control-compact)}
+#storagePanel .btn i {flex:none}
+#storagePanel .storage-row .btn {width:100%}
+#storageDialog {width:min(480px,92vw); padding:calc(var(--card-inset) + 4px)}
+#storageDialog .dialog-top h2 {font-size:1.2rem;line-height:1.35}
+#storageDialog p {font-size:1rem; line-height:1.5; margin:0}
+#storageDialog .dialog-actions {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:var(--action-gap)}
+/* Older WebView2 does not support subgrid. */
+@supports not (grid-template-columns: subgrid) {
+  #storagePanel .storage-row {grid-template-columns:minmax(0,1fr) minmax(0,6.8rem) minmax(0,8rem)}
+  #storagePanel .storage-removal .storage-row {grid-template-columns:minmax(0,1fr) minmax(0,15rem)}
+}
+@container (max-width:39rem) {
+  #storagePanel .storage-volume {order:1; flex-basis:100%}
+  #storagePanel .storage-list {column-gap:var(--action-gap)}
+  #storagePanel .storage-row {column-gap:var(--action-gap)}
+  #storagePanel .storage-row > span i {display:none}
+}
+@container (max-width:31rem) {
+  #storagePanel .storage-overview {grid-template-columns:minmax(0,1fr); gap:var(--space-2)}
+  #storagePanel .storage-overview > div {flex-direction:row; align-items:baseline; gap:var(--space-2)}
+  #storagePanel .storage-overview > div + div {border:0; padding:0}
+  #storagePanel dd {font-size:1rem; text-align:end}
+  #storagePanel .storage-list, #storagePanel .storage-removal .storage-list {display:block}
+  #storagePanel .storage-row, #storagePanel .storage-removal .storage-row {grid-template-columns:minmax(0,1fr) minmax(0,40%); gap:var(--space-2)}
+  #storagePanel .storage-row .btn, #storagePanel .storage-row p {grid-column:1/-1}
+  #storagePanel .storage-row > span i {display:block}
+}
+#storagePanel .storage-notices p {display:flex;flex-wrap:wrap;gap:.34em; align-items:baseline}

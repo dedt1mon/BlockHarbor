@@ -1,0 +1,8 @@
+---- Minecraft Crash Report ----
+// Test data
+Description: Initializing game
+java.lang.RuntimeException: Mixin transformation of net.minecraft.client.Main failed
+Caused by: org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: demo.mixins.json:MainMixin from mod demo_render could not find any targets
+-- System Details --
+JVM Flags: -Dkey=example-placeholder

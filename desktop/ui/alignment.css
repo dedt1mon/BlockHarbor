@@ -1,0 +1,78 @@
+/* Section spacing follows the card grid. Compact rows share the action
+   spacing even when a localized caption forces a second line. */
+html[data-layout=classic] #additionPanel .addition-grid {--tile-gap:var(--card-gap)}
+html[data-layout=classic] #additionPanel .section-head {margin-block:var(--card-gap)}
+html[data-layout=classic] #builds .mod-nav {margin-bottom:var(--action-gap)}
+html[data-layout=classic] #builds :is(#library,#deletedBuilds) .build-row {
+  margin-block-end:var(--action-gap);
+}
+html[data-layout=classic] #builds #library .build-actions,
+html[data-layout=classic] #builds #deletedBuilds .archive-actions,
+#mediaAlbum .gallery-controls .actions,
+#mediaPages,
+#coop .coop-row,
+#settingsPanel .install-dir,
+#settingsPanel #windowDimensions:not([hidden]) {gap:var(--action-gap)}
+
+html[data-layout=classic] :is(#buildBatch,#modBatch,#visualBatch,#mapBatch,#dataBatch).addon-batch {
+  height:auto;
+  min-height:var(--control-compact);
+  gap:var(--action-gap);
+  margin-block:0 var(--action-gap);
+}
+html[data-layout=classic] .mod-batch.addon-batch .actions {
+  gap:var(--action-gap);
+  align-items:stretch;
+}
+html[data-layout=classic] .mod-batch.addon-batch .btn {
+  min-height:var(--control-compact);
+  height:auto;
+}
+html[data-layout=classic] #builds #buildBatch {gap:var(--action-gap);margin-block-end:var(--action-gap)}
+
+/* Catalog cards, their selectors, and their pagination have distinct
+   outside and inside gaps. Keep split download controls joined. */
+#builds #packCatalog .mod-summary + #packHits {margin-block-start:var(--card-gap)}
+#builds #packHits,
+:is(#modCatalog,#visualCatalog,#dataCatalog).addon-catalog {gap:var(--card-gap)}
+#builds #packHits .pack-hit,
+:is(#modHits,#visualHits,#dataHits) > [data-project] {padding:var(--card-inset)}
+#packHits .pack-head {gap:var(--space-3)}
+#packHits .pack-foot,
+:is(#modHits,#visualHits,#dataHits) .addon-versions {gap:var(--action-gap)}
+#packPages {margin-top:var(--card-gap)}
+#packPages, .addon-catalog .mod-pages {gap:var(--action-gap);padding-block:0}
+:is(#modHits,#visualHits,#dataHits) .addon-versions .btn,
+.addon-catalog .addon-heading > .btn {min-height:var(--control-height)}
+:is(#modHits,#visualHits,#dataHits) .mod-options {align-items:stretch}
+
+/* Adjacent controls align by their bottom edges when labels wrap.
+   Tall entries stretch within the same row without a fixed text height. */
+#classicConfig .launch-fields {align-items:end;gap:var(--card-gap)}
+#classicConfig .appearance-options {gap:var(--card-gap)}
+#settingsPanel #transferPanel .transfer-heading {margin-bottom:var(--card-gap)}
+#settingsPanel #transferPanel .empty {margin-inline:0;width:100%}
+#settingsPanel #storagePanel .storage-row .btn {min-height:var(--control-height)}
+#settingsPanel .install-dir :is(#changeDirectory,#installationDirectory) {height:auto;align-self:stretch}
+#characterCard .character-tools,
+#characterCard .skin-controls,
+#coop .coop-entry .coop-input {align-items:stretch}
+#coop .coop-entry .coop-input .field {height:auto;min-height:var(--control-height)}
+#skins > #skinRetry {margin-block-end:var(--card-gap)}
+
+/* Share the two switch rows at wide widths only. During updater loading
+   and error states the original status block retains its independent flow. */
+@supports (grid-template-rows:subgrid) {
+  @container (width > 660px) {
+    #settingsPanel [data-pref-panel=downloads]:has(#maintContent:not([hidden])):has(#maintStatus[hidden]):has(#maintRetry[hidden])
+        :is(#starterPanel,#maintEmbedded,#maintBody,#maintContent,.maint-auto-place) {
+      display:grid;
+      grid-row:span 2;
+      grid-template-rows:subgrid;
+      grid-template-columns:minmax(0,1fr);
+      row-gap:6px;
+    }
+    #settingsPanel [data-pref-panel=downloads]:has(#maintContent:not([hidden])):has(#maintStatus[hidden]):has(#maintRetry[hidden])
+        .switch-explanation {margin:0}
+  }
+}

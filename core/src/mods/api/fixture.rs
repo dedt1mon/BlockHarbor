@@ -1,0 +1,172 @@
+//! Test-only scoped transport. Metadata comes from the same SQLite cache as
+//! production. Missing network responses fail locally; no external requests.
+use super::*;
+use std::cell::RefCell;
+use std::io::Cursor;
+thread_local! {
+    static CDN:RefCell<Option<HashMap<String,Vec<u8>>>>=const {RefCell::new(None)};
+}
+pub(crate) struct Guard;
+impl Drop for Guard {
+    fn drop(&mut self) {
+        CDN.with(|map| map.borrow_mut().take());
+    }
+}
+pub(crate) fn offline() -> Guard {
+    CDN.with(|map| assert!(map.borrow_mut().replace(HashMap::new()).is_none()));
+    Guard
+}
+pub(in crate::mods) fn active() -> bool {
+    CDN.with(|map| map.borrow().is_some())
+}
+pub(super) fn bytes(url: &Url) -> Result<Vec<u8>> {
+    CDN.with(|map| map.borrow().as_ref()?.get(url.as_str()).cloned())
+        .ok_or_else(|| format!("unexpected URL {url}"))
+}
+pub(crate) fn seed(data: &Path, p: &str, loader: &str, req: &[&str]) -> Vec<u8> {
+    seed_game(data, p, loader, req, "1.21.1")
+}
+pub(crate) fn seed_game(data: &Path, p: &str, loader: &str, req: &[&str], game: &str) -> Vec<u8> {
+    use crate::mods::starter::*;
+    let fallback = p.to_lowercase();
+    let id = match p {
+        SODIUM => "sodium",
+        EMBEDDIUM => "embeddium",
+        IRIS => "iris",
+        OCULUS => "oculus",
+        LITHIUM => "lithium",
+        RUBIDIUM => "rubidium",
+        FABRIC_API => "fabric-api",
+        FERRITECORE => "ferritecore",
+        MOD_MENU => "modmenu",
+        MODERNFIX => "modernfix",
+        _ => &fallback,
+    };
+    let mut out = zip::ZipWriter::new(Cursor::new(vec![]));
+    let entries = match loader {
+        "iris" => vec![("shaders/final.fsh", format!("// {p}\nvoid main(){{}}"))],
+        "fabric" => vec![(
+            "fabric.mod.json",
+            json!({"schemaVersion":1,"id":id,"version":"1.0","depends":{}}).to_string(),
+        )],
+        "forge" | "neoforge" => vec![(
+            if loader == "forge" {
+                "META-INF/mods.toml"
+            } else {
+                "META-INF/neoforge.mods.toml"
+            },
+            format!("[[mods]]\nmodId=\"{id}\"\nversion=\"1.0\"\n"),
+        )],
+        "minecraft" => vec![
+            (
+                "pack.mcmeta",
+                json!({"pack":{"description":p,"pack_format":34}}).to_string(),
+            ),
+            ("assets/test/lang/en_us.json", "{}".to_owned()),
+        ],
+        _ => vec![
+            (
+                "pack.mcmeta",
+                json!({"pack":{"description":p,"pack_format":48}}).to_string(),
+            ),
+            ("data/sea/functions/main.mcfunction", p.to_string()),
+        ],
+    };
+    for (file, contents) in entries {
+        out.start_file(file, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(contents.as_bytes()).unwrap();
+    }
+    let bytes = out.finish().unwrap().into_inner();
+    let hash = hex::encode(Sha512::digest(&bytes));
+    let size = bytes.len() as u64;
+    let cache = Cache::open(data).unwrap();
+    let dependencies = req
+        .iter()
+        .map(|name| Dependency {
+            dependency_type: "required".into(),
+            project_id: Some(name.to_string()),
+            version_id: None,
+        })
+        .collect::<Vec<_>>();
+    let ext = if matches!(loader, "fabric" | "forge" | "neoforge") {
+        "jar"
+    } else {
+        "zip"
+    };
+    let kind = match loader {
+        "minecraft" => "resourcepack",
+        "iris" => "shader",
+        _ => "mod",
+    };
+    let v = Version {
+        id: format!("{p}1"),
+        project_id: p.to_owned(),
+        name: p.to_owned(),
+        version_number: "1.0".into(),
+        version_type: "release".into(),
+        date_published: "2025-11-15T16:30:00Z".into(),
+        game_versions: vec![game.into()],
+        loaders: vec![loader.into()],
+        dependencies,
+        files: vec![ModFile {
+            filename: format!("{p}.{ext}"),
+            url: format!("https://cdn.modrinth.com/data/{p}/versions/{p}1/{p}.{ext}"),
+            sha512: hash.clone(),
+            primary: true,
+            size,
+        }],
+        ..Default::default()
+    };
+    CDN.with(|map| {
+        map.borrow_mut()
+            .as_mut()
+            .unwrap()
+            .insert(v.files[0].url.clone(), bytes.clone())
+    });
+    cache.store(&hash, &Some(&v));
+    cache.store(endpoint(&format!("version/{p}1")).as_str(), &v);
+    cache.store(
+        endpoint(&format!("project/{p}")).as_str(),
+        &Project {
+            id: p.to_owned(),
+            title: p.to_owned(),
+            description: p.to_owned(),
+            server_side: String::new(),
+            client_side: if loader == "datapack" {
+                "unsupported".into()
+            } else {
+                "required".into()
+            },
+            project_type: kind.into(),
+        },
+    );
+    let mut vurl = endpoint(&format!("project/{p}/version"));
+    vurl.query_pairs_mut()
+        .append_pair("game_versions", &json!([game]).to_string())
+        .append_pair("loaders", r#"["datapack"]"#);
+    let mods = versions_url(p, game, &["fabric"]).unwrap();
+    if loader != "datapack" {
+        cache.store(vurl.as_str(), &Vec::<Version>::new());
+    }
+    if loader != "fabric" {
+        cache.store(mods.as_str(), &Vec::<Version>::new());
+    }
+    let mut url = endpoint(&format!("project/{p}/version"));
+    url.query_pairs_mut()
+        .append_pair("game_versions", &json!([game]).to_string())
+        .append_pair("limit", "64")
+        .append_pair("offset", "0");
+    let target = match loader {
+        "minecraft" | "iris" => url,
+        "forge" | "neoforge" => versions_url(p, game, &[loader]).unwrap(),
+        "datapack" => vurl,
+        _ => mods,
+    };
+    cache.store(target.as_str(), &vec![v]);
+    bytes
+}
+
+pub(in crate::mods) fn asset(url: &str, data: Vec<u8>) {
+    CDN.with(|map| map.borrow_mut().as_mut().unwrap().insert(url.into(), data));
+}

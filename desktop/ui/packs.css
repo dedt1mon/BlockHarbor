@@ -1,0 +1,160 @@
+/* Pack search and local import share the same destination in the library. */
+#builds .mod-nav { margin-bottom: 20px; }
+@media (min-width: 1080px) {
+  .build-row .share { width: auto; display: flex; padding-inline: 8px; gap: 7px; }
+  .build-row .share::after { content: "Экспорт"; font-size: .86rem; font-weight: 550; }
+}
+#packFilter { flex: 0 1 270px; }
+#packFilter input { width: 100%; }
+#packGame { width: 130px; }
+#packResult { overflow-wrap: anywhere; user-select: text; }
+#packReset { margin-left: auto; }
+#packHits {
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 358px), 1fr));
+}
+.pack-hit {
+  display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 18px;
+  overflow-wrap: anywhere; user-select: text;
+}
+.pack-head, .pack-foot, .pack-foot span { display: flex; align-items: center; gap: 13px; }
+.pack-head > div { min-width: 0; }
+.pack-head h3 { font-size: 1.17rem; margin-bottom: 2px; }
+.pack-head small, .pack-foot span { color: var(--panel-muted); }
+.pack-emblem {
+  display: block; flex: none;
+  width: var(--catalog-art); height: var(--catalog-art);
+  padding: calc(var(--catalog-art) / 5); background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 10px; color: var(--panel-lime);
+}
+#packHits .pack-head .pack-emblem > svg { display:block; width:100%; height:100%; fill:currentColor; shape-rendering:crispEdges; }
+.pack-emblem.tone-1 { color: var(--panel-purple-text); }
+.pack-emblem.tone-2 { color: var(--panel-warning-text); }
+.pack-emblem.tone-3 { color: var(--panel-danger-text); }
+.pack-hit p {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: .93rem; line-height: 1.45; color: var(--panel-text);
+}
+.pack-foot { margin-top: auto; justify-content: space-between; gap: 8px; }
+.pack-foot span { gap: 5px; font-size: .87rem; }
+.pack-foot span svg { width: 15px; height: 15px; }
+.pack-foot .btn { min-height: 36px; padding: 9px 13px; }
+#packPages { display: flex; gap: 18px; align-items: center; justify-content: center; margin-top: 18px; }
+#packPage { color: var(--muted); font-size: .93rem; }
+
+.pack-dialog { width: min(550px, 94vw); }
+.pack-dialog[open], #packPlan form { display: flex; flex-direction: column; min-height: 0; }
+.pack-dialog .dialog-top, .pack-dialog .dialog-actions, .pack-dialog .pack-warning { flex-shrink: 0; }
+.pack-dialog p.pack-warning { margin-bottom: 0; }
+.pack-dialog .dialog-actions { margin-top: 12px; }
+.pack-body { overflow: auto; overscroll-behavior: contain; }
+.pack-body > label:first-child { margin-top: 14px; }
+.pack-body > :last-child { margin-bottom: 5px; }
+#packVersionTitle { max-height: 18vh; overflow-y: auto; }
+.pack-dialog p { color: var(--panel-muted); user-select: text; }
+.pack-dialog .manual { margin-top: 6px; }
+.pack-dialog .pack-warning, .pack-dialog ul { font-size: .89rem; color: var(--panel-warning-text); }
+.pack-dialog ul {
+  padding-left: 20px; margin-block: 10px;
+  user-select: text; line-height: 1.5;
+}
+.pack-dialog li + li { margin-top: 5px; }
+.pack-summary {
+  padding: 13px 15px; margin: 15px 0;
+  background: color-mix(in srgb, var(--panel-lime) 7%, transparent);
+  border: 1px solid var(--line); border-radius: var(--control-radius); user-select: text;
+}
+.pack-summary p { margin: 4px 0 0; font-size: .91rem; }
+#packVersionLabel { margin-top: 18px; }
+#packVersion { text-overflow: ellipsis; }
+#packNameHint { font-size: .86rem; margin-block: 5px 0; }
+#packNameHint:empty { display: none; }
+@media (max-width: 995px) {
+  #packCatalog .mod-fields .search { flex-basis: 100%; }
+  #packCatalog .mod-fields :is(select, #packGame) { flex: 1; min-width: 120px; }
+  #packFilter { flex: 1 1 188px; }
+  #builds .mod-nav { margin-bottom: 12px; }
+}
+@media (max-width: 605px) {
+  #packCatalog .mod-fields :is(select, #packGame) { padding-inline: 5px; min-width: 100px; font-size: 12px; }
+  #packHits { gap: 9px; }
+  .pack-hit { padding: 14px; gap: 10px; }
+  #packPages { gap: 9px; }
+  header:has(#packImport:not([hidden])) .crumb { display: none; }
+  header:has(#packImport:not([hidden])) .actions { width: 100%; }
+  #packImport { margin-right: auto; }
+  .pack-dialog .dialog-actions { flex-wrap: wrap; }
+}
+@media (max-height: 510px) {
+  .pack-dialog { padding: 12px 16px; max-height: calc(100dvh - 24px); }
+  .pack-dialog h2 { font-size: 20px; }
+  .pack-dialog .dialog-actions { margin-top: 8px; }
+  .pack-dialog :is(p, ul, .manual) { font-size: .86rem; line-height: 1.4; margin-block: 6px; }
+  .pack-body > label:first-child { margin-top: 6px; }
+  .pack-summary { padding: 8px 10px; margin: 9px 0; }
+  .pack-summary p { margin: 2px 0 0; }
+  .pack-dialog .manual { margin: 1px 0; }
+}
+
+/* Per-card versions use a nonmodal popover, including in compact windows. */
+#packHits .pack-head > div {flex:1}
+#packHits .pack-head > div > span:last-child {
+  display:inline-flex; align-items:center; gap:4px; font-size:.8rem; color:var(--panel-muted);
+  margin-inline-start:8px; white-space:nowrap; vertical-align:middle;
+}
+#packHits .pack-head svg {width:14px;height:14px}
+#packHits .pack-foot {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#packHits .pack-foot .btn,#packHits .pack-version {height:var(--control-height,42px);min-height:40px}
+#packHits .pack-version {display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;width:100%;padding:0 12px;cursor:pointer}
+#packHits .pack-choice-track {
+  display:block;min-width:0;overflow:hidden;color:inherit;container-type:inline-size;
+}
+#packHits .pack-version .pack-choice-track {flex:1;text-align:start;color:var(--panel-text)}
+#packHits .pack-choice-track bdi {
+  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  --pack-shift:min(0px,100cqi - 100%);
+}
+#packHits .pack-choice-track:dir(rtl) bdi {--pack-shift:max(0px,100% - 100cqi)}
+#packHits button:is(:hover,:focus-visible) .pack-choice-track bdi {
+  width:max-content;overflow:visible;transform:translateX(var(--pack-shift));
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) #packHits button:is(:hover,:focus-visible) .pack-choice-track bdi {
+    animation:pack-label-pan 5s ease-in-out infinite alternate;
+  }
+}
+@keyframes pack-label-pan {
+  0%,18% {transform:translateX(0)}
+  82%,100% {transform:translateX(var(--pack-shift))}
+}
+#packHits .pack-version svg {flex:none;transform-origin:center;transition:transform 175ms ease}
+#packHits .pack-version[aria-expanded=true] svg {transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce) { #packHits .pack-version svg {transition:none} }
+#packHits .pack-version[aria-expanded=true] svg {color:var(--panel-lime)}
+#packHits .pack-status {color:var(--panel-muted);overflow-wrap:anywhere}
+#packHits .pack-status:empty {display:none}
+.pack-choices {
+  position:fixed;inset:auto;margin:0;padding:0 4px;box-sizing:border-box;border-radius:var(--surface-radius);
+  background:var(--card);color:var(--panel-text);border:1px solid var(--control-border);
+  overflow:hidden auto;overscroll-behavior:contain;box-shadow:0 8px 22px #0005;
+  scrollbar-gutter:auto;scroll-snap-type:y mandatory;
+  scrollbar-color:var(--scrollbar-thumb) transparent;scrollbar-width:thin;
+}
+.pack-choice-group {
+  content-visibility:auto;
+  contain-intrinsic-block-size:calc(16 * var(--pack-row));
+}
+.pack-choices button,.pack-choices > span {
+  display:block;width:100%;background:transparent;color:inherit;text-align:start;font:inherit;
+  font-size:.9rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  box-sizing:border-box;height:var(--pack-row);scroll-snap-align:start;
+  border:none;border-radius:var(--control-radius);padding:0 8px;
+}
+.pack-choices button {cursor:pointer;outline:none}
+#packHits .pack-version:focus-visible {outline:none;border-color:var(--panel-lime)}
+.pack-choices button:hover,.pack-choices button:focus-visible {background:var(--selection-fill)}
+.pack-choices button[aria-selected=true] {color:var(--panel-lime);background:var(--selection-fill)}
+#packCatalog .mod-fields select {min-width:0;text-overflow:ellipsis;flex:0 1 152px}
+@media (max-width:1000px) {#packCatalog .mod-fields select {flex:1 1 125px}}
+@media (max-width:625px) {#packCatalog .mod-fields select {flex:1 1 140px}}
+@media (max-width:525px) {#packHits .pack-foot{grid-template-columns:minmax(0,1fr)}}

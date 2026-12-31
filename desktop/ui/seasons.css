@@ -1,0 +1,190 @@
+/* All overrides require the Development-only data attribute. */
+:root[data-season="winter"] { --dusk: 10 20 39; --drift: #f8fdff; }
+:root[data-season="spring"] { --dusk: 32 20 40; --drift: #ffd9e6; }
+:root[data-season="summer"] { --dusk: 9 30 27; --drift: #fff6a0; }
+:root[data-season="autumn"] { --dusk: 38 20 18; --drift: #ffae4a; }
+:root[data-season] .hero:before {
+  background:linear-gradient(to right,rgb(var(--dusk) / .28),rgb(var(--dusk) / 0));
+}
+.season-welcome { min-height: clamp(144px, 17vw, 230px); margin: 0 0 24px; }
+:root[data-season] .hero.season-welcome:before { background: transparent; }
+:root[data-season] .hero { border-color: color-mix(in srgb,var(--panel-lime) 21%,var(--card)); }
+:root[data-season] #home .hero :is(h2,.tag,#accountChip,#playDays) {
+  text-shadow:0 1px 2px #061120,0 0 5px #07121de6,0 0 12px #08121fc9;
+}
+:root[data-season][dir="rtl"] #harborScene { transform: scaleX(-1); }
+
+:root[data-season] .season-shore {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: block;
+  image-rendering: pixelated;
+  margin: auto -14px 12px;
+  width: calc(100% + 28px);
+  height: auto;
+  aspect-ratio: 192 / 92;
+  pointer-events: none;
+  opacity: .78;
+  mask-image: linear-gradient(transparent, #000 25%, #000 85%,transparent);
+}
+:root[data-season] .aside-bottom { margin-top: 0; }
+:root[data-season] .season-settings { display: block; container-type: inline-size; }
+.season-head, .season-auto, .season-caption { display: flex; align-items: center; gap: 8px; }
+.season-head, .season-caption { justify-content: space-between; }
+.season-head { flex-wrap: wrap; }
+.season-head h3 { margin: 0; }
+.season-choice, .season-auto {
+  background: var(--regular-button-fill);
+  color: var(--regular-button-text);
+  border: 1px solid var(--control-border);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: .94rem;
+  transition: background .16s, border-color .16s, box-shadow .16s;
+}
+.season-auto { border-radius: var(--control-radius); padding: 8px 12px; min-height: 36px; gap: 5px; }
+.season-auto span:empty { display: none; }
+.season-auto svg { width: 17px; height: 17px; margin-inline-end: 3px; }
+.season-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.season-choice { isolation: isolate; min-width: 0; overflow: hidden; border-radius: 11px; padding: 0; }
+.season-choice canvas { display: block; width: 100%; height: auto; aspect-ratio: 384 / 184; image-rendering: pixelated; }
+.season-choice:hover, .season-auto:hover { color: var(--panel-lime); }
+.season-auto[aria-pressed=true], .season-choice[aria-pressed=true] {
+  background: var(--nav-fill);
+  color: var(--nav-text);
+}
+.season-choice:focus-visible, .season-auto:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.season-caption { padding: 11px 13px; text-align: start; overflow-wrap: anywhere; }
+.season-caption i {
+  width: 15px; height: 15px; flex: none; border-radius: 50%; position: relative;
+  border: 1.5px solid currentColor; opacity: .42;
+}
+.season-choice[aria-current=true] i { opacity: 1; }
+.season-choice[aria-current=true] i:after {
+  content: ""; position: absolute; inset: 3px; background: currentColor; border-radius: 50%;
+}
+@container (max-width: 590px) { .season-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+@container (max-width: 300px) { .season-caption { padding: 10px 6px; font-size: .83rem; gap: 4px; } }
+@media(max-width:1030px) {
+  :root[data-season] .season-shore { margin-inline: -10px; width: calc(100% + 20px); }
+}
+@media(max-width:720px), (max-height: 510px) {
+  :root[data-season] .season-shore { display: none; }
+  :root[data-season] .aside-bottom { margin-top: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-auto, .season-choice { transition: none; }
+}
+
+/* Match the wizard and the large/small Windows icon resources. Keep the
+   control strip readable even on a manually recolored sidebar. */
+:root[data-season="winter"] #windowBar { --cube-top: #d6f5ff; --cube-left: #6cb9e4; --cube-right: #4269a5; }
+:root[data-season="spring"] #windowBar { --cube-top: #ffd5e1; --cube-left: #ef8db2; --cube-right: #ac588d; }
+:root[data-season="summer"] #windowBar { --cube-top: #86eb8d; --cube-left: #3eb866; --cube-right: #21824a; }
+:root[data-season="autumn"] #windowBar { --cube-top: #ffd893; --cube-left: #f29449; --cube-right: #ab4330; }
+:root[data-season] #windowBar .window-name {
+  font-weight: 600;
+  letter-spacing: .015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-season] #windowBar .window-caption { min-width: 0; }
+:root[data-season] #windowBar .window-caption svg { flex: none; filter: var(--brand-filter, none); }
+:root[data-season] #windowBar button:not([data-native-window="close"]):hover {
+  background: color-mix(in srgb, var(--top-bar-icons,var(--text)) 11%, transparent);
+}
+
+/* User-supplied panorama. The existing hero gradient and palette keep
+   the controls legible on arbitrary backgrounds. */
+#customHarbor {
+  position: absolute; inset: 0; z-index: -2;
+  pointer-events: none; overflow: hidden; background: var(--card);
+}
+#customHarbor :is(img,canvas), #backdropPreview :is(img,canvas) {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  object-position: center; position: absolute; inset: auto; z-index: auto; image-rendering: auto;
+  pointer-events: none; max-width: none; max-height: none;
+}
+.season-tabs { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.season-tabs button {
+  color: var(--panel-muted); background: transparent; cursor: pointer;
+  border: none; border-bottom: 2px solid transparent;
+  padding: 6px 0; font-size: 1.12rem; font-weight: 600; min-height: 36px;
+}
+.season-tabs button:hover { color: var(--panel-text); }
+.season-tabs button[aria-selected=true] { color: var(--panel-text); }
+.backdrop-box {
+  position: relative; margin-top: var(--card-gap); border: 1px solid var(--control-border);
+  border-radius: 11px; overflow: hidden;
+}
+.backdrop-box:has(#backdropBlank:not([hidden])) {
+  border: 0; background: transparent; padding: var(--card-inset) var(--card-gap);
+  display: grid; justify-items: center; align-content: center;
+  gap: var(--card-gap); min-height: 152px;
+}
+#backdropBlank .backdrop-outline {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  color: color-mix(in srgb, var(--control-border) 60%, var(--panel-muted));
+}
+.backdrop-outline rect { width: calc(100% - 2px); height: calc(100% - 2px); }
+#backdropPreview {
+  width: 100%; aspect-ratio: 3.4; background: var(--card);
+  position: relative; overflow: hidden; isolation: isolate;
+}
+.season-head .backdrop-tools { justify-content:flex-end; margin-inline-start:auto; }
+.backdrop-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--action-gap); }
+.backdrop-box .backdrop-tools { justify-content: center; min-width: 0; max-width: 100%; }
+#backdropBlank {
+  display: flex; align-items: center; gap: var(--action-gap); flex-wrap: wrap;
+  font-size: .95rem; justify-content: center; color: var(--panel-muted);
+  min-width: 0; text-align: center;
+}
+#backdropBlank i, #backdropBlank i svg { width: 26px; height: 26px; color: var(--panel-lime); }
+#backdropFormats { line-height: 1.45; text-wrap: balance; }
+.backdrop-box #backdropPick { min-height: var(--control-height); max-width: 100%; white-space: normal; }
+#backdropError { color: var(--danger-text); margin: 12px 0 0; }
+#backdropPreview[tabindex] { cursor: grab; touch-action: none; user-select: none; }
+#backdropPreview[tabindex]:active { cursor: grabbing; }
+#backdropPreview[tabindex]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(to right, transparent calc(100% - 1px), #fff5 0) 0 0 / calc(100% / 3) 100%,
+    linear-gradient(to bottom, transparent calc(100% - 1px), #fff5 0) 0 0 / 100% calc(100% / 3);
+  box-shadow: inset 0 0 0 1px #fff4;
+}
+#backdropCrop, .backdrop-scale {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+#backdropCrop { margin-top: var(--card-gap); flex-wrap: wrap; }
+#backdropHint { font-size: .91rem; color: var(--panel-muted); }
+.backdrop-scale { flex: 1 1 240px; max-width: 370px; min-width: 0; }
+#backdropZoom {
+  flex: 1; min-width: 52px; height: 24px; cursor: pointer; margin: 0;
+  appearance: none; border: none; padding: 0; background: transparent;
+}
+#backdropZoom::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 4px; background: linear-gradient(to right,var(--panel-lime) var(--fill),var(--control-border) var(--fill));
+}
+#backdropZoom:dir(rtl)::-webkit-slider-runnable-track {
+  background: linear-gradient(to left,var(--panel-lime) var(--fill),var(--control-border) var(--fill));
+}
+#backdropZoom::-webkit-slider-thumb {
+  appearance: none; height: 15px; width: 15px; margin-top: -5px; border-radius: 50%; background: var(--panel-lime);
+}
+#backdropScale { min-width: 4ch; font-size: .91rem; font-variant-numeric: tabular-nums; }
+#backdropReset { flex: none; }
+@container (max-width: 580px) {
+  .season-head .backdrop-tools .btn { padding-inline: 10px; }
+  .season-head #backdropActions .btn { width: 40px; padding: 0; gap: 0; }
+  .season-head #backdropActions .btn span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .backdrop-scale { max-width: none; }
+}

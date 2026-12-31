@@ -1,0 +1,64 @@
+{
+  "format": "blockharbor.sync",
+  "formatVersion": 1,
+  "game": {
+    "minecraft": "1.20.1",
+    "loader": "fabric",
+    "loaderVersion": "0.16.9"
+  },
+  "policy": {
+    "extraMods": "warn-unless-client-only",
+    "allowedClientMods": [
+      "clienthud"
+    ]
+  },
+  "files": [
+    {
+      "path": "mods/testbase.jar",
+      "modId": "testbase",
+      "version": "1.0",
+      "side": "both",
+      "role": "required",
+      "size": 100,
+      "hashes": {
+        "sha512": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "sha1": "1111111111111111111111111111111111111111"
+      },
+      "sources": []
+    },
+    {
+      "path": "mods/testmap.jar",
+      "modId": "testmap",
+      "version": "1.0",
+      "side": "client",
+      "role": "optional",
+      "size": 200,
+      "hashes": {
+        "sha512": "22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+        "sha1": "2222222222222222222222222222222222222222"
+      },
+      "sources": []
+    },
+    {
+      "path": "mods/testserver.jar",
+      "modId": "testserver",
+      "version": "1.0",
+      "side": "server",
+      "role": "required",
+      "size": 300,
+      "hashes": {
+        "sha512": "33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333",
+        "sha1": "3333333333333333333333333333333333333333"
+      },
+      "sources": []
+    }
+  ],
+  "forbidden": [
+    {
+      "modId": "banned"
+    },
+    {
+      "sha512": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ]
+}

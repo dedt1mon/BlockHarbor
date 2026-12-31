@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "org.blockharbor.chat.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["ChatTick", "ChatClick"],
+  "injectors": {"defaultRequire": 0}
+}

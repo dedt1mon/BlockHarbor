@@ -1,0 +1,22 @@
+.catalog-cover:is(.pack-emblem,.mod-badge,.visual-icon) {
+  display:block;overflow:hidden;padding:0;flex:none;width:var(--catalog-art);height:var(--catalog-art);
+}
+.catalog-cover > img {display:block;width:100%;height:100%;object-fit:contain}
+
+:is(#packCatalog,#modCatalog,#visualCatalog,#dataCatalog) .mod-summary:has(> p:empty):not(:has(> button:not([hidden]))) {
+  display:none;
+}
+:is(#packCatalog,#modCatalog,#visualCatalog,#dataCatalog) .mod-summary > p:empty {display:none}
+#packCatalog .mod-summary:not(:has(> button:not([hidden]))):has(> p:empty) + #packHits {
+  margin-block-start:14px;
+}
+
+/* Defer layout of distant cards. Keep the first viewport and any expanded
+   version menu fully rendered; all images load independently of scrolling. */
+:is(#modHits,#visualHits,#dataHits,#packHits) > [data-project]:nth-child(n+7):not(:focus-within):not(:has([aria-expanded=true])) {
+  content-visibility:auto;
+  contain-intrinsic-block-size:auto max(108px, calc(var(--catalog-art) + 29px));
+}
+#packHits > [data-project]:nth-child(n+7) {contain-intrinsic-block-size:auto 176px}
+
+:is(#modHits,#dataHits,#visualHits,#packHits) {contain:layout style;}

@@ -1,0 +1,3 @@
+[17:25:39] [Netty Client IO #1/ERROR] [FML]: NetworkDispatcher exception
+java.io.IOException: Удаленный хост принудительно разорвал существующее подключение
+[17:26:10] [Client thread/INFO]: Stopping!

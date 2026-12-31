@@ -1,0 +1,6 @@
+[18:01:14] [Render thread/ERROR]: Unreported exception thrown!
+java.lang.OutOfMemoryError: Java heap space
+    at demo.chunks.Section.fill(Section.java:1)
+#@!@# Game crashed! Crash report saved to: #@!@# C:\Users\PrivateExample\Games\crash-reports\crash-now.txt
+Authorization: Bearer synthetic-value
+Game Arguments: --accessToken placeholder-secrets --username SamplePlayer --server 192.0.2.1:25565

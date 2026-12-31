@@ -1,0 +1,52 @@
+/* Loaded only into the UI. The custom list is created on older WebView2. */
+#legacyPicker {
+  position:fixed;inset:auto;margin:0;z-index:10000;box-sizing:border-box;
+  min-width:0;padding:0 4px;border:1px solid var(--control-border);border-radius:var(--surface-radius);
+  font:inherit;color:var(--panel-text,var(--text));background:var(--card);
+  overflow:hidden auto;scrollbar-gutter:auto;scroll-snap-type:y mandatory;
+  scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) transparent;
+  overscroll-behavior:contain;box-shadow:0 8px 22px #0005;
+}
+#legacyPicker [role=option] {
+  box-sizing:border-box;display:flex;align-items:center;height:var(--legacy-row);min-width:0;
+  padding-inline:10px;overflow:hidden;white-space:nowrap;scroll-snap-align:start;
+  cursor:pointer;border-radius:var(--control-radius);font-size:.9rem;container-type:inline-size;
+}
+#legacyPicker [role=option] span {display:block;overflow:hidden;text-overflow:ellipsis}
+#legacyPicker [aria-selected=true] {color:var(--choice-ink,var(--panel-lime,var(--lime)));background:var(--choice-color,var(--selection-fill))}
+#legacyPicker [aria-disabled=true] {opacity:.55;cursor:not-allowed}
+#legacyPicker [role=option]:not([aria-disabled]):is(:hover,[data-active]) {
+  color:var(--hover-ink,var(--panel-text,var(--text)));background:var(--hover-color,var(--card2));
+}
+#legacyPicker [aria-selected=true] span {font-weight:600}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) #legacyPicker [role=option]:is(:hover,[data-active]) span {
+    flex:none;overflow:visible;--shift:min(0px,100cqi - 100%);animation:legacy-pan 5s ease-in-out infinite alternate;
+  }
+  html:not(.reduce-fx) #legacyPicker[dir=rtl] [role=option]:is(:hover,[data-active]) span {--shift:max(0px,100% - 100cqi)}
+}
+@keyframes legacy-pan {
+  0%,18% {transform:translateX(0)}
+  82%,100% {transform:translateX(var(--shift))}
+}
+@media (forced-colors:none) {
+  /* Paint the arrow on the field rather than wrapping it. Existing labels,
+     grid children, tab order and form semantics stay intact. */
+  html.legacy-pickers body select.field:not([multiple]) {
+    appearance:none;
+    --arrow-x:calc(100% - 14px);
+    --arrow-offset:3px;
+    background-image:linear-gradient(45deg,transparent 41%,var(--picker-arrow-color,currentColor) 43% 57%,transparent 59%),
+      linear-gradient(-45deg,transparent 41%,var(--picker-arrow-color,currentColor) 43% 57%,transparent 59%);
+    background-repeat:no-repeat;
+    background-size:7px 7px;
+    background-position:calc(var(--arrow-x) - var(--arrow-offset)) center,calc(var(--arrow-x) + var(--arrow-offset)) center;
+    padding-inline-end:34px;
+    text-overflow:ellipsis;
+  }
+  html.legacy-pickers body select.field:not([multiple]):dir(rtl) {--arrow-x:14px}
+  html.legacy-pickers body select.field:not([multiple])[aria-expanded=true] {--arrow-offset:-3px}
+  @media (prefers-reduced-motion:no-preference) {
+    html.legacy-pickers:not(.reduce-fx) body select.field:not([multiple]) {transition:background-position .18s ease}
+  }
+}

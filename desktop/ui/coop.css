@@ -1,0 +1,308 @@
+/* Keep all navigation reachable when the game and launcher share a screen. */
+@media (max-height: 600px) {
+  aside { padding-block: 10px 8px; }
+  .nav { padding-block: 9px; margin-block: 3px; }
+  .appversion { padding-top: 9px; }
+}
+@media (max-height: 425px) {
+  .nav { padding-block: 6px; margin-block: 1px; }
+}
+html[data-layout=classic] #home .hero .hero-meta .tags[data-lan-patch] {
+  flex-shrink:0; max-width:calc(100% - 44px);
+}
+#coop, #coopBanner, #coopDialog { overflow-wrap: anywhere; }
+#coop {
+  container: coop / inline-size;
+  display:grid;
+  align-content:start;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--card-gap);
+}
+/* The outer grid owns spacing, even when one of the panels is hidden. */
+#coop > :is(.panel,.coop-error) { margin-block:0; }
+/* Regional overrides stop at the surface. Shared fields, button fills,
+   action labels and menus keep their own independently selectable tones. */
+#coop .panel, #coopDialog { background-color:var(--coop-card,var(--card)); }
+#coop :is(#coopBanner,#coopTeamNote), #coopDialog:has(.coop-team-title) {
+  background-color:var(--coop-invite,var(--card));
+}
+html body #importIssue[data-coop-alert]:not([hidden]) {
+  background-color:var(--coop-card,var(--card));
+  color:var(--coop-error,var(--panel-text));
+  border-inline-start-color:var(--coop-error,var(--panel-danger-text));
+}
+html[data-layout=classic] main #coop > #coopHeading.page-head {
+  margin-block:0 max(0px,calc(var(--heading-gap) - var(--card-gap)));
+}
+#networkPlay { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#coopHeading { flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
+:is(#coop,#coopBanner,#coopDialog) :is(h1,h2,h3,p) { line-height: 1.4; margin: 0; letter-spacing: normal; }
+:is(#coop,#coopBanner,#coopDialog) h2 { font-size: 1.16rem; }
+#coop h3 { font-size: 1rem; }
+#coop #coopPlayers {
+  font-size:.82rem; font-weight:600; font-variant-numeric:tabular-nums;
+  color:var(--panel-muted); line-height:1.5;
+}
+:is(#coop,#coopBanner,#coopDialog) p { color: var(--panel-muted); font-size: .91rem; line-height: 1.52; text-wrap: pretty; }
+:is(#coop,#coopBanner) .coop-head p { margin-top: 5px; }
+:is(#coop,#coopBanner,#coopDialog) .coop-error { color: var(--coop-error,var(--panel-danger-text)); }
+#coop .coop-error { padding: 10px 14px; border: 1px solid var(--coop-error,var(--danger-border)); border-radius: 9px; background: var(--coop-card,var(--card)); }
+#coop .panel .coop-error { margin-top:var(--space-3); }
+#tunnelSettings #coopPassed { color: var(--coop-online,var(--panel-lime)); }
+#tunnelSettings #coopTestError { color: var(--coop-error,var(--panel-danger-text)); }
+#tunnelSettings .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#coop #coopPortHint.coop-range { color: var(--coop-error,var(--panel-danger-text)); }
+:is(#coop,#coopDialog) .sync-attention { color: var(--coop-error,var(--panel-warning-text)); }
+#coop .panel .linkbtn { color: var(--panel-muted); }
+#coop .panel .linkbtn:hover { color: var(--panel-lime); text-decoration: underline; }
+.coop-row, .coop-person {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+}
+.coop-row { justify-content: space-between; }
+#networkPlay i { position:relative }
+#networkPlay[data-incoming] i::after {
+  content:""; position:absolute; inset:-3px -4px auto auto; width:8px; height:8px;
+  border-radius:50%; background:var(--notification-color); box-shadow:0 0 0 2px var(--sidebar-fill);
+}
+.coop-forms {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--card-gap);
+  align-items:start;
+}
+#coop .coop-entry { margin:0; container: coop-entry / inline-size; }
+#coop .coop-title {
+  display:flex; align-items:center; gap:12px; min-height:28px; text-wrap:balance;
+}
+#coop .coop-title svg { width:25px; height:25px; flex:none; color:var(--coop-icon,var(--panel-lime)); }
+:is(#coop,#coopDialog) :is(.btn,.tool) > i { color:var(--coop-icon,currentColor); }
+#coop :is(.linkbtn,#coopToggleVisits,#coopJoin) > i { color:var(--coop-arrow,currentColor); }
+#coopVisits summary::marker { color:var(--coop-arrow,currentColor); }
+#coopVisits summary:hover::marker { color:var(--hover-ink,var(--coop-arrow,var(--panel-lime))); }
+:is(#coop,#coopDialog) select.field { --picker-arrow-color:var(--coop-arrow,currentColor); }
+@supports (appearance:base-select) {
+  :is(#coop,#coopDialog) select.field::picker-icon { color:var(--coop-arrow,var(--muted)); }
+  :is(#coop,#coopDialog) select.field:enabled:hover::picker-icon { color:var(--hover-ink,var(--coop-arrow,var(--panel-lime))); }
+  :is(#coop,#coopDialog) select.field:open::picker-icon { color:var(--coop-arrow,var(--focus-ring)); }
+}
+#coop .coop-entry > :is(.field,.btn) { width:100%; }
+#coop .coop-entry .field { min-height:44px; }
+#coop .coop-entry > .btn { margin-block-start:var(--action-gap); }
+#coop .coop-entry > :is(.coop-row,.coop-session-info,.field,.coop-creating):not(:first-child):not(.coop-guest-actions) { margin-block-start:var(--card-gap); }
+#coop .coop-entry .coop-input { flex-wrap:nowrap; gap:var(--action-gap); }
+#coop .coop-input .field { flex:1; min-width:0; }
+#coop #coopOpenLobbies { text-overflow:ellipsis; overflow:hidden; }
+#coop .coop-entry .coop-input .btn { flex:none; width:auto; max-width:55%; }
+@container coop (max-width: 43rem) {
+  .coop-forms { grid-template-columns:1fr; }
+}
+@container coop-entry (max-width: 19rem) {
+  #coop .coop-entry .coop-input { flex-wrap:wrap; }
+  #coop .coop-entry .coop-input > :is(.btn,.field) { flex-basis:100%; max-width:none; }
+}
+.coop-head { flex: 1 1 240px; min-width: 0; }
+.coop-box { padding: var(--card-inset); margin-block-end: var(--card-gap); }
+.coop-box > * + * { margin-block-start: var(--card-gap); }
+#coop .coop-box .btn { min-height: 44px; max-width: 100%; white-space: normal; }
+#coop .coop-box p { max-width: 80ch; font-size: .867rem; }
+#coop .coop-box > p { margin-block-start: 9px; }
+#coop #coopFriends { padding:var(--card-inset); }
+#coopFriendsToggle {
+  display: flex; width: 100%; align-items: center; gap: 12px;
+  min-height:var(--control-compact); padding:0;
+  border-radius: var(--control-radius); text-align: start; background: transparent;
+  font-weight: inherit;
+}
+html[data-layout=classic] body #coop #coopFriendsToggle:enabled:is(:hover,:focus-visible) { outline:none; }
+html:not([data-pointing]) #coopFriendsToggle:focus-visible i { outline:2px solid var(--focus-ring);outline-offset:2px; }
+#coopFriendsToggle:hover i, #coopFriendsToggle:focus-visible i {
+  color:var(--hover-ink,var(--coop-arrow,var(--panel-text)));
+  filter:drop-shadow(0 0 3px currentColor);
+}
+#coopFriendsToggle:active i {color:var(--pressed-ink,var(--coop-arrow,var(--panel-text)))}
+#coopFriendsToggle .coop-count {
+  font-size: .8rem; font-weight: 600; color: var(--panel-lime);
+  border-radius: 1rem; padding: 2px 9px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+#coopFriendsToggle i {
+  display:grid;place-items:center; margin-inline-start:auto; color:var(--coop-arrow,var(--panel-lime));
+  border-radius:var(--control-radius); width:var(--control-compact); height:var(--control-compact);flex:none;
+}
+#coopFriendsToggle[aria-expanded=true] i { transform: rotate(180deg); }
+@media (prefers-reduced-motion:no-preference) {
+  #coopFriendsToggle i { transition:transform 160ms ease,background-color 85ms ease,box-shadow 85ms ease; }
+}
+#coopFriendsList { padding-block-start:var(--space-3); }
+#coopFriendsList > p, #coopFriendsList > .coop-friends > :first-child {
+  border-top: 1px solid var(--line); padding-block-start: var(--space-3); margin-block-start: 0;
+}
+#coopFriendsList .field { width: 100%; }
+.coop-friends > .coop-row, .coop-peer {
+  border-top: 1px solid var(--line); padding-block-start: var(--space-3); margin-block-start: var(--space-3);
+}
+#coopFriendsList .field + .coop-friends > :first-child { margin-block-start: var(--space-3); }
+#coopMore { margin-top: 12px; }
+.coop-person { flex: 1 1 160px; flex-wrap: nowrap; gap: 11px; }
+.coop-person bdi { font-weight: 580; }
+.coop-avatar {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%;
+  color: var(--coop-icon,var(--panel-lime)); background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.coop-peer .coop-row { gap:9px; }
+.coop-peer .coop-person { flex-basis:min(100%, 32rem); min-width:0; }
+.coop-peer-status { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 16px; }
+#coop .coop-stats { font-variant-numeric:tabular-nums; white-space:pre-wrap; }
+#coop .coop-peer-status .coop-stats { margin:0; }
+#coop .coop-session-info { min-height:44px; display:grid; align-content:center; gap:3px; }
+#coop .coop-session, #coop .coop-connection { align-items:baseline; gap:3px 9px; }
+#coop .coop-host-name { font-weight:600; }
+#coop .coop-guest-code {
+  display:flex; align-items:baseline; margin-inline-start:auto; gap:3px 9px;
+  flex-wrap:wrap; min-width:0;
+}
+#coop .coop-connection p, #coop .coop-guest-code p { line-height:1.4; }
+/* Phase identifiers are stable across translations and game launch states. */
+#coop :is(#coopGuestStatus,.coop-peer-phase,.coop-creating) { color:var(--coop-offline,var(--panel-muted)); }
+#coop :is(#coopGuestStatus,.coop-peer-phase)[data-phase=ready] { color:var(--coop-online,var(--panel-muted)); }
+#coopGuestLobby {
+  font:600 .89rem/1.3 Consolas,monospace; font-variant-numeric:tabular-nums;
+  user-select:text; color:var(--panel-lime);
+}
+#coop .coop-guest-actions { gap:var(--action-gap); margin-block-start:var(--action-gap); }
+#coop .coop-guest-actions > .btn { flex:1 1 8rem; }
+#coop #coopDifferences > * + * { margin-block-start:var(--action-gap); }
+.coop-diff-columns {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--card-gap);
+}
+.coop-side { min-inline-size:0; }
+.coop-side h3 { padding-block-end:8px; }
+.coop-diff-line {
+  display:flex; justify-content:space-between; align-items:baseline;
+  gap:5px 10px; padding-block:9px; flex-wrap:wrap;
+  border-block-start:1px solid var(--line);
+  content-visibility:auto; contain-intrinsic-size:auto 40px;
+}
+.coop-diff-line > bdi { font-weight:550; min-inline-size:0; }
+.coop-diff-line > small { font-size:.84rem; color:var(--panel-muted); }
+.coop-diff-line[data-group=manual] small { color:var(--coop-error,var(--panel-warning-text)); }
+@container coop (max-width:43rem) {
+  .coop-diff-columns { grid-template-columns:1fr; }
+}
+@container coop-entry (max-width:20rem) {
+  #coop .coop-guest-code { text-align:start; margin-inline-start:0; }
+}
+#coop .coop-lobby, #coop .coop-entry > .coop-creating {
+  min-height:44px; margin-block-start:16px; gap:10px;
+}
+#coop .coop-creating {display:flex; align-items:center}
+#coop .coop-address {min-width:0; flex:1}
+#coop .coop-address p {line-height:1.3}
+#coop .coop-address strong {
+  display:block; font:600 1.06rem/1.3 Consolas,monospace; color:var(--panel-lime);
+  margin-top:3px; user-select:text; text-align:start; font-variant-numeric:tabular-nums;
+}
+#coop .coop-entry #coopCopyLobby {width:auto; padding-inline:14px; max-width:48%}
+#coop .coop-peer > .coop-row > .coop-row { flex-wrap:wrap; max-width:100%; margin-inline-start:auto; }
+#coop .coop-friend {overflow-wrap:anywhere;white-space:normal;max-width:100%}
+@container coop-entry (max-width:23rem) {
+  #coop .coop-entry #coopCopyLobby {padding-inline:10px}
+  #coop .coop-address strong {font-size:.92rem}
+}
+@container coop-entry (max-width:18rem) {
+  #coop .coop-lobby > div, #coop .coop-entry #coopCopyLobby {flex-basis:100%; max-width:none}
+}
+#coopBanner { position:static; width:100%; padding:16px 20px; border-color:var(--selection-border); }
+#coopBanner bdi {display:block;color:var(--panel-muted);margin-top:4px;}
+#coopBanner .coop-head { flex-basis: 185px; }
+#coopBanner h2 { font-size: 1rem; }
+#coopBanner .coop-row { gap: var(--action-gap); }
+#coopDialog { width: min(610px, 94vw); }
+#coopDialog[open] { display: flex; flex-direction: column; gap: 14px; }
+#coopDialog .coop-row { justify-content: flex-end; gap: var(--action-gap); }
+#coopDialog textarea { min-height: 100px; }
+#coopReview { min-height: 54px; overflow: auto; overscroll-behavior: contain; }
+#coopReview p { margin-bottom: 10px; }
+#coopReview .sync-row { padding-inline: 0 6px; }
+#coopReview .sync-tick { display: flex; margin-block: 12px; color: var(--coop-error,var(--panel-warning-text)); }
+@container coop (max-width: 590px) {
+  .coop-row { gap: 9px 11px; }
+}
+@container coop (max-width: 440px) {
+  #coop .coop-box .btn, #coopFriendsList .btn { width: 100%; }
+  #coopBanner .btn { flex: 1 1 7rem; }
+  #coopBanner .coop-head { flex-basis:100%; }
+  .coop-person { flex-basis: 100%; }
+}
+@media (max-height: 480px) {
+  #coopDialog { padding: 13px; }
+  #coopDialog[open] { gap: 8px; }
+}
+
+#coopVisits { padding:var(--card-inset); }
+#coopToggleVisits { width:100%; margin-block-start:var(--card-gap); white-space:normal; }
+#coopToggleVisits[aria-expanded=true] svg { transform:rotate(180deg); }
+#coopVisits .empty { margin-top:16px; padding:24px; border:1px dashed var(--line); border-radius:var(--control-radius); }
+#coopVisits .diagnostic-finding { margin-top:var(--card-gap); padding-top:var(--card-gap); border-top:1px solid var(--panel-border,var(--line)); }
+#coopVisits .coop-history-heading {
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--action-gap);
+}
+#coopVisits .coop-history-summary { flex:1 1 16rem; min-width:0; }
+#coopVisits .coop-history-action { margin-inline-start:auto; }
+#coopVisits article p { margin-block-start:4px; }
+#coopVisits article small { font:inherit; }
+#coopVisits details { margin-block-start:var(--space-2); }
+#coopVisits :is(small, dt) { color:var(--panel-muted); }
+#coopVisits summary { color:var(--panel-text); cursor:pointer; width:fit-content; }
+#coopVisits dl {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:8px 14px;
+  background:var(--coop-card,var(--card2)); padding:14px; border-radius:var(--control-radius); line-height:1.4;
+  margin:12px 0 0; font-size:.91rem; user-select:text;
+}
+#coopVisits dd { margin:0; }
+@container coop (max-width:380px) {
+  #coopVisits dl { grid-template-columns:minmax(0,1fr); gap:4px; }
+  #coopVisits dd + dt { margin-top:8px; }
+}
+
+#coopHeading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+#coopRoomPicker { min-width:0; width:min(24rem,100%); max-width:100%; text-overflow:ellipsis; }
+
+/* R54. The compact team view and history share the launcher's colors. */
+#coopRecent, #coopTeamNote { padding:var(--card-inset); }
+#coopRecent > .coop-row + .coop-row {
+  margin-block-start:var(--space-3); padding-block-start:var(--space-3); border-top:1px solid var(--line);
+}
+#coop .coop-person > div { min-width:0; }
+#coop .coop-pin {
+  display:grid; place-items:center; width:36px; height:36px; flex:0 0 36px;
+  color:var(--panel-muted); border:1px solid transparent; background:transparent;
+  border-radius:var(--control-radius);
+}
+#coop .coop-pin[aria-pressed=true] {
+  color:var(--choice-ink,var(--panel-lime)); background:var(--choice-color,color-mix(in srgb,currentColor 9%,transparent));
+}
+#coop .coop-pin[aria-pressed=true] svg { fill:currentColor; }
+#coop .coop-presence {
+  display:flex; align-items:center; gap:7px; color:var(--panel-muted); font-size:.83rem;
+  line-height:1.5; min-width:0;
+}
+#coop .coop-presence::before {
+  content:""; width:.5rem; height:.5rem; flex:none; background:currentColor; border-radius:50%;
+}
+#coop .coop-presence.offline { color:var(--coop-offline,var(--panel-muted)); }
+#coop .coop-presence:is(.playing,.online,.here) { color:var(--coop-online,var(--panel-muted)); }
+#coop .coop-presence:is(.playing,.online,.here)::before { background:var(--coop-online,var(--panel-lime)); }
+#coop .coop-team-invite { white-space:normal; min-width:0; max-width:100%; overflow-wrap:anywhere; }
+#coopVisits .coop-history-team { padding-block-start:var(--space-3); }
+#coopVisits .coop-history-team ul {
+  display:flex; flex-wrap:wrap; gap:4px var(--space-3); margin:var(--space-2) 0 0;
+  padding:0; list-style:none; color:var(--panel-muted);
+}
+#coopVisits .coop-history-team .coop-person { flex:0 1 auto; min-width:0; }
+#coopDialog .coop-team-title { justify-content:space-between; flex-wrap:nowrap; }
+#coopTeamProfile, #coopTeamConfirm { width:100%; min-width:0; max-width:100%; }
+#coopTeamConfirm { white-space:normal; }
+#coopTeamRecipients { max-height:6em; overflow:auto; }
+@container coop (max-width:600px) {
+  #coop :is(#coopRecent .coop-team-invite, #coopTeamCancel) { flex:1 1 8rem; white-space:normal; }
+  #coopVisits .coop-history-action { flex:1 1 auto; }
+}

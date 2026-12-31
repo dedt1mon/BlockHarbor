@@ -1,0 +1,3 @@
+Exception in thread "main" java.lang.RuntimeException: Error reading mod archive
+Caused by: java.util.zip.ZipException: zip END header not found
+    at java.base/java.util.zip.ZipFile$Source.findEND(ZipFile.java:1)

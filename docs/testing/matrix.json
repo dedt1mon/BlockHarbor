@@ -1,0 +1,181 @@
+{
+  "rows": [
+    {
+      "java": 21,
+      "loader": "NeoForge",
+      "loaderVersion": "21.10.64",
+      "minecraft": "1.21.10",
+      "mods": true,
+      "requireOptimizerSet": true,
+      "note": "4.0.0. Проверка запуска Sodium, Iris и Lithium.",
+      "prepared": true
+    },
+    {
+      "java": 17,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "1.20.1",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 17,
+      "loader": "Forge",
+      "loaderVersion": "47.4.32",
+      "minecraft": "1.20.1",
+      "mods": true,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 21,
+      "loader": "NeoForge",
+      "loaderVersion": "21.1.268",
+      "minecraft": "1.21.1",
+      "mods": true,
+      "note": "4.0.0. Проверка запуска Sodium, Iris и Lithium.",
+      "prepared": true,
+      "requireOptimizerSet": true
+    },
+    {
+      "java": 17,
+      "loader": "Fabric",
+      "loaderVersion": "0.20.1",
+      "minecraft": "1.20.1",
+      "mods": true,
+      "note": "4.0.0. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
+      "prepared": true,
+      "requireOptimizerSet": true
+    },
+    {
+      "java": 25,
+      "loader": "NeoForge",
+      "loaderVersion": "26.1.2.130",
+      "minecraft": "26.1.2",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Forge",
+      "loaderVersion": "14.23.5.2859",
+      "minecraft": "1.12.2",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Fabric",
+      "loaderVersion": "0.20.1",
+      "minecraft": "1.16.5",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Forge",
+      "loaderVersion": "10.13.4.1614",
+      "minecraft": "1.7.10",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Forge",
+      "loaderVersion": "36.2.34",
+      "minecraft": "1.16.5",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 17,
+      "loader": "Fabric",
+      "loaderVersion": "0.20.1",
+      "minecraft": "1.18.2",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 21,
+      "loader": "Fabric",
+      "loaderVersion": "0.20.1",
+      "minecraft": "1.21.1",
+      "mods": true,
+      "note": "4.0.0. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
+      "prepared": true,
+      "requireOptimizerSet": true
+    },
+    {
+      "java": 21,
+      "loader": "Fabric",
+      "loaderVersion": "0.20.1",
+      "minecraft": "1.21.4",
+      "mods": true,
+      "note": "4.0.0. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
+      "prepared": true,
+      "requireOptimizerSet": true
+    },
+    {
+      "java": 25,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "26.4.1",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 25,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "26.4.1-rc-4",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 25,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "26.4-snapshot-10",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "b1.7.3",
+      "mods": false,
+      "note": "Только локальный профиль.",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "1.5.2",
+      "mods": false,
+      "note": "Только локальный профиль.",
+      "prepared": true
+    },
+    {
+      "java": 8,
+      "loader": "Vanilla",
+      "loaderVersion": "",
+      "minecraft": "1.6.4",
+      "mods": false,
+      "note": "",
+      "prepared": true
+    }
+  ],
+  "version": "4.0.0"
+}

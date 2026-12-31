@@ -1,0 +1,162 @@
+{
+  "games": {
+    "1.10.2": {
+      "release": "1.10.2-12.18.3.2511",
+      "pin": "12.18.3.2511",
+      "sha1": "641236a90140cbd6cd1425b2115ee6ee026789ce"
+    },
+    "1.10": {
+      "release": "1.10-12.18.0.2000-1.10.0",
+      "pin": "12.18.0.2000",
+      "sha1": "04b970ef2c82f21d51e11c20f70012024c73cadb"
+    },
+    "1.11.2": {
+      "release": "1.11.2-13.20.1.2588",
+      "pin": "13.20.1.2588",
+      "sha1": "623a72990b4e9a730ce67dbcd23566a685a2912d"
+    },
+    "1.11": {
+      "release": "1.11-13.19.1.2189",
+      "pin": "13.19.1.2189",
+      "sha1": "be329db9bfcddc382ce0c47b4b5e12b0fb78df61"
+    },
+    "1.12.1": {
+      "release": "1.12.1-14.22.1.2478",
+      "pin": "14.22.1.2478",
+      "sha1": "833ff492aba0090d97a591da83b6c65e6fee34e3"
+    },
+    "1.12": {
+      "release": "1.12-14.21.1.2387",
+      "pin": "14.21.1.2387",
+      "sha1": "d241c1b239375a83ce18546961183588297209b1"
+    },
+    "1.7.10": {
+      "release": "1.7.10-10.13.4.1614-1.7.10",
+      "pin": "10.13.4.1614",
+      "sha1": "fccafccf8ad4ce6d9f008e786b48ff53172bf9de"
+    },
+    "1.8.8": {
+      "release": "1.8.8-11.15.0.1655",
+      "pin": "11.15.0.1655",
+      "sha1": "90f75e480136154f4c1f6d16e720284615d3ef5f"
+    },
+    "1.8.9": {
+      "release": "1.8.9-11.15.1.2318-1.8.9",
+      "pin": "11.15.1.2318",
+      "sha1": "ec0293ff0776b8831f2ed90511bab76e635dda0c"
+    },
+    "1.8": {
+      "release": "1.8-11.14.4.1563",
+      "pin": "11.14.4.1563",
+      "sha1": "e41730b6e2cd2831bcd94a80efde9619a9976141"
+    },
+    "1.9.4": {
+      "release": "1.9.4-12.17.0.2317-1.9.4",
+      "pin": "12.17.0.2317",
+      "sha1": "232ac831345de678d5b5ef41b78f3a969210eeea"
+    },
+    "1.9": {
+      "release": "1.9-12.16.1.1887",
+      "pin": "12.16.1.1887",
+      "sha1": "ca3ba0b6c38cb1564fbfaaf46f324b966a2cc386"
+    }
+  },
+  "libraries": {
+    "com.google.guava:guava:17.0": {
+      "forge": false,
+      "sha1": "9c6ef172e8de35fd8d4d8783e4821e57cdef7445"
+    },
+    "com.typesafe.akka:akka-actor_2.11:2.3.3": {
+      "forge": true,
+      "sha1": "ed62e9fc709ca0f2ff1a3220daa8b70a2870078e"
+    },
+    "com.typesafe:config:1.2.1": {
+      "forge": true,
+      "sha1": "f771f71fdae3df231bcd54d5ca2d57f0bf93f467"
+    },
+    "io.netty:netty-all:4.0.15.Final": {
+      "forge": false,
+      "sha1": "085cad5eb4fc8ae2ecc990dc7c411771a091ded5"
+    },
+    "io.netty:netty-all:4.0.23.Final": {
+      "forge": false,
+      "sha1": "0294104aaf1781d6a56a07d561e792c5d0c95f45"
+    },
+    "java3d:vecmath:1.5.2": {
+      "forge": false,
+      "sha1": "79846ba34cbd89e2422d74d53752f993dcc2ccaf"
+    },
+    "lzma:lzma:0.0.1": {
+      "forge": false,
+      "sha1": "521616dc7487b42bef0e803bd2fa3faf668101d7"
+    },
+    "net.minecraft:launchwrapper:1.12": {
+      "forge": false,
+      "sha1": "111e7bea9c968cdb3d06ef4632bf7ff0824d0f36"
+    },
+    "net.sf.jopt-simple:jopt-simple:4.5": {
+      "forge": false,
+      "sha1": "6065cc95c661255349c1d0756657be17c29a4fd3"
+    },
+    "net.sf.jopt-simple:jopt-simple:4.6": {
+      "forge": false,
+      "sha1": "306816fb57cf94f108a43c95731b08934dcae15c"
+    },
+    "net.sf.jopt-simple:jopt-simple:5.0.3": {
+      "forge": false,
+      "sha1": "cdd846cfc4e0f7eefafc02c0f5dce32b9303aa2a"
+    },
+    "net.sf.trove4j:trove4j:3.0.3": {
+      "forge": false,
+      "sha1": "42ccaf4761f0dfdfa805c9e340d99a755907e2dd"
+    },
+    "org.apache.commons:commons-lang3:3.3.2": {
+      "forge": false,
+      "sha1": "90a3822c38ec8c996e84c16a3477ef632cbc87a3"
+    },
+    "org.ow2.asm:asm-all:5.0.3": {
+      "forge": false,
+      "sha1": "4333508b8dd8ee72aa4e39afa713b3a74579b773"
+    },
+    "org.ow2.asm:asm-all:5.2": {
+      "forge": true,
+      "sha1": "2ea49e08b876bbd33e0a7ce75c8f371d29e1f10a"
+    },
+    "org.scala-lang.plugins:scala-continuations-library_2.11:1.0.2": {
+      "forge": true,
+      "sha1": "0e517c53a7e9acd6b1668c5a35eccbaa3bab9aac"
+    },
+    "org.scala-lang.plugins:scala-continuations-plugin_2.11.1:1.0.2": {
+      "forge": true,
+      "sha1": "f361a3283452c57fa30c1ee69448995de23c60f7"
+    },
+    "org.scala-lang:scala-actors-migration_2.11:1.1.0": {
+      "forge": true,
+      "sha1": "dfa8bc42b181d5b9f1a5dd147f8ae308b893eb6f"
+    },
+    "org.scala-lang:scala-compiler:2.11.1": {
+      "forge": true,
+      "sha1": "56ea2e6c025e0821f28d73ca271218b8dd04926a"
+    },
+    "org.scala-lang:scala-library:2.11.1": {
+      "forge": true,
+      "sha1": "0e11da23da3eabab9f4777b9220e60d44c1aab6a"
+    },
+    "org.scala-lang:scala-parser-combinators_2.11:1.0.1": {
+      "forge": true,
+      "sha1": "f05d7345bf5a58924f2837c6c1f4d73a938e1ff0"
+    },
+    "org.scala-lang:scala-reflect:2.11.1": {
+      "forge": true,
+      "sha1": "6580347e61cc7f8e802941e7fde40fa83b8badeb"
+    },
+    "org.scala-lang:scala-swing_2.11:1.0.1": {
+      "forge": true,
+      "sha1": "b1cdd92bd47b1e1837139c1c53020e86bb9112ae"
+    },
+    "org.scala-lang:scala-xml_2.11:1.0.2": {
+      "forge": true,
+      "sha1": "7a80ec00aec122fba7cd4e0d4cdd87ff7e4cb6d0"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+#sessionDialog { width: min(610px, calc(100vw - 24px)); }
+#sessionDialog .dialog-top { margin: 0; height: auto; padding: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+#sessionDialog .dialog-top > div { min-width: 0; }
+#sessionTarget, #sessionHint, #sessionList small { color: var(--panel-muted); font-size: .88rem; line-height: 1.5; }
+#sessionTarget { margin: 4px 0 0; }
+#sessionSummary { color: var(--panel-lime); font-weight: 600; }
+#sessionList { list-style: none; margin: 0; padding: 0; max-height: 43vh; overflow-y: auto; }
+#sessionList li { display: flex; align-items: center; gap: 8px; padding: 12px 4px; border-block-end: 1px solid var(--line); }
+#sessionList li > div { min-width: 80px; flex: 1; }
+#sessionList li p, #sessionError { color: var(--panel-danger-text); }
+#sessionList li p { margin: 4px 0 0; }
+#sessionList small { display: block; margin-top: 2px; }
+#sessionList .btn, #sessionTask { min-height: 36px; padding-inline: 14px; font-size: .9rem; }
+#sessionDialog .dialog-actions { flex-wrap: wrap; }
+@media (max-height: 640px) {
+  #sessionDialog { padding: 14px 18px; max-height: calc(100dvh - 24px); }
+  #sessionDialog .dialog-actions { margin-top: 10px; }
+  #sessionList { max-height: 48vh; }
+  #sessionList li { padding-block: 9px; }
+}
+@media (max-width: 570px) {
+  #sessionList li { flex-wrap: wrap; }
+  #sessionList li:has([data-operation="close"]) > div { flex-basis: 100%; }
+  #task.playing { flex-wrap: wrap; }
+  #sessionTask { padding-inline: 10px; }
+}

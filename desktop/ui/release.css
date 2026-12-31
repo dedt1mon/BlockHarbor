@@ -1,0 +1,426 @@
+/* One title bar and one page heading. The native drag zone excludes its buttons. */
+#windowBar .window-caption {min-width:0}
+#windowBar .window-name {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#windowBar .window-controls {flex:none}
+#windowBar #alerts {position:relative}
+#windowBar #alerts span {top:7px;inset-inline-end:10px}
+#home .hero-meta {display:flex;align-items:center;min-width:0;column-gap:12px;margin-top:8px;line-height:1.55}
+html[data-layout=classic] #home .hero .hero-meta .tags {margin:0;padding:0;flex:0 1 auto}
+html[data-layout=classic] #home .hero #accountChip {
+  display:inline-flex;align-items:center;justify-content:start;padding:2px 6px;min-height:0;
+  gap:7px;color:var(--hero-text,#fff);font-size:.933rem;max-width:min(17em,48%);
+  text-shadow:0 1px 3px #07141099
+}
+html[data-layout=classic] #home .hero #accountChip:is(:hover,:active,:focus) {
+  background:transparent;box-shadow:none;border-color:transparent
+}
+#home .hero #accountChip:hover i {color:var(--lime)}
+#home #accountChip i {flex:none;width:20px;height:20px;background:none;border:none;color:inherit}
+#home #accountChip #topUser {display:block;min-width:0;max-width:100%}
+html[data-layout=classic] #contents .build-head {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+html[data-layout=classic] #contents .build-head h1 {flex:1 1 36%;min-width:0;overflow-wrap:anywhere}
+#backFromView, #backFromView[hidden] + #instanceFolder {margin-inline-start:auto}
+#mediaProfile {color:var(--muted);font-size:.95rem;overflow-wrap:anywhere;margin-top:6px}
+#mediaAlbum #mediaHeading {display:flex;flex-flow:row wrap;gap:12px;justify-content:space-between}
+#mediaHeading>div:first-child {flex:1 1 40%;min-width:0}
+html[data-layout=classic] #library .build-row .image {
+ width:var(--control-compact);height:var(--control-compact);padding:0;
+ background:transparent;color:var(--panel-muted)
+}
+html[data-layout=classic] #library .build-row .image:hover {color:var(--panel-text);background:var(--control-hover)}
+#editor.classic-create {width:min(660px,94vw)}
+#editor.classic-create .pair {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#editor.classic-create .pair:has(#loaderField[hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+#editor.classic-create .dialog-actions {display:flex}
+#editor.classic-create #save {flex:auto;width:100%}
+#editor.classic-create #loaderHint:empty {display:none}
+#editor.classic-create #loaderHint {color:var(--panel-muted);margin-block:12px 0}
+#editor.classic-create #editorLoader {margin:0}
+#starterPanel .maint-opt {display:flex; align-items:center; justify-content:space-between; gap:var(--action-gap); margin:0}
+#starterPanel strong {font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+#starterToggle {flex:none;margin:0;cursor:pointer}
+@media (max-width:648px) {
+  #editor.classic-create .pair, #editor.classic-create .pair:has(#loaderField[hidden]) {grid-template-columns:1fr}
+  html[data-layout=classic] #home .hero #accountChip {max-width:43%;gap:3px}
+  #home .hero-meta {gap:3px}
+  #windowBar button {width:36px}
+}
+
+#buildErrorsPanel {padding:var(--card-inset)}
+#buildErrorsPanel .build-errors-heading, #buildErrorsPanel .line {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#buildErrorsPanel .actions {display:flex;gap:var(--action-gap);flex-wrap:wrap}
+#buildErrorsPanel .diagnostic-finding {margin-top:16px;padding-top:16px;border-top:1px solid var(--panel-border,var(--line));overflow-wrap:anywhere}
+#buildErrorsPanel h3 {font-size:1.04rem;line-height:1.4}
+#buildErrorsPanel :is(p,small) {color:var(--panel-muted);line-height:1.6}
+#buildErrorsPanel p {margin-block:6px 12px}
+#buildErrorsPanel summary {color:var(--panel-text);cursor:pointer}
+.build-error-events {padding:0;list-style:none}
+.build-error-events li {padding:12px;margin:12px 0;background:var(--card2);border-radius:var(--control-radius)}
+.build-error-events small {margin-inline-start:.6rem}
+.build-error-events pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:inherit;line-height:1.5;margin:6px 0 0}
+#worldList {display:grid;gap:var(--card-gap);grid-template-columns:minmax(0,1fr)}
+#worldList .world-row {display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+#worldList .world-lead {min-width:0;flex:1 1 200px}
+#worldList .actions {margin-inline-start:auto}
+#dataNotice {line-height:1.5;overflow-wrap:anywhere;white-space:pre-line}
+
+/* Empty states share their outline and content height, including a fresh library. */
+#mediaAlbum #mediaEmpty, #skins .wardrobe-grid > p.empty, #diagnostics .empty,
+html[data-layout=classic] #builds :is(#emptyLibrary,#nothingFound),
+html[data-layout=classic] :is(#modEmpty,#visualEmpty,#worldStatus,#mapStatus) {
+  box-sizing:border-box; width:100%; min-width:0; max-width:none; grid-column:1/-1;
+  margin:0; padding:24px 18px; border:1px dashed var(--control-border,var(--line));
+  border-radius:9px; color:var(--muted); text-align:center; font-size:.933rem; line-height:1.45;
+}
+#skins .wardrobe-grid > p.empty, #diagnostics .empty { color:var(--panel-muted,var(--muted)) }
+#contents .build-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-inline-start:auto}
+#contents .build-actions .btn {min-height:var(--control-height,44px);margin:0}
+#classicConfig .appearance-options {grid-template-columns:repeat(4,minmax(0,1fr));align-items:end}
+#classicConfig .appearance-options #resetPaint {min-height:var(--control-height);height:auto;white-space:normal;align-self:end}
+/* Four fields fit at 85% before the fixed-size select chrome fits the
+   default font name. Reclaim the inset without moving the swatch edges. */
+@supports (appearance:base-select) {
+  @container (42rem <= width < 612px) {
+    #classicConfig .appearance-options select {padding-inline:5px;gap:3px}
+  }
+}
+@container (width < 42rem) {
+  #classicConfig .appearance-options {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (width < 23rem) {
+  #classicConfig .appearance-options {grid-template-columns:minmax(0,1fr)}
+}
+:root[data-season] aside .season-shore[hidden] + .aside-bottom {margin-top:auto}
+#maintEmbedded .updater-auto-control {display:flex;align-items:center;gap:16px;padding:0;min-height:var(--control-height)}
+#maintEmbedded .updater-auto-control > span {display:flex;align-items:center;min-width:0;margin:0;padding:0}
+#maintEmbedded .updater-auto-control > span strong {margin:0;padding:0;line-height:1.25}
+#maintEmbedded .updater-auto-control input[type=checkbox] {align-self:center;display:flex;align-items:center;position:relative;inset:auto}
+#noticeActions {display:flex;align-items:center;gap:12px;padding:14px 16px;margin-block-end:18px;color:var(--panel-danger-text)}
+#noticeActions > div {flex:1;min-width:0;overflow-wrap:anywhere;user-select:text}
+#noticeActions #failedDownload {display:block;color:var(--panel-text);margin-bottom:4px}
+#noticeActions p {color:inherit;max-height:6em;overflow:auto;white-space:pre-line}
+#noticeActions #goToDiagnostics {margin:0}
+@media(max-width:680px) {
+  #noticeActions {flex-wrap:wrap}
+  #noticeActions > div {flex-basis:calc(100% - 56px)}
+  #noticeActions .btn {order:2;width:100%}
+}
+.silent-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+#notices {display:grid;gap:12px;margin-block:19px;overflow-wrap:anywhere;color:var(--panel-muted)}
+#notices article {display:grid;gap:9px;padding:16px 17px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+#notices .release-heading {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;height:auto;margin:0}
+#notices strong {color:var(--text);font-size:1.02rem}
+#notices ul {color:var(--muted);user-select:text;padding:0;padding-inline-start:1.15em;display:grid;gap:5px;line-height:1.45}
+#notices li::marker {color:var(--lime)}
+#notices p {white-space:pre-line;user-select:text}
+#inbox #clearAlerts {width:100%;max-width:none;min-width:0;justify-content:center;box-sizing:border-box}
+#windowBar #alerts span:not([hidden]) {box-shadow:0 0 0 2px var(--card);background:var(--iconNotifications, #ff675f)}
+@media (max-width:760px) {
+  #contents .build-actions {width:100%;justify-content:space-between}
+  #contents .build-actions > .btn {white-space:normal;flex:1 1 126px;padding-inline:10px}
+}
+/* Match the keyboard cue across icon controls and text buttons. */
+html[data-layout=classic] :where(button, [role=button], .btn, .tool):not(:disabled):not([aria-disabled=true]) {
+  transition-property:background-color,border-color,color,box-shadow,opacity,transform,filter;
+  transition-duration:160ms;
+  transition-timing-function:ease-out;
+}
+html[data-layout=classic] body :is(button,[role=button],.btn,.tool):not(:disabled):focus-visible {
+  outline:2px solid var(--focus-ring);outline-offset:2px;
+}
+@media(prefers-reduced-motion:reduce) {
+  html[data-layout=classic] :where(button,[role=button],.btn,.tool):not(:disabled):not([aria-disabled=true]) {transition:none}
+}
+#buildErrorsPanel #diagRecords {margin-block-start:var(--card-gap)}
+html[data-layout=classic] #windowBar :is(#alerts,#downloads):hover {border-color:transparent;box-shadow:none}
+
+#transferPanel .transfer-row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#transferPanel .transfer-row > * {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+
+/* A dismissed dialog may return keyboard focus to its opener while the
+   pointer is still there. Keep keyboard focus visible once it leaves. */
+html[data-layout=classic] body #windowBar :is(#alerts,#downloads):hover,
+html[data-layout=classic] body #library .build-row button.build-pick:hover {outline:none}
+
+#workCount {color:var(--panel-muted);font-size:12px;line-height:1.35;white-space:nowrap}
+#worlds #dataTarget {display:flex;align-items:end;gap:var(--action-gap);margin:0}
+#worlds #dataTarget > label {display:grid;grid-template-columns:minmax(0,1fr);flex:1 1 190px;min-width:0;gap:6px;color:var(--panel-muted);font-weight:600;font-size:13px}
+#worlds #dataWorld {width:100%;margin:0;height:var(--control-height,44px)}
+html[data-layout=classic] #worlds #dataTools.addon-actions {flex:0 0 auto;align-items:center;margin:0;gap:var(--action-gap);max-width:100%}
+#worlds #dataTools .btn {height:var(--control-height,44px);flex:0 0 auto}
+#worlds #dataWorldInfo {flex:1 0 100%;min-width:0}
+@container (width < 560px) {
+  #worlds #dataTarget > label,html[data-layout=classic] #worlds #dataTools.addon-actions {flex-basis:100%}
+  #worlds #dataTools .btn {flex:1 1 auto;padding-inline:10px;white-space:normal;height:auto}
+}
+.addon-versions [role=status]:empty {display:none}
+
+/* Optional interaction colours leave the season's original rules intact
+   after reset. Keep navigation, destructive controls and text selection
+   independent of the colour used for a selected list entry. */
+html[data-layout=classic][data-hover-tone] body
+:is(.pack-choices button:not([aria-selected=true]),select option:not(:checked)):enabled:hover:not(.build-pick,#accountChip) {
+  background-color:var(--hover-color);
+  border-color:var(--hover-color);
+  filter:none;
+}
+html[data-hover-tone] .field:not(select,[aria-haspopup]):hover:not(:focus,:disabled,[readonly]) {border-color:var(--hover-color)}
+html[data-choice-tone] body :is(select option:checked,.pack-choices button[aria-selected=true],.diag-filter[aria-pressed=true],.season-choice[aria-pressed=true],.season-auto[aria-pressed=true]) {
+  background-color:var(--choice-color);
+}
+html[data-choice-ink] select option:checked::checkmark {color:var(--choice-ink)}
+/* Independent foreground and pressed-state overrides. Keep icon-only
+   navigation arrows transparent when a user sets a button background. */
+html[data-layout=classic][data-hover-ink] body
+:is(.pack-choices button:not([aria-selected=true]),select option:not(:checked)):enabled:hover:not(.build-pick,#accountChip) {
+  color:var(--hover-ink);
+}
+html[data-choice-ink] body :is(select option:checked,.pack-choices button[aria-selected=true],.diag-filter[aria-pressed=true],.season-choice[aria-pressed=true],.season-auto[aria-pressed=true]) {
+  color:var(--choice-ink);
+}
+html[data-layout=classic][data-pressed-tone] body
+:is(.pack-choices button,.tile,.season-choice,.season-auto):enabled:active:not(.build-pick,#accountChip) {
+  background:var(--pressed-color); border-color:var(--pressed-color); filter:none;
+}
+html[data-layout=classic][data-pressed-ink] body
+:is(.pack-choices button,.tile,.season-choice,.season-auto):enabled:active:not(.build-pick,#accountChip) {
+  color:var(--pressed-ink);
+}
+
+/* One state model for actions. Keep the existing border box throughout.
+   Compact tools without a border use an inset line, never a new layout box.
+   Tabs, standalone arrows, close glyphs and title-bar icons have their own cues. */
+:where(html[data-layout=classic]) :where(.btn,.tool.trash,.tool.pencil,.coop-pin,#backdropReset,#harborMotion) {
+  --action-edge:var(--primary-fill);
+  --action-hover:var(--hover-color,transparent);
+  --action-ink:var(--hover-ink,var(--primary-fill));
+  --action-down:var(--pressed-color,color-mix(in srgb,var(--card) 78%,black));
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-layout=classic] body :is(.btn.main,#buildHeading #newBuild):enabled:not([aria-disabled=true]) {
+    transition-duration:180ms;
+  }
+}
+html[data-layout=classic] body :is(.btn.main,#buildHeading #newBuild) {
+  --action-edge:var(--hover-color,var(--primary-fill));
+  --action-hover:transparent;
+}
+html[data-layout=classic] body :is(.btn,#buildHeading #newBuild,.tool.trash,.tool.pencil,.coop-pin,#backdropReset,#harborMotion):enabled:not(.build-pick,[aria-disabled=true],[data-versions],:where(#accountChip)):is(:hover,:active) {
+  background-color:var(--action-hover);
+  border-color:var(--action-edge);
+  color:var(--action-ink);
+  filter:none;
+}
+/* Only Home Play sits over the panorama. Use one reversible transition for
+   both the opaque surface and its label, even when launch disables the button. */
+@property --play-phase {
+  syntax:"<number>";
+  inherits:false;
+  initial-value:0;
+}
+html[data-layout=classic] body #home #homeScreen #play {
+  --play-phase:0;
+  --play-ink:var(--home-play-ink,var(--action-ink));
+  transition:none;
+}
+html[data-layout=classic] body #home #homeScreen #play:is(:hover,:active) {
+  --play-phase:1;
+  border-color:var(--action-edge);
+  background-color:var(--action-down);
+  color:var(--play-ink);
+}
+html[data-layout=classic] body #home #homeScreen #play:is(:active,:disabled) {
+  --play-end-rate:var(--play-held-rate,400%);
+  --play-ink:var(--home-play-held,var(--pressed-ink,var(--action-ink)));
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  html[data-layout=classic] body #home #homeScreen #play {
+    transition:--play-phase 180ms ease-out,border-color 180ms ease-out,box-shadow 180ms ease-out;
+  }
+  html[data-layout=classic] body #home #homeScreen #play:is(:enabled,:disabled) {
+    --play-fill:color-mix(in srgb,var(--primary-fill),var(--action-down) calc(100% * var(--play-phase)));
+    background-color:var(--play-fill);
+    /* Avoid fading the glyph through the same shade as its background.
+       Use the higher-contrast neutral in the middle, restoring the exact
+       palette inks near each end. */
+    --play-start:clamp(0%,calc(100% - var(--play-phase) * var(--play-start-rate,400%)),100%);
+    --play-end:clamp(0%,calc(100% - (1 - var(--play-phase)) * var(--play-end-rate,400%)),100%);
+  }
+  /* On older WebView2 use the same contrast handoff at mid-fade. */
+  @supports not (color:oklab(from red max(0,sign(.179 - alpha)) 0 0 / 1)) {
+    html[data-layout=classic] body #home #homeScreen #play:is(:enabled,:disabled) {
+      --play-swap:clamp(0%,calc((var(--play-phase) - .5) * 100000%),100%);
+      color:color-mix(in srgb,var(--primary-ink),var(--play-ink) var(--play-swap));
+    }
+  }
+  @supports (color:oklab(from red max(0,sign(.179 - alpha)) 0 0 / 1)) {
+    html[data-layout=classic] body #home #homeScreen #play:is(:enabled,:disabled) {
+      /* Y is relative luminance. Black overtakes white at Y = 0.179. */
+      --play-lightness:color(from var(--play-fill) xyz-d65 0 0 0 / y);
+      --play-neutral:oklab(from var(--play-lightness) max(0,sign(.179 - alpha)) 0 0 / 1);
+      --play-text:color-mix(in srgb,var(--play-neutral),var(--primary-ink) var(--play-start));
+      color:color-mix(in srgb,var(--play-text),var(--play-ink) var(--play-end));
+    }
+  }
+}
+/* The animation switch sits over moving artwork rather than a flat panel. */
+#harborMotion {--action-hover:var(--hover-color,#09172b)}
+/* Keep the two favourite glyph states and their independent colour controls. */
+html[data-layout=classic] body #library .build-row .star:enabled {
+  --action-ink:var(--hover-ink,var(--star-icon,var(--panel-muted)));
+}
+html[data-layout=classic] body #library .build-row .star[aria-pressed=true]:enabled {
+  --action-ink:var(--hover-ink,var(--star-favorite,var(--panel-lime)));
+}
+html[data-layout=classic] body :is(.btn.danger,.tool.trash,.btn.gallery-trash,#mediaDelete,#resetAppearance):enabled:not([aria-disabled=true]) {
+  --action-edge:var(--delete-accent,var(--delete-ink));
+  --action-ink:var(--hover-ink,var(--delete-ink));
+  --action-hover:var(--hover-color,var(--delete-action-hover,transparent));
+}
+html[data-layout=classic] body :is(.tool.trash,.tool.pencil,#backdropReset):enabled:not([aria-disabled=true]):is(:hover,:active) {
+  box-shadow:inset 0 0 0 1px var(--action-edge);
+}
+/* Apply an opaque surface from the first pressed frame. A border already
+   revealed by hover stays in place, including during a cancelled click. */
+html[data-layout=classic] body :is(.btn,#buildHeading #newBuild,.tool.trash,.tool.pencil,.coop-pin,#backdropReset,#harborMotion):enabled:not(.build-pick,[aria-disabled=true],[data-versions],:where(#accountChip)):active {
+  background-color:var(--action-down);
+  color:var(--pressed-ink,var(--action-ink));
+  transition-property:border-color,color,box-shadow;
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-layout=classic] body :is(.btn,.tool):enabled:active {transition:none}
+}
+
+/* Share the same system font faces across the visible landing page.
+   A selected font (including variable fonts) keeps its original weights. */
+:where(html:not([data-user-font])) #home .btn:not(:where(#accountChip)),
+:where(html:not([data-user-font])) #home h1,
+:where(html:not([data-user-font])) #home .eyebrow,
+:where(html:not([data-user-font])) #playDays .daily-counts strong,
+:where(html:not([data-user-font])) #playDays .daily-streak,
+:where(html:not([data-user-font])) #additionPanel .tile strong { font-weight:700 }
+
+/* Use the regular and bold faces for all remaining stock Home labels.
+   This also avoids asking the text renderer for 500/600 font matches on
+   machines that only have regular and bold versions of the fallback font. */
+:where(html:not([data-user-font])) #windowBar .window-name,
+:where(html:not([data-user-font])) #playDays > span {font-weight:700}
+:where(html:not([data-user-font])) aside .nav,
+:where(html:not([data-user-font])) #homeHeading #homeBuild,
+:where(html:not([data-user-font])) #home .hero .tag,
+:where(html:not([data-user-font])) #playDays .daily-counts div > span:first-child {font-weight:400}
+
+/* One baseline for the library, settings, profile and room headings.
+   Use a minimum, not a fixed height, for large text and wrapped translations. */
+html[data-layout=classic] main :is(.page-head,#homeHeading,#buildHeading,#coopHeading,#mediaHeading,#contents .build-head) {
+  min-height:var(--control-height);align-items:center;
+  gap:var(--space-3);margin-block:0 var(--heading-gap);
+}
+html[data-layout=classic] main :is(.page-head,.build-errors-heading,.wardrobe-heading,.profile-heading) .actions {
+  align-items:center;gap:var(--action-gap)
+}
+html[data-layout=classic] :is(#addonTabs,.settings-tabs) {
+  gap:var(--space-1,4px);padding-bottom:var(--space-3)
+}
+html[data-layout=classic] :is(#addonTabs,.settings-tabs) button {
+  min-height:var(--control-compact);line-height:1.3
+}
+html[data-layout=classic] #contents #addonTabs {margin-bottom:var(--card-gap)}
+html[data-layout=classic] :is(#modEmpty,#visualEmpty,#worldStatus,#mapStatus,#emptyLibrary,#nothingFound,#diagRecords,#mediaEmpty,.wardrobe-grid) p:not(.diagnostic-finding p) {
+  line-height:1.45
+}
+html[data-layout=classic] :is(#modEmpty,#visualEmpty,#worldStatus,#mapStatus) > p,
+html[data-layout=classic] #emptyLibrary > span {
+  display:block;font:inherit;line-height:inherit;margin:0 auto;
+  max-inline-size:68ch;text-wrap:balance;overflow-wrap:anywhere
+}
+html[data-layout=classic] :is(#characterCard,#buildErrorsPanel,.wardrobe-panel,#coop .panel) {
+  padding:var(--card-inset)
+}
+
+/* Installed tabs share identical search, file and catalog tracks.
+   Leave catalog filters free to wrap in their own rows. */
+#mods {container-type:inline-size}
+html[data-layout=classic] :is(#modTools,#visualTools,#dataTarget,#mapTools:has(#mapAdd:not([hidden]))) {
+  --file-track:14rem; --download-track:13rem;
+  display:grid;align-items:stretch;gap:var(--action-gap);
+  grid-template-columns:minmax(0,1fr) var(--file-track) var(--download-track);
+}
+html[data-layout=classic] #worlds #dataTools.addon-actions {display:contents}
+html[data-layout=classic] :is(#modTools,#visualTools,#dataTools,#mapTools:has(#mapAdd:not([hidden]))) .btn {
+  width:100%;min-width:0;min-height:var(--control-height);height:auto;
+  justify-content:center;white-space:normal;overflow-wrap:anywhere;
+  line-height:1.3;padding:8px 10px
+}
+html[data-layout=classic] :is(#modTools,#visualTools,#mapTools) .search,
+html[data-layout=classic] #dataTarget > label {align-self:center;min-width:0}
+html[data-layout=classic] #dataWorldInfo {grid-column:1/-1}
+@container (width < 720px) {
+  html[data-layout=classic] :is(#modTools,#visualTools,#dataTarget,#mapTools:has(#mapAdd:not([hidden]))) {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+  html[data-layout=classic] :is(#modTools,#visualTools,#mapTools:has(#mapAdd:not([hidden]))) .search,
+  html[data-layout=classic] #dataTarget > label {grid-column:1/-1}
+}
+@container (width < 360px) {
+  html[data-layout=classic] :is(#modTools,#visualTools,#dataTarget,#mapTools:has(#mapAdd:not([hidden]))) {
+    grid-template-columns:minmax(0,1fr)
+  }
+}
+/* Reserve the second line of a long action label on narrow two-column bars. */
+@container (360px <= width < 445px) {
+  html[data-layout=classic] :is(#modTools,#visualTools,#dataTools,#mapTools:has(#mapAdd:not([hidden]))) .btn {
+    min-height:max(var(--control-height),calc(2.6em + 18px));padding-inline:6px
+  }
+}
+
+#modBackups {width:min(650px,94vw);max-height:86vh}
+#modBackups[open] {display:flex;flex-direction:column;gap:var(--card-gap);overflow:auto}
+#modBackups :is(h2,p,.dialog-top,.dialog-actions) {margin:0}
+#modBackups :is(p,small) {color:var(--panel-muted);overflow-wrap:anywhere;line-height:1.45}
+#modBackups small {display:block;margin-block-start:4px}
+#modBackups .dialog-top {display:flex;justify-content:space-between;gap:12px;align-items:center}
+#modBackups .dialog-actions {display:flex;gap:var(--action-gap);flex-wrap:wrap}
+#modBackups .dialog-actions button {flex:1}
+#backupReview {overflow-wrap:anywhere}
+#modBackups #backupAdvice {margin-top:8px}
+#backupRows:empty {display:none}
+#backupRows {overflow:auto;min-height:68px;overscroll-behavior:contain}
+.backup-item {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0}
+.backup-item+.backup-item {border-block-start:1px solid var(--line)}
+.backup-item > div:first-child {flex:1 1 185px;min-width:0;overflow-wrap:anywhere}
+.backup-item > div:last-child {display:flex;flex-wrap:wrap;gap:var(--action-gap)}
+#modBackups .btn {white-space:normal;height:auto;min-height:var(--control-height);padding-block:8px;overflow-wrap:anywhere}
+
+/* Use the same content edges when a route adds or removes its scroll bar. */
+html[data-layout=classic] main {
+  --page-inset:clamp(16px,2.5vw,38px);
+  padding:var(--page-inset);
+  scrollbar-gutter:stable;
+}
+html[data-layout=classic] #settingsPanel [data-pref-panel] > .panel,
+html[data-layout=classic] #settingsPanel :is(.settings-grid,.support-grid) > .panel {
+  padding:var(--card-inset)
+}
+html[data-layout=classic] #settingsPanel #starterPanel label {display:flex;align-items:center;margin:0;min-height:var(--control-height);gap:16px;cursor:pointer}
+#starterPanel #starterToggle {margin:0;align-self:center}
+html[data-layout=classic] #settingsPanel .settings-card > h3 {line-height:1.4}
+html[data-layout=classic] #contents .build-head .actions {gap:var(--action-gap);flex-wrap:wrap}
+html[data-layout=classic] :is(#modTools,#visualTools,#mapTools:has(#mapAdd:not([hidden]))) {
+  margin:0 0 var(--card-gap);gap:var(--action-gap)
+}
+
+/* R67.2. Field errors have no layout footprint, including while focused. */
+.field-warning-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+html body :is(#editor #name, #coop #coopPort).field[data-field-warning] {
+  border-color: #ff545a;
+  box-shadow: inset 0 0 0 1px #ff545a;
+}

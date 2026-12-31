@@ -1,0 +1,80 @@
+#modUndo[data-update] {color:var(--lime)}
+#modUpdateView {container-type:inline-size}
+#modUpdateView .addon-heading {margin-block-end:var(--card-gap)}
+.update-actions {display:flex;align-items:center;flex-wrap:wrap;gap:var(--action-gap);min-width:0}
+#modUpdateView .btn,#modUpdateView .field {
+  min-height:38px;height:auto;margin:0;padding-block:8px;font-size:.91rem
+}
+#modUpdateView .field {width:auto;max-width:100%;min-width:0;padding-inline-end:38px}
+.update-panel {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:var(--card-gap);padding:var(--card-gap);margin-block:0 var(--card-gap)
+}
+.update-panel>div:first-child {flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.update-panel h3 {font-size:1rem;font-weight:620;line-height:1.35;margin:0}
+.update-panel p {
+  margin:4px 0 0;font-size:.88rem;line-height:1.5;color:var(--panel-muted);
+  overflow-wrap:anywhere;user-select:text
+}
+#modUpdateBatch {padding:6px 0 6px 15px;margin-block:0 6px;gap:var(--action-gap)}
+#modUpdateBatch label {gap:14px}
+#modUpdateSize {font-variant-numeric:tabular-nums;margin-inline-start:auto}
+#modUpdateSize[data-limit] {color:var(--danger-text)}
+#modUpdateRows:not(:empty) {
+  border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--card);overflow:clip
+}
+#modUpdateRows .update-row {
+  display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) max-content;
+  gap:14px;padding:14px;margin:0;cursor:pointer;background:transparent;color:var(--panel-text);
+  border:none;border-radius:0;content-visibility:auto;contain-intrinsic-size:auto 72px
+}
+#modUpdateRows .update-row+.update-row {border-block-start:1px solid var(--line)}
+.update-row input {margin:0;cursor:pointer;scroll-margin-block:120px}
+.update-row .mod-info strong {display:block;font-size:.98rem}
+.update-version {
+  display:flex;gap:5px 8px;flex-wrap:wrap;align-items:center;
+  font-variant-numeric:tabular-nums;font-size:.91rem;color:var(--panel-muted);overflow-wrap:anywhere
+}
+.update-version strong {color:var(--panel-lime)}
+.update-version svg {flex:none;width:16px;height:16px}
+.update-channel {
+  min-width:0;display:grid;justify-items:end;gap:5px;
+  color:var(--panel-muted);font-variant-numeric:tabular-nums;font-size:.85rem
+}
+.update-channel strong {
+  font-weight:580;color:var(--panel-lime);font-size:.81rem;border-radius:6px;padding:2px 7px;
+  background:color-mix(in srgb,currentColor 11%,transparent)
+}
+.update-channel .update-beta {color:var(--panel-warning-text)}
+#modUpdateSkipped {padding:0;margin-block-start:var(--card-gap)}
+#modUpdateSkipped summary {padding:14px;cursor:pointer;color:var(--panel-muted);font-size:.92rem}
+#modUpdateSkipped summary:hover {color:var(--panel-text)}
+#modUpdateSkipped .mod-info {
+  padding:12px 14px;border-block-start:1px solid var(--line);font-size:.91rem;
+  content-visibility:auto;contain-intrinsic-size:auto 78px
+}
+.update-skip-reason {display:block;font-size:.93em;margin:4px 0 0;color:var(--panel-muted)}
+#modReview .update-version {margin-block:5px}
+#modReview .mod-change {overflow-wrap:anywhere}
+@container (max-width:720px) {
+  #modUpdateRows .update-row {grid-template-columns:auto minmax(0,1fr) max-content;gap:6px 14px}
+  .update-row :is(input,.update-channel) {grid-row:span 2}
+  .update-row .update-version {grid-row:2;grid-column:2}
+  .update-tools {width:100%}
+  #modUpdateView .update-tools .field {flex:1 1 auto}
+  #modUpdateBatch .update-actions {margin-inline-start:auto}
+}
+@container (max-width:545px) {
+  .update-actions,#modUpdateBatch .update-actions {width:100%}
+  .update-actions .btn {flex:1 1 auto}
+  #modUpdateBatch {padding:6px 0}
+  #modUpdateBatch label {padding-inline-start:11px;gap:10px}
+  #modUpdateRows .update-row {padding:12px 10px;grid-template-columns:auto minmax(0,1fr);gap:6px 10px}
+  .update-row input {grid-row:span 3}
+  .update-row .update-channel {grid-area:3 / 2;display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px}
+  #modUpdateReceipt .btn {width:100%}
+}
+@container (max-width:370px) {
+  #modUpdateView .update-tools .field {width:100%}
+  #modUpdateBatch {position:static}
+}

@@ -1,0 +1,71 @@
+name: Publish BlockHarbor 4.0.0
+on:
+  push:
+    branches: ['release/v4.0.0']
+    paths: ['.release/v4.0.0.json']
+permissions:
+  contents: write
+concurrency: publish-blockharbor-v4-0-0
+jobs:
+  publish:
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify the staged Windows artifacts and publish their exact source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v4.0.0 >/dev/null 2>&1 || git ls-remote --exit-code origin refs/tags/v4.0.0 >/dev/null; then
+            echo "Version v4.0.0 already exists."
+            exit 1
+          fi
+          export DIST=$(mktemp -d "$RUNNER_TEMP/blockharbor-XXXXXX")
+          python3 - <<'PY'
+          import base64, hashlib, json, os, pathlib, re, subprocess, zipfile
+          root = pathlib.Path(os.environ['DIST'])
+          manifest = json.loads(pathlib.Path('.release/v4.0.0.json').read_text())
+          names = {'BlockHarbor-Setup-4.0.0.exe','BlockHarbor-4.0.0-Win64.zip','BlockHarbor-4.0.0-Source.zip'}
+          if set(manifest) != names:
+              raise ValueError('unexpected release assets')
+          with (root/'SHA256SUMS.txt').open('w', encoding='ascii') as hashes:
+              for name in sorted(names):
+                  spec = manifest[name]
+                  digest = hashlib.sha256()
+                  with (root/name).open('wb') as f:
+                      for oid in spec['blobs']:
+                          if not re.fullmatch('[0-9a-f]{40}', oid):
+                              raise ValueError('Invalid blob ID')
+                          response = subprocess.check_output(['gh','api','repos/dedt1mon/BlockHarbor/git/blobs/'+oid,'--jq','.content'])
+                          chunk = base64.b64decode(response)
+                          digest.update(chunk)
+                          f.write(chunk)
+                  if digest.hexdigest() != spec['sha256'] or (root/name).stat().st_size != spec['size']:
+                      raise ValueError('Asset verification failed for '+name)
+                  print(digest.hexdigest(), name, sep='  ', file=hashes)
+          with zipfile.ZipFile(root/'BlockHarbor-4.0.0-Source.zip') as archive:
+              for entry in archive.infolist():
+                  parts = pathlib.PurePosixPath(entry.filename).parts
+                  if len(parts)<2 or parts[0]!='BlockHarbor-4.0.0-Source' or any(p.lower() in {'..','.git','.github','.release'} for p in parts) or (entry.external_attr>>28)==10:
+                      raise ValueError('Invalid source path')
+                  if entry.is_dir():
+                      continue
+                  dest = pathlib.Path(*parts[1:])
+                  data = archive.read(entry)
+                  if dest.exists() and dest.read_bytes()!=data:
+                      raise ValueError('Unexpected content '+str(dest))
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(data)
+          PY
+          (cd "$DIST" && sha256sum -c SHA256SUMS.txt)
+          test -f core/Cargo.toml && test -f desktop/tauri.conf.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f -- .
+          git commit -m 'BlockHarbor 4.0.0 — verified release sources'
+          git push origin HEAD:refs/heads/release/v4.0.0
+          gh release create v4.0.0 "$DIST"/* --target "$(git rev-parse HEAD)" --title 'BlockHarbor 4.0.0' --notes-file docs/releases/v4.0.0.md --latest
+          gh release view v4.0.0 --json url,assets,isDraft,isPrerelease

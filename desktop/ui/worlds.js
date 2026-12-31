@@ -371,6 +371,7 @@ const Worlds = (() => {
   function connect() {
     picker = createAddonCatalog("data", search, closeCatalog, () => catalog && here(current));
     $("#dataWorld").onchange = () => {
+      $("#dataRows").scrollTop = 0;
       picker.collapse();
       loadItems();
     };

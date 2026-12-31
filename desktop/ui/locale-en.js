@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("en", {
     "Could not apply the theme. Your previous settings are unchanged.",
     "The theme has changed. Import the file again.",
     "Cannot read the skin. Check that it is a valid static PNG up to 2048×2048.",
-    "Instances, worlds and compatible settings from 3.0.1 are imported automatically.",
-    "Your instances and settings from 4.0.0 are preserved.",
-    "The “Uninstall BlockHarbor” button now opens the uninstaller directly."
+    "The selection count and action buttons stay in place as you scroll through your instances.",
+    "Only the list scrolls in Mods, Shaders, Resource packs, Maps and Data packs.",
+    "Download and Delete stay within reach in the screenshot gallery."
   ],
   "coop": {
     "testing": "Testing tunnel…",

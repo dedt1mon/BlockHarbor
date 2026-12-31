@@ -1,4 +1,4 @@
-﻿BlockHarbor 4.0.1
+﻿BlockHarbor 4.0.2
 Third-party component inventory for the Windows x64 build
 Modrinth display metadata and raster thumbnails are cached for the local catalog.
 Project names and artwork belong to the respective creators. No project downloads are included in this catalog.

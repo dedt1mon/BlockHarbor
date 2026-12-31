@@ -957,7 +957,7 @@ const Mods = (() => {
     $("#modRetry").onclick = list;
     $("#modImport").onclick = () => prepare("local");
     $("#modUndo").onclick = () => prepare("undo");
-    $("#modFilter").oninput = renderLocal;
+    $("#modFilter").oninput = () => { $("#modRows").scrollTop = 0; renderLocal(); };
     $("#modEnable").onclick = () => edit("enable");
     $("#modDisable").onclick = () => edit("disable");
     $("#modRemove").onclick = () => edit("remove");

@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("de", {
     "Das Design konnte nicht übernommen werden. Deine bisherigen Einstellungen bleiben erhalten.",
     "Das Design hat sich geändert. Importiere die Datei erneut.",
     "Der Skin muss eine gültige statische PNG-Datei bis 2048×2048 sein.",
-    "Instanzen, Welten und kompatible Einstellungen aus Version 3.0.1 werden automatisch übernommen.",
-    "Deine Instanzen und Einstellungen aus Version 4.0.0 bleiben erhalten.",
-    "Die Schaltfläche zum Entfernen von BlockHarbor öffnet direkt das Deinstallationsprogramm."
+    "Beim Scrollen durch deine Instanzen bleiben die Anzahl der ausgewählten Instanzen und die Aktionsschaltflächen sichtbar.",
+    "Bei Mods, Shadern, Ressourcenpaketen, Karten und Datenpaketen scrollt nur die Liste.",
+    "In der Screenshot-Galerie bleiben „Herunterladen“ und „Löschen“ immer erreichbar."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

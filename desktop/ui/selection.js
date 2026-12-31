@@ -90,7 +90,7 @@ window.PickRows = (() => {
           !eligible(first) || down.target.closest(interactive)) return;
       const id=down.pointerId, list=items(), start=list.indexOf(first);
       if (start<0) return;
-      const scroller=root.closest("main") || document.scrollingElement;
+      const scroller=root.closest(".inventory-scroll, main") || document.scrollingElement;
       const stop=new AbortController(), flags={capture:true,signal:stop.signal};
       const original=list.map(row=>config().selected(row));
       const value=!original[start], initialScroll=scroller.scrollTop;

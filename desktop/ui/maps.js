@@ -825,6 +825,7 @@ const Maps = (() => {
     interacted=managedOpened=false;
     catalogPage=0;
     browsing=next;
+    resetScroll($("#mapRows"));
     const root=$("#mapRows");
     if(next) {
       root.removeAttribute("role");
@@ -1026,6 +1027,7 @@ const Maps = (() => {
       change(current,"trash",items);
     };
     const localFilter=()=>{
+      if (!browsing) resetScroll($("#mapRows"));
       picked.clear();
       catalogPage=0;
       interacted=true;

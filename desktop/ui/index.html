@@ -108,7 +108,7 @@
       </nav>
       <div class="aside-bottom">
         <button data-view="settings" class="nav" aria-label="Настройки"><i data-icon="settings"></i><span class="tab-label">Настройки</span></button>
-        <div class="appversion" dir="ltr">4.0.1</div>
+        <div class="appversion" dir="ltr">4.0.2</div>
       </div>
     </aside>
     <main>
@@ -202,17 +202,19 @@
             </div>
           </div>
           <input type="file" id="buildCoverFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-          <div id="library"></div>
-          <div id="emptyLibrary" class="empty" hidden>
-            <span role="status">Сборок пока нет. Создай сборку или перетащи сюда файл .mrpack или ZIP-архив сборки BlockHarbor.</span>
-            <button class="btn main" data-create><i data-icon="plus"></i>Новая сборка</button>
-          </div>
-          <p id="nothingFound" class="empty" hidden>По этим условиям сборки не найдены.</p>
-          <div id="buildArchive" class="classic-only">
-            <details id="deletedBuilds" hidden>
-              <summary>Удалённые сборки<span id="deletedCount"></span></summary>
-              <div id="deleted"></div>
-            </details>
+          <div id="buildListScroll" class="inventory-scroll">
+            <div id="library"></div>
+            <div id="emptyLibrary" class="empty" hidden>
+              <span role="status">Сборок пока нет. Создай сборку или перетащи сюда файл .mrpack или ZIP-архив сборки BlockHarbor.</span>
+              <button class="btn main" data-create><i data-icon="plus"></i>Новая сборка</button>
+            </div>
+            <p id="nothingFound" class="empty" hidden>По этим условиям сборки не найдены.</p>
+            <div id="buildArchive" class="classic-only">
+              <details id="deletedBuilds" hidden>
+                <summary>Удалённые сборки<span id="deletedCount"></span></summary>
+                <div id="deleted"></div>
+              </details>
+            </div>
           </div>
         </div>
         <div id="packCatalog" hidden>
@@ -260,7 +262,7 @@
               <button class="btn" id="mediaToggle" disabled><i data-icon="folder"></i><span>Удалённые</span></button>
             </div>
           </div>
-          <div id="mediaBody">
+          <div id="mediaBody" class="inventory-scroll">
             <div class="empty" id="mediaEmpty" role="status"></div>
             <div class="gallery-grid" id="mediaGrid"></div>
           </div>
@@ -323,40 +325,42 @@
                 <button class="btn danger" type="button" id="modRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
               </div>
             </div>
-            <div id="modRows"></div>
+            <div id="modRows" class="inventory-scroll"></div>
             <div id="modEmpty" class="empty" hidden>
               <p role="status"></p>
               <button class="btn" id="modRetry" hidden><i data-icon="refresh"></i>Повторить</button>
             </div>
           </div>
           <div id="modUpdateView" hidden>
-            <div class="addon-heading">
-              <h2>Обновления модов</h2>
-              <div class="update-actions">
-                <button class="btn" type="button" id="modUpdateBackups" aria-haspopup="dialog"><i data-icon="backup"></i>Копии миров</button>
-                <button class="btn" type="button" id="modUpdateBack" aria-controls="modLocal"><i data-icon="back"></i>К установленным</button>
+            <div id="modUpdateHeader">
+              <div class="addon-heading">
+                <h2>Обновления модов</h2>
+                <div class="update-actions">
+                  <button class="btn" type="button" id="modUpdateBackups" aria-haspopup="dialog"><i data-icon="backup"></i>Копии миров</button>
+                  <button class="btn" type="button" id="modUpdateBack" aria-controls="modLocal"><i data-icon="back"></i>К установленным</button>
+                </div>
               </div>
-            </div>
-            <div class="panel update-panel">
-              <div id="modUpdateSummary" role="status" aria-atomic="true">
-                <h3 id="modUpdateTitle">Обновления с Modrinth</h3>
-                <p id="modUpdateNote" hidden></p>
+              <div class="panel update-panel">
+                <div id="modUpdateSummary" role="status" aria-atomic="true">
+                  <h3 id="modUpdateTitle">Обновления с Modrinth</h3>
+                  <p id="modUpdateNote" hidden></p>
+                </div>
+                <div class="update-actions update-tools">
+                  <select id="modUpdateChannel" class="field" aria-label="Канал обновлений">
+                    <option value="release">Только релизы</option>
+                    <option value="beta">Релизы и бета-версии</option>
+                    <option value="alpha">Все версии, включая альфа</option>
+                  </select>
+                  <button class="btn" type="button" id="modUpdateCheck"><i data-icon="refresh"></i><span>Проверить ещё раз</span></button>
+                </div>
               </div>
-              <div class="update-actions update-tools">
-                <select id="modUpdateChannel" class="field" aria-label="Канал обновлений">
-                  <option value="release">Только релизы</option>
-                  <option value="beta">Релизы и бета-версии</option>
-                  <option value="alpha">Все версии, включая альфа</option>
-                </select>
-                <button class="btn" type="button" id="modUpdateCheck"><i data-icon="refresh"></i><span>Проверить ещё раз</span></button>
+              <div class="panel update-panel" id="modUpdateReceipt" hidden>
+                <div>
+                  <h3 id="modUpdateLast">Последнее обновление</h3>
+                  <p>Откат вернёт моды и зависимости. Миры восстанавливаются отдельно.</p>
+                </div>
+                <button class="btn" type="button" id="modUpdateUndo" aria-haspopup="dialog"><i data-icon="restore"></i>Откатить обновление</button>
               </div>
-            </div>
-            <div class="panel update-panel" id="modUpdateReceipt" hidden>
-              <div>
-                <h3 id="modUpdateLast">Последнее обновление</h3>
-                <p>Откат вернёт моды и зависимости. Миры восстанавливаются отдельно.</p>
-              </div>
-              <button class="btn" type="button" id="modUpdateUndo" aria-haspopup="dialog"><i data-icon="restore"></i>Откатить обновление</button>
             </div>
             <div id="modUpdateResults" hidden>
               <div id="modUpdateBatch" class="mod-batch" hidden>
@@ -367,11 +371,13 @@
                   <button class="btn main" type="button" id="modUpdateEvery" aria-haspopup="dialog" disabled>Обновить все</button>
                 </div>
               </div>
-              <div id="modUpdateRows"></div>
-              <details id="modUpdateSkipped" class="panel" hidden>
-                <summary></summary>
-                <div></div>
-              </details>
+              <div id="modUpdateScroll" class="inventory-scroll">
+                <div id="modUpdateRows"></div>
+                <details id="modUpdateSkipped" class="panel" hidden>
+                  <summary></summary>
+                  <div></div>
+                </details>
+              </div>
             </div>
           </div>
           <div id="modSyncView" hidden></div>
@@ -446,7 +452,7 @@
                 <button class="btn danger" type="button" id="visualRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
               </div>
             </div>
-            <div id="visualRows"></div>
+            <div id="visualRows" class="inventory-scroll"></div>
             <div class="empty" id="visualEmpty" hidden>
               <p role="status"></p>
               <button class="btn" id="visualReset" hidden><i data-icon="close"></i>Сбросить фильтры</button>
@@ -569,7 +575,7 @@
             <button class="btn danger" type="button" id="mapRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
           </div>
         </div>
-        <div id="mapRows"></div>
+        <div id="mapRows" class="inventory-scroll"></div>
         <div id="cfPager" hidden>
           <button class="btn" type="button" id="cfBack" aria-label="Предыдущая страница"><i data-icon="back"></i></button>
           <span id="cfPage"></span>
@@ -597,7 +603,7 @@
                 <button class="btn danger" type="button" id="dataRemove" disabled aria-label="Удалить"><i data-icon="trash"></i><span>Удалить</span></button>
               </div>
             </div>
-            <div id="dataRows"></div>
+            <div id="dataRows" class="inventory-scroll"></div>
             <div class="empty" id="worldStatus" role="status"><p></p></div>
           </div>
           <section id="dataCatalog" class="addon-catalog" aria-labelledby="dataCatalogTitle" hidden>

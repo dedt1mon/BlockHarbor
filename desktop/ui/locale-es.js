@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("es", {
     "No se pudo aplicar el tema. Se ha conservado la configuración anterior.",
     "El tema ha cambiado. Vuelve a importar el archivo.",
     "No se puede leer la skin. Comprueba que sea un PNG estático válido de hasta 2048×2048.",
-    "Las instancias, los mundos y los ajustes compatibles de la versión 3.0.1 se importan automáticamente.",
-    "Se conservan tus instancias y ajustes de la versión 4.0.0.",
-    "El botón para desinstalar BlockHarbor abre directamente el desinstalador."
+    "El contador de instancias seleccionadas y los botones de acción se mantienen en su sitio al desplazarte por la lista.",
+    "En Mods, Shaders, Paquetes de recursos, Mapas y Paquetes de datos solo se desplaza la lista.",
+    "Los botones «Descargar» y «Eliminar» siempre están a mano en la galería de capturas."
   ],
   "coop": {
     "testing": "Probando el túnel…",

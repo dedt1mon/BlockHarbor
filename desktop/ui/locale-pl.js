@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "Instancje, światy i zgodne ustawienia z wersji 3.0.1 są importowane automatycznie.",
-    "Twoje instancje i ustawienia z wersji 4.0.0 zostają zachowane.",
-    "Przycisk usuwania BlockHarbor otwiera teraz bezpośrednio deinstalator."
+    "Licznik zaznaczonych instancji i przyciski akcji pozostają na miejscu podczas przewijania listy.",
+    "W zakładkach Mody, Shadery, Paczki zasobów, Mapy i Pakiety danych przewija się tylko lista.",
+    "W galerii zrzutów ekranu przyciski „Pobierz” i „Usuń” są zawsze pod ręką."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

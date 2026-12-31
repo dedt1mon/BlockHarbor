@@ -121,6 +121,7 @@ const Visual = (() => {
     }
   }
   function category(type) {
+    $("#visualRows").scrollTop = 0;
     Authors.leave("visual");
     kind = type;
     $("#visualCatalogTitle").textContent = kind === "resource" ? "Каталог ресурс-паков" : "Каталог шейдеров";
@@ -487,7 +488,7 @@ const Visual = (() => {
     $("#visualBrowse").onclick = () => tab(true);
     $("#visualRetry").onclick = () => refresh();
     $("#visualAdd").onclick = () => prepare("local");
-    $("#visualFilter").oninput = renderLocal;
+    $("#visualFilter").oninput = () => { $("#visualRows").scrollTop = 0; renderLocal(); };
     $("#visualReset").onclick = () => {
       $("#visualFilter").value = "";
       renderLocal();

@@ -76,3 +76,68 @@ html[data-layout=classic] #builds #buildBatch {gap:var(--action-gap);margin-bloc
         .switch-explanation {margin:0}
   }
 }
+
+/* Only the installed rows scroll. Let the actual headings, filters and batch
+   controls size themselves, including wrapped translations and text scaling.
+   The catalog pages and the full-size photo viewer own their own scrolling. */
+html[data-layout=classic] main:has(
+  > #builds:not([hidden]) > #packLibrary:not([hidden]),
+  > #mediaAlbum:not([hidden]) > #mediaListing:not([hidden]),
+  > #mods:not([hidden]) > #modWorkspace:not([hidden]) > #modLocal:not([hidden]) > #modBatch:not([hidden]),
+  > #mods:not([hidden]) #modUpdateView:not([hidden]) #modUpdateBatch:not([hidden]),
+  > #visual:not([hidden]) > #visualWorkspace:not([hidden]) > #visualInstalled:not([hidden]) > #visualBatch:not([hidden]),
+  > #maps:not([hidden]) > #mapBatch:not([hidden]),
+  > #worlds:not([hidden]) #dataInstalled:not([hidden]) > #dataBatch:not([hidden])
+) {
+  display:flex;
+  flex-direction:column;
+
+  & > * {flex:none}
+  & :is(#builds,#packLibrary,#mediaAlbum,#mediaListing,#mods,#modWorkspace,
+        #modLocal,#modUpdateView,#modUpdateResults,#visual,#visualWorkspace,
+        #visualInstalled,#maps,#worlds,#worldList,#dataInstalled) {
+    display:flex;
+    flex-flow:column nowrap;
+    min-block-size:0;
+    flex:1 1 auto;
+  }
+  & :is(.mod-batch,.gallery-controls,.page-head,.mod-nav,.addon-actions,
+        #dataTarget,#mapTools,#mediaPages,#modUndo,#visualInfo) {
+    flex:none;
+  }
+  & .mod-batch {position:static}
+  & .inventory-scroll {
+    flex:0 1 auto;
+    min-block-size:0;
+    overflow:auto;
+    overscroll-behavior:contain;
+    scroll-padding-block:var(--space-2);
+  }
+  & :is(#buildListScroll,#mediaBody,#modUpdateScroll) {flex-grow:1}
+  & #modUpdateHeader {
+    min-block-size:0;
+    overflow:auto;
+    flex:0 1 auto;
+  }
+  & #modUpdateResults {flex:1 0 0;min-block-size:min(67%,220px)}
+}
+
+/* The short-window header must have the same size while IPC is still loading
+   and after the first page of rows arrives. */
+@media (max-height:620px) {
+  html[data-layout=classic] main:has(> #contents:not([hidden]),
+    > #builds:not([hidden]), > #mediaAlbum:not([hidden])) {
+    --card-gap:6px;
+    --action-gap:6px;
+    --heading-gap:6px;
+    padding-block:8px;
+    & #contents .page-head.build-head {flex-wrap:nowrap;gap:6px;margin-block-end:6px;min-height:0}
+    & #contents .build-head h1 {flex:1 1 0;min-width:0;overflow:hidden;font-size:1.04rem}
+    & #contents #contentTitle {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    & #contents .build-head .build-actions {flex:0 1 auto;width:auto;flex-wrap:nowrap}
+    & #contents .build-head .build-actions .btn {padding:5px 7px;min-height:34px}
+    & #contents #addonTabs {margin-block-end:6px;padding-block-end:6px;gap:2px}
+    & #contents #addonTabs button {padding:4px 7px;min-height:30px}
+    & :is(#modTools,#visualTools,#mapTools,#dataTarget) {margin-block-end:6px}
+  }
+}

@@ -189,7 +189,7 @@ function mountMedia() {
     get("Heading").hidden = get("Listing").hidden = false;
     album.setAttribute("aria-labelledby","mediaAlbumTitle");
     if (focus) {
-      $("main").scrollTop = returnTop;
+      get("Body").scrollTop = returnTop;
       get("Grid").children[focusIndex]?.querySelector(".media-frame")?.focus({preventScroll:true});
     }
   }
@@ -217,7 +217,7 @@ function mountMedia() {
     const image = item.image;
     currentIndex = index;
     if (opening) {
-      returnTop = $("main").scrollTop;
+      returnTop = get("Body").scrollTop;
       // Reuse a decoded image from this exact card while reading the large PNG.
       // A slow first read or a fast Escape must never expose a blank stage.
       paintPhoto(thumb.cloneNode(false));
@@ -498,10 +498,10 @@ function mountMedia() {
   // the fixed parts of the card as a lower bound: old filenames may wrap
   // onto more lines than the new ones, even in a grid of identical width.
   function visibleSlots(grid,paging) {
-    const main=$("main"), style=getComputedStyle(grid);
+    const viewport=get("Body"), style=getComputedStyle(grid);
     const columns=style.gridTemplateColumns.split(" ").length;
-    const top=grid.getBoundingClientRect().top+(paging ? main.scrollTop : 0);
-    const visible=main.getBoundingClientRect().bottom-top;
+    const top=grid.getBoundingClientRect().top+(paging ? viewport.scrollTop : 0);
+    const visible=viewport.getBoundingClientRect().bottom-top;
     const gap=parseFloat(style.columnGap) || 0;
     const width=(grid.clientWidth-(columns-1)*gap)/columns;
     const caption=grid.querySelector("figcaption");
@@ -559,7 +559,7 @@ function mountMedia() {
         await Promise.all(Array.from({length:Math.min(2,end)},prepare));
         if (!current()) return;
       }
-      const main=$("main"), top=main.scrollTop;
+      const viewport=get("Body"), top=viewport.scrollTop;
       contents = data;
       number = data.page;
       selected.clear();
@@ -578,7 +578,7 @@ function mountMedia() {
       get("Page").textContent = (number + 1) + " / " + data.pages;
       selection();
       controls();
-      if (retain) main.scrollTop=paging ? 0 : top;
+      if (retain) viewport.scrollTop=paging ? 0 : top;
       if (!archive.open) {
         gallery(id,true,0).then(trash => {
           if (current()) trashButton(trash.total);
@@ -697,7 +697,7 @@ function mountMedia() {
     } else return;
     event.preventDefault();
   });
-  const firstPage = () => { $("main").scrollTop = 0; number = 0; reload(); };
+  const firstPage = () => { get("Body").scrollTop = 0; number = 0; reload(); };
   async function pageTo(target) {
     if (working || !contents || target<0 || target>=contents.pages) return;
     working=true;

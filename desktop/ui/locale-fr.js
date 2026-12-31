@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("fr", {
     "Impossible d’appliquer le thème. Tes réglages précédents sont conservés.",
     "Le thème a changé. Importe à nouveau le fichier.",
     "Impossible de lire le skin. Vérifie que le PNG est valide, fixe et limité à 2048×2048.",
-    "Les instances, les mondes et les paramètres compatibles de la version 3.0.1 sont importés automatiquement.",
-    "Tes instances et tes paramètres de la version 4.0.0 sont conservés.",
-    "Le bouton de désinstallation de BlockHarbor ouvre directement le programme de désinstallation."
+    "Le nombre d’instances sélectionnées et les boutons d’action restent en place pendant le défilement.",
+    "Pour les mods, les shaders, les packs de ressources, les cartes et les packs de données, seule la liste défile.",
+    "Dans la galerie de captures d’écran, les boutons « Télécharger » et « Supprimer » restent accessibles."
   ],
   "coop": {
     "testing": "Test du tunnel…",

@@ -1,4 +1,4 @@
-"""4.0.1. Release feed, seen/dismissed states and full-width actions, offline."""
+"""4.0.2. Release feed, seen/dismissed states and full-width actions, offline."""
 import os
 from ui import expect, setup, sync_playwright, snapshot
 
@@ -12,15 +12,15 @@ def exercise(browser):
     expect(dot).to_be_visible()
     bell.click()
     expect(entries).to_have_count(1)
-    expect(entries.first.locator("strong")).to_have_text("BlockHarbor 4.0.1")
+    expect(entries.first.locator("strong")).to_have_text("BlockHarbor 4.0.2")
     notes = entries.first.locator("li")
     expect(notes).to_have_count(3)
-    expect(notes.nth(0)).to_have_text("Сборки, миры и совместимые настройки из 3.0.1 переносятся автоматически.")
-    expect(notes.nth(1)).to_have_text("Сборки и настройки из 4.0.0 сохраняются.")
-    expect(notes.nth(2)).to_have_text("Кнопка «Удалить BlockHarbor» сразу открывает деинсталлятор.")
-    assert ev("localStorage.getItem('bh4:releases:read:4.0.1')") == "1"
+    expect(notes.nth(0)).to_have_text("При прокрутке списка сборок счётчик выбранных элементов и кнопки действий остаются на месте.")
+    expect(notes.nth(1)).to_have_text("В модах, шейдерах, ресурс-паках, картах и датапаках прокручивается только список.")
+    expect(notes.nth(2)).to_have_text("В галерее скриншотов кнопки «Скачать» и «Удалить» всегда под рукой.")
+    assert ev("localStorage.getItem('bh4:releases:read:4.0.2')") == "1"
     expect(dot).to_be_hidden()
-    snapshot(p, "v401-release")
+    snapshot(p, "v402-release")
     # Verify that the rendered feed follows the live locale, including
     # the new per-version entries in all ten languages.
     steam_keys = ["steamMissing", "steamLogin", "steamStopped", "steamUnavailable",
@@ -54,7 +54,7 @@ def exercise(browser):
     ev("""() => {
         for (let i=0; i<60; i++) notify("Личное действие " + i);
         report("Ошибка сети");
-        ReleaseNews.sync({version:"4.0.1", previous:"3.0.0",
+        ReleaseNews.sync({version:"4.0.2", previous:"3.0.0",
             pending:{version:"3.0.0",rollback:true}, notice:"Служебное сообщение"});
     }""")
     expect(dot).to_be_hidden()
@@ -67,7 +67,7 @@ def exercise(browser):
         expect(q("#notices")).not_to_contain_text(value)
     p.keyboard.press("Escape")
     ev("""() => {
-        window.offer={version:"4.0.1", available:{version:"4.0.2",notes:
+        window.offer={version:"4.0.2", available:{version:"4.0.3",notes:
             "<a href='https://invalid.test'>link</a>\\n" + "x".repeat(720)}};
         ReleaseNews.sync(window.offer);
     }""")
@@ -77,7 +77,7 @@ def exercise(browser):
     expect(entries.first).to_contain_text("<a href=")
     expect(q("#notices a")).to_have_count(0)
     expect(dot).to_be_hidden()
-    ev("ReleaseNews.sync({...window.offer, pending:{version:'4.0.2',rollback:false}})")
+    ev("ReleaseNews.sync({...window.offer, pending:{version:'4.0.3',rollback:false}})")
     expect(entries.first).to_contain_text("Установится после перезапуска")
     expect(entries).to_have_count(2)
     for width in (1320, 870, 480):
@@ -104,7 +104,7 @@ def exercise(browser):
     p.keyboard.press("Escape")
     p.reload()
     p.wait_for_function("!!model")
-    ev("ReleaseNews.sync({version:'4.0.1', pending:{version:'4.0.2'}})")
+    ev("ReleaseNews.sync({version:'4.0.2', pending:{version:'4.0.3'}})")
     expect(dot).to_be_hidden()
     bell.click()
     expect(entries).to_have_count(0)
@@ -116,14 +116,14 @@ def exercise(browser):
     }""")
     p.wait_for_function("!!window.finishRead")
     ev("""async () => {
-        ReleaseNews.sync({version:"4.0.1",available:{version:"4.0.3"}});
-        finishRead({version:"4.0.1", available:null});
+        ReleaseNews.sync({version:"4.0.2",available:{version:"4.0.4"}});
+        finishRead({version:"4.0.2", available:null});
         await window.oldRead;
     }""")
     expect(dot).to_be_visible()
     bell.click()
     expect(entries).to_have_count(1)
-    expect(entries.first).to_contain_text("4.0.3")
+    expect(entries.first).to_contain_text("4.0.4")
     expect(dot).to_be_hidden()
     assert not errors, errors
     p.close()

@@ -57,13 +57,13 @@ function commit(command, args) {
     // the library while the filesystem operation was pending.
     const preserveList = page === "builds" && !$("#packLibrary").hidden &&
       ["delete", "trashSelected", "trashAll"].includes(args?.op?.action);
-    const top = preserveList ? $("main").scrollTop : 0;
+    const top = preserveList ? $("#buildListScroll").scrollTop : 0;
     const themeChanged = model?.season !== next.season;
     model = next;
     // An older database reply must not repaint over a newer click.
     if (!previewSeason && (themeChanged || args?.op?.action === "season")) theme();
     render();
-    if (preserveList && page === "builds") $("main").scrollTop = top;
+    if (preserveList && page === "builds") $("#buildListScroll").scrollTop = top;
     if (window.__BH_DESK) Authors.activate(active());
   });
   sequence = request.catch(() => {});
@@ -384,6 +384,10 @@ function show(view) {
   page = view;
   $("main").scrollTop = 0;
   render();
+  // Chromium ignores scrollTop on hidden routes. Reset only after showing the inventory.
+  if (page === "builds" || page === "mediaAlbum" || buildTools.has(page)) {
+    for (const list of $("#"+page).querySelectorAll(".inventory-scroll")) list.scrollTop = 0;
+  }
 }
 // Multiplayer belongs to the sidebar even before the first instance exists.
 const buildTools = new Set(["mods","visual","maps","worlds","diagnostics"]);
@@ -653,7 +657,7 @@ function buildRow(p, deleted) {
 }
 
 function renderLibrary() { BuildsClassic.list(); }
-$("#query").oninput = () => BuildsClassic.filter();
+$("#query").oninput = () => { $("#buildListScroll").scrollTop = 0; BuildsClassic.filter(); };
 
 const editor = $("#editor");
 const nameWarning = createFieldWarning("name", "Введи название сборки.");

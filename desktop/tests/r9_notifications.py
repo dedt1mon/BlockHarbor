@@ -1,6 +1,55 @@
-"""4.0.2. Release feed, seen/dismissed states and full-width actions, offline."""
+"""4.0.3. Release feed, seen/dismissed states and full-width actions, offline."""
 import os
 from ui import expect, setup, sync_playwright, snapshot
+
+
+def background_update(browser):
+    p, errors = setup(browser, classic=True)
+    p.set_default_timeout(5000)
+    q, ev = p.locator, p.evaluate
+    p.wait_for_function("() => !!model")
+    ev("""() => {
+        window.journal = {version:"4.0.3", channel:"development", online:true, automatic:true};
+        mock.maintenance = op => {
+            if (op.action === 'settings') journal.automatic = op.automatic;
+            else if (op.action !== 'status') throw Error('Unexpected maintenance action');
+            return structuredClone(journal);
+        };
+    }""")
+    q('aside [data-view=settings]').click()
+    q('#settingsDownloadsTab').click()
+    switch = q('#maintAutomatic')
+    expect(switch).to_be_checked()
+    switch.click()
+    expect(switch).not_to_be_checked()
+    switch.click()
+    expect(switch).to_be_checked()
+    expect(switch).to_be_enabled()
+    q('#alerts').click()
+    p.keyboard.press('Escape')
+    expect(q('#alerts span')).to_be_hidden()
+    # Run a single real journal refresh with synthetic IPC after a background download.
+    ev("""async () => {
+        journal.pending = {version:"4.0.4", rollback:false};
+        journal.notice = 'Автообновление подготовлено. Новая версия откроется при следующем запуске.';
+        await ReleaseNews.refresh();
+    }""")
+    expect(switch).to_be_disabled()
+    expect(q('#transferList .transfer-row')).to_have_count(1)
+    expect(q('#transferList strong')).to_have_text('BlockHarbor 4.0.4')
+    expect(q('#transferList .pill')).to_have_text('Установится после перезапуска')
+    expect(q('#alerts span')).to_be_visible()
+    q('#alerts').click()
+    expect(q('#notices article')).to_have_count(2)
+    q('#clearAlerts').click()
+    p.keyboard.press('Escape')
+    ev('ReleaseNews.refresh()')
+    expect(q('#alerts span')).to_be_hidden()
+    q('#alerts').click()
+    expect(q('#notices article')).to_have_count(0)
+    assert not errors, errors
+    p.close()
+    print("PASS automatic updates toggle, live pending state, restart notice and persistent dismissal")
 
 
 def exercise(browser):
@@ -8,19 +57,19 @@ def exercise(browser):
     p.set_default_timeout(4500)
     q, ev = p.locator, p.evaluate
     bell, dot, entries = q("#alerts"), q("#alerts span"), q("#notices article")
-    p.wait_for_function("!!model")
+    p.wait_for_function("() => !!model")
     expect(dot).to_be_visible()
     bell.click()
     expect(entries).to_have_count(1)
-    expect(entries.first.locator("strong")).to_have_text("BlockHarbor 4.0.2")
+    expect(entries.first.locator("strong")).to_have_text("BlockHarbor 4.0.3")
     notes = entries.first.locator("li")
     expect(notes).to_have_count(3)
-    expect(notes.nth(0)).to_have_text("При прокрутке списка сборок счётчик выбранных элементов и кнопки действий остаются на месте.")
-    expect(notes.nth(1)).to_have_text("В модах, шейдерах, ресурс-паках, картах и датапаках прокручивается только список.")
-    expect(notes.nth(2)).to_have_text("В галерее скриншотов кнопки «Скачать» и «Удалить» всегда под рукой.")
-    assert ev("localStorage.getItem('bh4:releases:read:4.0.2')") == "1"
+    expect(notes.nth(0)).to_have_text("BlockHarbor сам находит и скачивает новые стабильные версии.")
+    expect(notes.nth(1)).to_have_text("Перед установкой лаунчер проверяет подпись пакета и целостность файлов.")
+    expect(notes.nth(2)).to_have_text("Играй дальше. Обновление применится при следующем запуске лаунчера.")
+    assert ev("localStorage.getItem('bh4:releases:read:4.0.3')") == "1"
     expect(dot).to_be_hidden()
-    snapshot(p, "v402-release")
+    snapshot(p, "v403-release")
     # Verify that the rendered feed follows the live locale, including
     # the new per-version entries in all ten languages.
     steam_keys = ["steamMissing", "steamLogin", "steamStopped", "steamUnavailable",
@@ -49,12 +98,12 @@ def exercise(browser):
     ev("BlockHarborLanguage.set('ru')")
     p.keyboard.press("Escape")
     p.reload()
-    p.wait_for_function("!!model")
+    p.wait_for_function("() => !!model")
     expect(dot).to_be_hidden()
     ev("""() => {
         for (let i=0; i<60; i++) notify("Личное действие " + i);
         report("Ошибка сети");
-        ReleaseNews.sync({version:"4.0.2", previous:"3.0.0",
+        ReleaseNews.sync({version:"4.0.3", previous:"3.0.0",
             pending:{version:"3.0.0",rollback:true}, notice:"Служебное сообщение"});
     }""")
     expect(dot).to_be_hidden()
@@ -67,7 +116,7 @@ def exercise(browser):
         expect(q("#notices")).not_to_contain_text(value)
     p.keyboard.press("Escape")
     ev("""() => {
-        window.offer={version:"4.0.2", available:{version:"4.0.3",notes:
+        window.offer={version:"4.0.3", available:{version:"4.0.4",notes:
             "<a href='https://invalid.test'>link</a>\\n" + "x".repeat(720)}};
         ReleaseNews.sync(window.offer);
     }""")
@@ -77,7 +126,7 @@ def exercise(browser):
     expect(entries.first).to_contain_text("<a href=")
     expect(q("#notices a")).to_have_count(0)
     expect(dot).to_be_hidden()
-    ev("ReleaseNews.sync({...window.offer, pending:{version:'4.0.3',rollback:false}})")
+    ev("ReleaseNews.sync({...window.offer, pending:{version:'4.0.4',rollback:false}})")
     expect(entries.first).to_contain_text("Установится после перезапуска")
     expect(entries).to_have_count(2)
     for width in (1320, 870, 480):
@@ -103,8 +152,8 @@ def exercise(browser):
     expect(q("#inbox [data-close-box]")).to_be_focused()
     p.keyboard.press("Escape")
     p.reload()
-    p.wait_for_function("!!model")
-    ev("ReleaseNews.sync({version:'4.0.2', pending:{version:'4.0.3'}})")
+    p.wait_for_function("() => !!model")
+    ev("ReleaseNews.sync({version:'4.0.3', pending:{version:'4.0.4'}})")
     expect(dot).to_be_hidden()
     bell.click()
     expect(entries).to_have_count(0)
@@ -114,16 +163,16 @@ def exercise(browser):
        mock.maintenance = () => new Promise(r=>window.finishRead=r);
        window.oldRead = ReleaseNews.refresh();
     }""")
-    p.wait_for_function("!!window.finishRead")
+    p.wait_for_function("() => !!window.finishRead")
     ev("""async () => {
-        ReleaseNews.sync({version:"4.0.2",available:{version:"4.0.4"}});
-        finishRead({version:"4.0.2", available:null});
+        ReleaseNews.sync({version:"4.0.3",available:{version:"4.0.5"}});
+        finishRead({version:"4.0.3", available:null});
         await window.oldRead;
     }""")
     expect(dot).to_be_visible()
     bell.click()
     expect(entries).to_have_count(1)
-    expect(entries.first).to_contain_text("4.0.4")
+    expect(entries.first).to_contain_text("4.0.5")
     expect(dot).to_be_hidden()
     assert not errors, errors
     p.close()
@@ -134,4 +183,5 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"), headless=True)
         exercise(browser)
+        background_update(browser)
         browser.close()

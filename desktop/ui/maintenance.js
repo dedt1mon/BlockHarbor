@@ -1,7 +1,6 @@
 "use strict";
 
-// The core persists the switch, verifies signed packages in its own inbox
-// and applies a staged build on restart. The renderer never chooses a file.
+// The core owns downloads, signatures, staging and activation on restart.
 const Maintenance = (() => {
   const node = id => document.getElementById("maint" + id);
   const automatic = node("Automatic");
@@ -19,7 +18,10 @@ const Maintenance = (() => {
     node("Content").hidden = !state;
 
     text("Status", !state && running ? "Читаем настройки обновлений…" : "");
-    text("Notice", !running && !error && state?.notice);
+    // The transfer row already shows the pending version and restart timing.
+    const notice = state?.pending && state.notice === "Автообновление подготовлено. Новая версия откроется при следующем запуске."
+      ? "" : state?.notice === "Обновление применено." ? "Обновление установлено" : state?.notice;
+    text("Notice", !running && !error && notice);
   }
   async function send(action, fields = {}) {
     if ((lock && action!=="status") || running || !activeTab) return;
@@ -61,5 +63,12 @@ const Maintenance = (() => {
     send("settings", {channel:state.channel, automatic:automatic.checked});
   };
   node("Retry").onclick = () => send("status");
-  return {sync, embed};
+  function receive(next) {
+    // A user preference change or an explicit tab read takes precedence.
+    if (!activeTab || running || !next || JSON.stringify(state) === JSON.stringify(next)) return;
+    state = next;
+    error = "";
+    draw();
+  }
+  return {sync, embed, receive};
 })();

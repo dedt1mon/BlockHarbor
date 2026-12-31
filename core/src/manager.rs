@@ -380,6 +380,7 @@ pub struct Manager {
     game_windows: Mutex<session::slots::Book>,
     compatibility_lock: Mutex<()>,
     maintenance: Mutex<crate::maintenance::Runtime>,
+    updater: OnceLock<std::thread::Thread>,
     coop: Mutex<coop::Rooms>,
     invite_chat: Mutex<std::collections::BTreeMap<String, std::sync::Weak<coop::chat::Channel>>>,
     wardrobe: Mutex<()>,
@@ -557,6 +558,7 @@ impl Manager {
             home_cache: Mutex::default(),
             game_windows: Mutex::default(),
             maintenance: Mutex::default(),
+            updater: OnceLock::new(),
             compatibility_lock: Mutex::default(),
             coop: Mutex::default(),
             invite_chat: Mutex::default(),
@@ -988,7 +990,16 @@ impl Manager {
         if !matches!(op, Op::Status {} | Op::Ready {}) && locked {
             return Err("Дождись завершения операций, выйди из игры и закрой лобби.".into());
         }
-        runtime.run(&self.data, op, selection)
+        let notify = matches!(op, Op::Settings { .. });
+        let result = runtime.run(&self.data, op, selection)?;
+        drop(guard);
+        drop(runtime);
+        if notify {
+            if let Some(worker) = self.updater.get() {
+                worker.unpark();
+            }
+        }
+        Ok(result)
     }
 }
 

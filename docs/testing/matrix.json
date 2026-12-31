@@ -7,7 +7,7 @@
       "minecraft": "1.21.10",
       "mods": true,
       "requireOptimizerSet": true,
-      "note": "4.0.2. Проверка запуска Sodium, Iris и Lithium.",
+      "note": "4.0.3. Проверка запуска Sodium, Iris и Lithium.",
       "prepared": true
     },
     {
@@ -34,7 +34,7 @@
       "loaderVersion": "21.1.268",
       "minecraft": "1.21.1",
       "mods": true,
-      "note": "4.0.2. Проверка запуска Sodium, Iris и Lithium.",
+      "note": "4.0.3. Проверка запуска Sodium, Iris и Lithium.",
       "prepared": true,
       "requireOptimizerSet": true
     },
@@ -44,7 +44,7 @@
       "loaderVersion": "0.20.1",
       "minecraft": "1.20.1",
       "mods": true,
-      "note": "4.0.2. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
+      "note": "4.0.3. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
       "prepared": true,
       "requireOptimizerSet": true
     },
@@ -108,7 +108,7 @@
       "loaderVersion": "0.20.1",
       "minecraft": "1.21.1",
       "mods": true,
-      "note": "4.0.2. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
+      "note": "4.0.3. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
       "prepared": true,
       "requireOptimizerSet": true
     },
@@ -118,7 +118,7 @@
       "loaderVersion": "0.20.1",
       "minecraft": "1.21.4",
       "mods": true,
-      "note": "4.0.2. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
+      "note": "4.0.3. Проверка запуска Sodium, Iris и Lithium с Fabric API.",
       "prepared": true,
       "requireOptimizerSet": true
     },
@@ -177,5 +177,5 @@
       "prepared": true
     }
   ],
-  "version": "4.0.2"
+  "version": "4.0.3"
 }

@@ -1184,7 +1184,7 @@ BlockHarborLocales.register("pl", {
     "Zaznaczony tekst",
     "Najaktywniejsi współtwórcy",
     "Dziękujemy za pomysły, testy i pomoc w rozwijaniu BlockHarbor.",
-    "Przy starcie program sprawdza podpis lokalnego pakietu aktualizacji i instaluje go, jeśli jest zgodny.",
+    "Launcher pobiera stabilne aktualizacje w tle i sprawdza ich podpisy. Nowa wersja uruchomi się przy następnym otwarciu launchera bez przerywania gry.",
     "Nowe instancje otrzymają zgodne mody poprawiające FPS i zmniejszające obciążenie. Dobór zależy od wersji i programu ładującego. Vanilla nie korzysta z tego pakietu.",
     "Błędy",
     "Przeciągnij plik PNG ze skórką na postać, aby ją przymierzyć. Obracaj postać myszą lub strzałkami, a kółkiem zmieniaj powiększenie. Kliknij „Warstwa”, by ukryć lub pokazać wierzchnią odzież. Klawisz Home przywraca widok początkowy.",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "Licznik zaznaczonych instancji i przyciski akcji pozostają na miejscu podczas przewijania listy.",
-    "W zakładkach Mody, Shadery, Paczki zasobów, Mapy i Pakiety danych przewija się tylko lista.",
-    "W galerii zrzutów ekranu przyciski „Pobierz” i „Usuń” są zawsze pod ręką."
+    "BlockHarbor automatycznie wyszukuje i pobiera nowe stabilne wersje.",
+    "Przed instalacją launcher sprawdza podpis pakietu i integralność plików.",
+    "Graj dalej. Aktualizacja zostanie zastosowana przy następnym uruchomieniu launchera."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

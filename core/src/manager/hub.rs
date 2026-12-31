@@ -755,22 +755,78 @@ impl Manager {
         runtime.check_idle(&self.data)?;
         Ok(true)
     }
+    // Access to migration, the updater, jobs and Steam is always acquired in
+    // this order. Never keep these guards across an HTTP request.
+    fn with_update_idle<T>(&self, f: impl FnOnce(&crate::maintenance::Runtime) -> Result<T>) -> Result<Option<T>> {
+        let Ok(_read) = self.user_access() else { return Ok(None) };
+        let Ok(runtime) = self.maintenance.try_lock() else { return Ok(None) };
+        let Ok(progress) = self.job.try_lock() else { return Ok(None) };
+        if progress.playing || progress.running || self.bridge().in_room() { return Ok(None) }
+        f(&runtime).map(Some)
+    }
+    fn check_online_update(
+        &self,
+        cached: &mut Option<crate::maintenance::online::Installed>,
+    ) -> Result<bool> {
+        if cached.is_none() {
+            let Some(mode) = self.with_update_idle(|r| {
+                if r.online_enabled(&self.data)? {
+                    crate::auth::network(&self.data).map(Some)
+                } else {
+                    Ok(None)
+                }
+            })? else { return Ok(false) };
+            let Some(mode) = mode else { return Ok(true) };
+            let Some(download) = crate::maintenance::online::fetch(mode)? else {
+                return Ok(true);
+            };
+            // Write the immutable directory without holding the job mutex.
+            // An unreferenced directory is never a boot target.
+            let _read = self.user_access()?;
+            {
+                let runtime = self.maintenance.lock().map_err(|_| WRITE_ERROR)?;
+                if !runtime.online_enabled(&self.data)? {
+                    return Ok(true);
+                }
+            }
+            *cached = Some(download.install(&self.data)?);
+        }
+        let Some(download) = cached.as_ref() else { return Ok(false) };
+        let ready = self.with_update_idle(|r| r.commit_online(&self.data, download))?.is_some();
+        if ready {
+            *cached = None;
+        }
+        Ok(ready)
+    }
     pub fn observe_desktop(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         let _ = std::thread::Builder::new()
-            .name("bh-local-update".into())
+            .name("bh-update".into())
             .spawn(move || {
-                let mut delay = 600;
+                let Some(manager) = weak.upgrade() else {return};
+                if manager.updater.set(std::thread::current()).is_err() {return}
+                drop(manager);
+                // Started only after the actual window is visible and acknowledged.
+                let mut cached = None;
+                let mut next = Instant::now();
+                let mut delay = Duration::from_secs(2);
                 loop {
-                    std::thread::sleep(Duration::from_secs(delay));
-                    let Some(m) = weak.upgrade() else {
-                        break;
-                    };
-                    delay = if m.check_local_update().unwrap_or(true) {
-                        600
-                    } else {
-                        30
-                    };
+                    let until = Instant::now() + delay;
+                    std::thread::park_timeout(delay);
+                    let Some(m) = weak.upgrade() else { break };
+                    let now = Instant::now();
+                    if now < until { next = now; }
+                    let local = m.check_local_update().unwrap_or(true);
+                    if local && now >= next {
+                        next = Instant::now() + Duration::from_secs(match m.check_online_update(&mut cached) {
+                            Ok(true) => 6 * 3600,
+                            Ok(false) => 30,
+                            Err(_) => 600,
+                        });
+                    }
+                    delay = if local {
+                        next.saturating_duration_since(Instant::now()).min(Duration::from_secs(600))
+                    } else { Duration::from_secs(30) };
                 }
             });
     }

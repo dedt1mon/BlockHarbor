@@ -16,7 +16,7 @@ fn example() -> Vec<u8> {
 // identities models the base/child boundary on this thread and nowhere else.
 const BASE: &str = "4.0.0-alpha.14";
 const CHILD: &str = "4.0.0-alpha.14.1";
-fn trial<T>(version: &'static str, work: impl FnOnce() -> T) -> T {
+pub(super) fn trial<T>(version: &'static str, work: impl FnOnce() -> T) -> T {
     struct Reset(Option<&'static str>);
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -210,7 +210,7 @@ fn desktop_boots_once_on_a_clean_database_and_releases_writer_lock() {
         let reply = app.maintenance(Op::Status {}).unwrap();
         assert_eq!(reply["version"], CURRENT);
         assert_eq!(reply["automatic"], true);
-        assert_eq!(reply["online"], false);
+        assert_eq!(reply["online"], true);
         drop(app);
     }
 }
@@ -502,19 +502,18 @@ fn three_one_is_a_separate_development_line() {
 }
 
 #[test]
-#[ignore = "local R66 distribution fixture and separate development key"]
-fn r66_setup_signature_is_not_an_update_key() {
+#[ignore = "requires signed production bundle plus prior setup-only fixture"]
+fn release_key_validates_distribution_and_update_and_rejects_prior_setup_key() {
     let path = PathBuf::from(std::env::var_os("BH_SETUP_FIXTURE").unwrap());
-    let bundle = Bundle::distribution(&path).unwrap();
+    let bundle = Bundle::from_path(&path).unwrap();
     assert_eq!(bundle.version, CURRENT);
-    assert!(Bundle::from_path(&path).is_err());
+    let old = PathBuf::from(std::env::var_os("BH_PREVIOUS_SETUP_BUNDLE").unwrap());
+    assert_eq!(Bundle::from_path(&old).err().unwrap(), SIGNATURE);
     let dir = tempfile::tempdir().unwrap();
     let staged = stage_setup(dir.path(), &path).unwrap();
     verify_distribution(&staged, &path).unwrap();
-    assert!(package::check_slot(&staged, CURRENT, &bundle.id).is_err());
-    let changed = dir.path().join("changed.bhupdate");
+    package::check_slot(&staged, CURRENT, &bundle.id).unwrap();
     let mut bytes = fs::read(&path).unwrap();
     *bytes.last_mut().unwrap() ^= 1;
-    fs::write(&changed, bytes).unwrap();
-    assert!(Bundle::distribution(&changed).is_err());
+    assert!(Bundle::authenticated(&bytes).is_err());
 }

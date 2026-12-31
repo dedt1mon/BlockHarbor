@@ -1184,7 +1184,7 @@ BlockHarborLocales.register("es", {
     "Texto seleccionado",
     "Principales colaboradores",
     "Gracias por compartir ideas, hacer pruebas y ayudar a mejorar BlockHarbor.",
-    "Al iniciar, el lanzador comprueba la firma del paquete de actualización local y lo instala si es compatible.",
+    "El launcher descarga las versiones estables en segundo plano y verifica su firma. Se aplican al volver a abrirlo sin interrumpir tu partida.",
     "Añadiremos mods compatibles para mejorar los FPS y reducir la carga al crear una instancia. El contenido depende de la versión y el cargador. Vanilla no necesita este paquete.",
     "Errores",
     "Arrastra el PNG de una skin sobre el personaje para probártela. Gira con el ratón o las flechas y ajusta el zoom con la rueda. Pulsa «Capa» para mostrar u ocultar la ropa exterior. Inicio restablece la vista.",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("es", {
     "No se pudo aplicar el tema. Se ha conservado la configuración anterior.",
     "El tema ha cambiado. Vuelve a importar el archivo.",
     "No se puede leer la skin. Comprueba que sea un PNG estático válido de hasta 2048×2048.",
-    "El contador de instancias seleccionadas y los botones de acción se mantienen en su sitio al desplazarte por la lista.",
-    "En Mods, Shaders, Paquetes de recursos, Mapas y Paquetes de datos solo se desplaza la lista.",
-    "Los botones «Descargar» y «Eliminar» siempre están a mano en la galería de capturas."
+    "BlockHarbor busca y descarga automáticamente las nuevas versiones estables.",
+    "Antes de instalar la actualización, el launcher comprueba la firma del paquete y la integridad de los archivos.",
+    "Sigue jugando. La actualización se aplicará cuando vuelvas a abrir el launcher."
   ],
   "coop": {
     "testing": "Probando el túnel…",

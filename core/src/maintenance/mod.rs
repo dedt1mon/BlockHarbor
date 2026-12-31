@@ -1,6 +1,7 @@
 //! Portable BlockHarbor releases, scoped to the current user. The original
 //! executable remains the entry point. Nothing rewrites a running executable.
 mod package;
+pub(crate) mod online;
 pub mod relocate;
 mod startup;
 #[cfg(test)]
@@ -229,15 +230,15 @@ impl Ledger {
     fn prepare(&mut self, root: &Path, b: &Bundle) -> Result<()> {
         self.available(b)?;
         b.install(&root.join("versions"))?;
+        self.record_update(Slot { version: b.version.clone(), id: Some(b.id.clone()) });
+        Ok(())
+    }
+    fn record_update(&mut self, target: Slot) {
         self.pending = Some(Pending {
-            target: Slot {
-                version: b.version.clone(),
-                id: Some(b.id.clone()),
-            },
+            target,
             rollback: false,
         });
         self.notice = None;
-        Ok(())
     }
 }
 fn newer(v: &str, current: &str) -> bool {
@@ -371,7 +372,7 @@ impl Runtime {
             }
         }
         Ok(json!({
-            "version":version,"automatic":s.automatic,"channel":s.channel,"online":false,
+            "version":version,"automatic":s.automatic,"channel":s.channel,"online":online::stable(s.channel,version),
             "integrity":self.integrity,"notice":notice.or_else(||s.notice.map(Notice::message)),
             "available":self.candidate.as_ref().map(|(_,v)|v),
             "previous":s.previous.as_ref().map(|p|&p.version),
@@ -382,19 +383,19 @@ impl Runtime {
 
 pub(crate) use startup::{managed, select as launch_target};
 
-/// Stage the fixed inventory only after both Development signatures, version,
+/// Stage the fixed inventory only after both release signatures, version,
 /// archive members and hashes have been checked. The installer owns `root`.
 pub fn stage_setup(root: &Path, update: &Path) -> Result<PathBuf> {
-    let b = Bundle::distribution(update)?;
+    let b = Bundle::from_path(update)?;
     if b.version != CURRENT || b.channel != Channel::Development {
         return Err(BAD.into());
     }
-    b.install_to(root, true)
+    b.install(root)
 }
 
 /// The installed files, signed inventory and portable payload must agree.
 pub fn verify_distribution(dir: &Path, update: &Path) -> Result<()> {
-    let b = Bundle::distribution(update)?;
+    let b = Bundle::from_path(update)?;
     if b.version != CURRENT
         || package::verify(dir, CURRENT)?["ok"] != true
         || b.id != package::digest(&package::read(&dir.join("release.json"), 16384)?)

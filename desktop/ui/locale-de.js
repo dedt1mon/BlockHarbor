@@ -1184,7 +1184,7 @@ BlockHarborLocales.register("de", {
     "Markierter Text",
     "Aktivste Mitwirkende",
     "Danke für eure Ideen, Tests und eure Hilfe bei der Weiterentwicklung von BlockHarbor.",
-    "Beim Start prüft der Launcher die Signatur eines lokalen Updatepakets und installiert es, wenn es kompatibel ist.",
+    "Der Launcher lädt stabile Updates im Hintergrund herunter und prüft ihre Signaturen. Updates werden beim nächsten Start aktiv, ohne dein Spiel zu unterbrechen.",
     "Neue Instanzen erhalten passende Mods für mehr FPS und weniger Systemlast. Die Auswahl hängt von Version und Modloader ab. Vanilla braucht das Paket nicht.",
     "Fehler",
     "Ziehe eine Skin-PNG auf die Figur, um sie anzuprobieren. Drehe die Figur mit der Maus oder den Pfeiltasten und zoome mit dem Mausrad. „Ebene“ blendet die Oberbekleidung ein oder aus. Pos1 setzt die Ansicht zurück.",
@@ -1276,9 +1276,9 @@ BlockHarborLocales.register("de", {
     "Das Design konnte nicht übernommen werden. Deine bisherigen Einstellungen bleiben erhalten.",
     "Das Design hat sich geändert. Importiere die Datei erneut.",
     "Der Skin muss eine gültige statische PNG-Datei bis 2048×2048 sein.",
-    "Beim Scrollen durch deine Instanzen bleiben die Anzahl der ausgewählten Instanzen und die Aktionsschaltflächen sichtbar.",
-    "Bei Mods, Shadern, Ressourcenpaketen, Karten und Datenpaketen scrollt nur die Liste.",
-    "In der Screenshot-Galerie bleiben „Herunterladen“ und „Löschen“ immer erreichbar."
+    "BlockHarbor findet und lädt neue stabile Versionen automatisch herunter.",
+    "Vor der Installation prüft der Launcher die Paketsignatur und die Integrität der Dateien.",
+    "Spiel einfach weiter. Das Update wird beim nächsten Start des Launchers aktiv."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

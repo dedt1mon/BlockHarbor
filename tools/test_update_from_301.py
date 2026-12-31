@@ -26,7 +26,7 @@ exec('\n'.join(scope[33:37]+scope[38:42]))
 _NETWORK_ERRORS=(ConnectionError,)
 defs('updates.py',{'version_key','_compatibility','_asset','_release_asset','release_info','public_release','_validate_receipt','_parse_checksum','_json'})
 defs('update_helper.py',{'_installer_command'})
-v='4.0.2';tag='v'+v
+v='4.0.3';tag='v'+v
 files={p.name:{'name':p.name,'size':p.stat().st_size,'browser_download_url':WEB+'/releases/download/'+tag+'/'+p.name,'state':'uploaded','digest':'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()} for p in dist.iterdir() if p.is_file()}
 release={'tag_name':tag,'name':'BlockHarbor '+v,'assets':list(files.values()),'draft':False}
 manifest=dist/'BlockHarbor-update.json'
@@ -37,7 +37,7 @@ def _read_json(url,*,hosts,limit):
  return json.loads(manifest.read_text())
 server=types.SimpleNamespace(cache=dist)
 def _checksum(url,filename):
- assert url.endswith('/v4.0.2/SHA256SUMS.txt')
+ assert url.endswith('/v4.0.3/SHA256SUMS.txt')
  return _parse_checksum((dist/'SHA256SUMS.txt').read_bytes(),filename)
 def test(receipt):
  assert _validate_receipt(server,receipt,require_file=True)['compatible']

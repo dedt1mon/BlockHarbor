@@ -43,11 +43,11 @@ const ReleaseNews = (() => {
   const inbox = byId("inbox"), badge = byId("alerts").querySelector("span");
   const list = byId("notices"), clear = byId("clearAlerts");
   const installed = {
-    key:"4.0.2", version:"4.0.2", status:"Установлено",
+    key:"4.0.3", version:"4.0.3", status:"Установлено",
     notes:[
-      "При прокрутке списка сборок счётчик выбранных элементов и кнопки действий остаются на месте.",
-      "В модах, шейдерах, ресурс-паках, картах и датапаках прокручивается только список.",
-      "В галерее скриншотов кнопки «Скачать» и «Удалить» всегда под рукой."
+      "BlockHarbor сам находит и скачивает новые стабильные версии.",
+      "Перед установкой лаунчер проверяет подпись пакета и целостность файлов.",
+      "Играй дальше. Обновление применится при следующем запуске лаунчера."
     ]
   };
   const prefix = "bh4:releases:";
@@ -81,7 +81,15 @@ const ReleaseNews = (() => {
     }
     return article;
   }
-  let offered, revision = 0;
+  let offered, revision = 0, timer;
+  // Only read the local journal. The Rust worker owns network scheduling and
+  // can finish a download long after the first window becomes interactive.
+  function watch(state) {
+    clearTimeout(timer);
+    if (!window.__BH_DESK || document.hidden || window.__BH_PARKED ||
+        state?.pending || state?.automatic === false || state?.online === false) return;
+    timer = setTimeout(refresh, 30000);
+  }
   function visible() {
     return [offered,installed].filter(x => x && get("cleared:" + x.key) !== "1");
   }
@@ -96,8 +104,10 @@ const ReleaseNews = (() => {
   }
   function sync(state) {
     ++revision;
+    watch(state);
     const target = state?.pending, available = state?.available;
     const version = target?.version || available?.version;
+    const previous = offered;
     offered = null;
     if (!target?.rollback && typeof version === "string" && version !== state.version &&
         /^\d+\.\d+\.\d+(?:-(?:alpha|beta)(?:\.\d+)+)?$/.test(version) && version.length<=64) {
@@ -106,18 +116,31 @@ const ReleaseNews = (() => {
       offered = {key:"available-" + version, version, notes,
         status:target ? "Установится после перезапуска" : "Пакет проверен"};
     }
-    render();
+    if (JSON.stringify(previous) !== JSON.stringify(offered)) render();
   }
   async function refresh() {
+    clearTimeout(timer);
     const token = ++revision;
     try {
       const state = await invoke("maintenance", {op:{action:"status"}});
-      if (token === revision) sync(state);
-    } catch { /* Offline changelog stays readable even if the update ledger is busy. */ }
+      if (token !== revision) return;
+      sync(state);
+      Maintenance.receive(state);
+    } catch {
+      if (token === revision) watch();
+    }
   }
+  function resume() {
+    if (!window.__BH_DESK) return;
+    if (document.hidden || window.__BH_PARKED) clearTimeout(timer);
+    else refresh();
+  }
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("bh-tray-state", resume);
   byId("alerts").onclick = () => {
     inbox.showModal();
     render(true);
+    if (window.__BH_DESK) refresh();
   };
   clear.onclick = () => {
     for (const entry of visible()) mark("cleared:" + entry.key, "1");

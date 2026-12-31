@@ -21,7 +21,7 @@ pub(super) const FILES: [&str; 5] = [
 ];
 const META: &str = "release.json";
 const SIG: &str = "release.json.sig";
-const MAX: u64 = 80 * 1024 * 1024;
+pub(super) const MAX: u64 = 80 * 1024 * 1024;
 const MAX_SIG: u64 = 4096;
 const MAX_META: u64 = 16384;
 const PUBLIC_KEY: &str = include_str!("public.key");
@@ -167,41 +167,17 @@ pub(super) struct Bundle {
     pub id: String,
     entries: BTreeMap<String, Vec<u8>>,
 }
-// Optional, single-build signing identity for this installer.
-// Never used to select, stage or boot a downloaded application update.
-// A normal build has no local identity and trusts only public.key.
-const SETUP_KEY: Option<&str> = option_env!("BH_V402_SETUP_PUB");
-fn local_setup(channel: Channel, version: &str, notes: &str) -> bool {
-    channel == Channel::Development
-        && version == "4.0.2"
-        && notes == "BlockHarbor 4.0.2 · Windows x64"
-}
+// Installation, online downloads and subsequent boots share one persistent
+// signing identity. No one-use setup identity is trusted by this release.
 impl Bundle {
     pub fn from_path(path: &Path) -> Result<Self> {
-        Self::read_bundle(path, false)
-    }
-    pub(super) fn distribution(path: &Path) -> Result<Self> {
-        Self::read_bundle(path, true)
-    }
-    fn read_bundle(path: &Path, setup: bool) -> Result<Self> {
-        if !path.is_absolute()
-            || !path
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("bhupdate"))
-        {
+        if !path.is_absolute() || !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("bhupdate")) {
             return Err(BAD.into());
         }
-        let bytes = read(path, MAX)?;
-        let verified = Self::parse(update_key(), &bytes);
-        if setup && verified.as_ref().is_err_and(|e| e == SIGNATURE) {
-            if let Some(key) = SETUP_KEY {
-                let local = Self::parse(key, &bytes)?;
-                if local_setup(local.channel, &local.version, &local.notes) {
-                    return Ok(local);
-                }
-            }
-        }
-        verified
+        Self::authenticated(&read(path, MAX)?)
+    }
+    pub(super) fn authenticated(data: &[u8]) -> Result<Self> {
+        Self::parse(update_key(), data)
     }
     pub(super) fn parse(key: &str, data: &[u8]) -> Result<Self> {
         if data.len() < 13 || data.len() > MAX as usize || &data[..8] != b"BHUPD1\r\n" {
@@ -275,9 +251,6 @@ impl Bundle {
         })
     }
     pub fn install(&self, root: &Path) -> Result<PathBuf> {
-        self.install_to(root, false)
-    }
-    pub(super) fn install_to(&self, root: &Path, setup: bool) -> Result<PathBuf> {
         let dest = root.join(&self.id);
         ensure_real(&dest)?;
         fs::create_dir_all(root).map_err(disk)?;
@@ -293,13 +266,7 @@ impl Bundle {
             }
             fs::rename(tmp.path(), &dest).map_err(disk)?;
         }
-        if setup {
-            if !inventory(&dest, &self.version, Some(&self.id), true)?.is_empty() {
-                return Err(CHANGED.into());
-            }
-        } else {
-            check_slot(&dest, &self.version, &self.id)?;
-        }
+        check_slot(&dest, &self.version, &self.id)?;
         Ok(dest)
     }
 }
@@ -308,21 +275,11 @@ fn inventory(
     dir: &Path,
     version: &str,
     id: Option<&str>,
-    local_setup_allowed: bool,
 ) -> Result<Vec<String>> {
     let raw = read(&dir.join(META), MAX_META)
         .map_err(|_| "Список файлов release.json недоступен. Распакуй комплект целиком.")?;
     let sig = read(&dir.join(SIG), MAX_SIG).map_err(|_| SIGNATURE)?;
-    let m = match (inspect(update_key(), &raw, &sig), SETUP_KEY) {
-        (Err(e), Some(key)) if local_setup_allowed && e == SIGNATURE => {
-            let local = inspect(key, &raw, &sig)?;
-            if !local_setup(local.channel, &local.version, &local.notes) {
-                return Err(e);
-            }
-            local
-        }
-        (m, _) => m?,
-    };
+    let m = inspect(update_key(), &raw, &sig)?;
     if version != m.version || id.is_some_and(|h| h != digest(&raw)) {
         return Err(CHANGED.into());
     }
@@ -345,13 +302,13 @@ fn inventory(
     Ok(changed)
 }
 pub(super) fn verify(dir: &Path, version: &str) -> Result<serde_json::Value> {
-    let changed = inventory(dir, version, None, true)?;
+    let changed = inventory(dir, version, None)?;
     Ok(serde_json::json!({"ok":changed.is_empty(),"checked":FILES.len(),"changed":changed}))
 }
 pub(super) fn check_slot(dir: &Path, version: &str, id: &str) -> Result<()> {
     if !hash_ok(id)
         || Version::parse(version).is_err()
-        || !inventory(dir, version, Some(id), false)?.is_empty()
+        || !inventory(dir, version, Some(id))?.is_empty()
     {
         return Err(CHANGED.into());
     }

@@ -411,7 +411,7 @@ mod tests {
         let index = std::fs::read(path("BH_MANIFEST_FIXTURE")).unwrap();
         let mut bytes = std::fs::read(path("BH_SETUP_FIXTURE")).unwrap();
         assert!(offer(&index, CURRENT).unwrap().is_none());
-        let base = "4.0.6";
+        let base = "4.0.7";
         let (version, mut asset) = offer(&index, base).unwrap().unwrap();
         assert_eq!(version, CURRENT);
         assert!(validate("4.1.0", &asset, &bytes).is_err());

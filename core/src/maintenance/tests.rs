@@ -31,6 +31,104 @@ pub(super) fn trial<T>(version: &'static str, work: impl FnOnce() -> T) -> T {
 }
 
 #[test]
+fn release_history_is_numeric_unique_stable_and_excludes_pending() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("updates");
+    let slot = |version: &str, digit: &str| Slot {
+        version: version.into(),
+        id: Some(digit.repeat(64)),
+    };
+    let mut ledger = Ledger::new("4.1.1");
+    ledger.active = slot("4.1.13", "a");
+    ledger.previous = Some(slot("4.1.8", "b"));
+    ledger.record_update(slot("4.1.14", "c"));
+    let archived = [
+        "4.1.10", "4.1.10", "4.1.2", "4.1.8", "4.1.14", "4.1.15",
+        "4.1.11-alpha.1", "4.1.9+dev", "3.1.0", "ignored",
+    ].map(String::from);
+    assert_eq!(
+        ledger.history(&archived),
+        ["4.1.13", "4.1.10", "4.1.8", "4.1.2", "4.1.1"]
+    );
+    ledger.save(&root).unwrap();
+    let path = root.join("state-400-v1.json");
+    let original = fs::read(&path).unwrap();
+    trial("4.1.13", || {
+        let mut runtime = Runtime::default();
+        let reply = runtime.run(temp.path(), Op::Status {}, None).unwrap();
+        assert_eq!(reply["history"], json!(["4.1.13", "4.1.8", "4.1.1"]));
+        assert_eq!(reply["pending"]["version"], "4.1.14");
+        assert_eq!(fs::read(path).unwrap(), original);
+    });
+}
+
+#[test]
+fn release_history_validates_signed_metadata_and_skips_redirects() {
+    trial(BASE, || {
+        let temp = tempfile::tempdir().unwrap();
+        let versions = temp.path().join("versions");
+        let bundle = Bundle::authenticated(&example()).unwrap();
+        let slot = bundle.install(&versions).unwrap();
+        let scan = || package::archived_versions(&versions);
+        assert_eq!(scan(), [CHILD]);
+        let outside = temp.path().join("other");
+        fs::rename(&slot, &outside).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, &slot).unwrap();
+            assert!(scan().is_empty());
+            fs::remove_file(&slot).unwrap();
+        }
+        let wrong = versions.join("0".repeat(64));
+        fs::rename(&outside, &wrong).unwrap();
+        assert!(scan().is_empty());
+        fs::rename(wrong, &slot).unwrap();
+        let signature = slot.join("release.json.sig");
+        #[cfg(unix)]
+        {
+            let redirected = temp.path().join("other.sig");
+            fs::rename(&signature, &redirected).unwrap();
+            std::os::unix::fs::symlink(&redirected, &signature).unwrap();
+            assert!(scan().is_empty());
+            fs::remove_file(&signature).unwrap();
+        }
+        fs::write(signature, b"tampered").unwrap();
+        assert!(scan().is_empty());
+    });
+}
+
+#[test]
+#[ignore = "requires two exact signed stable releases"]
+fn release_history_from_signed_packages() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let versions = data.join("updates/versions");
+    let stage = |key| {
+        let path = PathBuf::from(std::env::var_os(key).unwrap());
+        let bundle = Bundle::from_path(&path).unwrap();
+        let slot = bundle.install(&versions).unwrap();
+        (bundle.version, slot)
+    };
+    let (old, prior_slot) = stage("BH_RESTART_PREVIOUS");
+    let (new, _) = stage("BH_SETUP_FIXTURE");
+    assert_eq!(new, CURRENT);
+    assert!(newer(CURRENT, &old));
+    // A reinstall resets the active/previous journal pair but retains
+    // downloaded slots. Only signed metadata is needed to recover them.
+    let mut runtime = Runtime::default();
+    let status = runtime.run(data, Op::Status {}, None).unwrap();
+    assert_eq!(status["history"], json!([new, old]));
+    assert!(status["previous"].is_null());
+    fs::remove_file(prior_slot.join("release.json.sig")).unwrap();
+    let toggle = Op::Settings { channel: Channel::Development, automatic: false };
+    let reply = runtime.run(data, toggle, None).unwrap();
+    assert_eq!(reply["history"], status["history"]);
+    assert_eq!(reply["automatic"], false);
+    let fresh = Runtime::default().run(data, Op::Status {}, None).unwrap();
+    assert_eq!(fresh["history"], json!([CURRENT]));
+}
+
+#[test]
 fn signed_first_run_defers_for_game_then_acknowledges_and_rolls_back() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("BlockHarbor-4");
@@ -530,23 +628,23 @@ fn automatic_restart_checks_every_file_and_recovers_failed_handoff() {
     let from = |key| Bundle::from_path(&PathBuf::from(std::env::var_os(key).unwrap())).unwrap();
     let old = from("BH_RESTART_PREVIOUS");
     let new = from("BH_SETUP_FIXTURE");
-    assert_eq!(old.version, "4.0.6");
+    assert_eq!(old.version, "4.0.7");
     assert_eq!(new.version, CURRENT);
     let runtime = Runtime::default();
-    let mut s = Ledger::new("4.0.5");
+    let mut s = Ledger::new("4.0.6");
     s.prepare(&root, &old).unwrap();
     s.save(&root).unwrap();
-    trial("4.0.5", || {
+    trial("4.0.6", || {
         assert!(startup::select(&root, temp.path(), false).unwrap().is_some());
     });
-    trial("4.0.6", || {
+    trial("4.0.7", || {
         Runtime::default().run(&data, Op::Ready {}, None).unwrap();
     });
     s = Ledger::read(&root).unwrap();
     s.prepare(&root, &new).unwrap();
     let target = s.pending.as_ref().unwrap().target.clone();
     let dir = root.join("versions").join(target.id.as_ref().unwrap());
-    trial("4.0.6", || {
+    trial("4.0.7", || {
         let refuse = || assert!(runtime.restart_staged(&data, |_| panic!("invalid launch")).is_err());
         s.save(&root).unwrap();
         refuse(); // picked manually, not automatic

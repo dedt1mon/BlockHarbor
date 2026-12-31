@@ -33,8 +33,10 @@ body[data-sidebar-icons] aside .nav.sel > i {color:var(--tab-label)}
   position:fixed;
   inset-block:36px 0;
   margin-block:auto;
-  inset-inline-start:calc(var(--sidebar-width) - 2.5px);
-  width:5px;
+  /* The separator lies inside the sidebar, flush with the grid edge. */
+  --grip-width:5px;
+  inset-inline-start:calc(var(--sidebar-width) - (var(--grip-width) + var(--rail-border, 1px)) / 2);
+  width:var(--grip-width);
   height:28px;
   border-radius:3px;
   background:var(--sidebar-muted);

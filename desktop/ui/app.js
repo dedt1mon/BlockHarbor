@@ -944,7 +944,7 @@ async function updateLoaders() {
     // detaching hundreds of options, losing picker focus or triggering
     // tree-wide observers for a selection reset. Rust refreshes may return
     // an equivalent array with a new identity.
-    if (rows[0].parentNode===loaderVersion && loaderVersion.length===list.length) {
+    if (loaderVersion.contains(rows[0]) && loaderVersion.length===list.length) {
       if (reset) loaderVersion.selectedIndex=0;
     } else {
       loaderVersion.replaceChildren(...rows);

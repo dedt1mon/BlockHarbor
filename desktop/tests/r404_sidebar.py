@@ -24,7 +24,11 @@ def check_sidebar(browser):
         result = ev("""() => {
             const rail=document.querySelector('aside');
             const aside=rail.getBoundingClientRect(), main=document.querySelector('main').getBoundingClientRect();
+            const grip=document.querySelector('#sidebarResize').getBoundingClientRect();
+            const half=parseFloat(getComputedStyle(rail).borderInlineEndWidth)/2;
+            const divider=document.dir==='rtl' ? aside.left+half : aside.right-half;
             return {width:aside.width, noOverflow:rail.scrollWidth<=rail.clientWidth,
+                gripOffset:grip.width ? (grip.left+grip.right)/2-divider : 0,
                 labels:[...rail.querySelectorAll('.tab-label')].filter(n=>n.offsetWidth).length,
                 icons:[...rail.querySelectorAll('.nav')].filter(n=>n.getAttribute('aria-label') && n.querySelector('i svg')?.getBoundingClientRect().width).length,
                 aligned:document.dir==='rtl' ? main.right===aside.left : main.left===aside.right,
@@ -32,6 +36,7 @@ def check_sidebar(browser):
                 version:!!rail.querySelector('.appversion')?.offsetWidth};
         }""")
         assert result["width"] == width and result["noOverflow"] and result["aligned"], result
+        assert abs(result["gripOffset"]) < 0.02, result
         assert result["labels"] == (0 if compact else 5) and result["icons"] == 5, result
         if compact:
             assert not (result["artwork"] or result["version"]), result

@@ -443,7 +443,7 @@ window.BuildsClassic = (() => {
     originalOrder.find(option => option.value === id));
   function editorLayout(profile, preset) {
     $("#editor").classList.toggle("classic-create", !profile);
-    if (loader.firstElementChild!==classicOrder[0]) loader.append(...classicOrder);
+    if (loader.options[0]!==classicOrder[0]) loader.append(...classicOrder);
     loader.value = preset?.loader || "forge";
     $("#editorLabel").textContent = "Название";
     $("#name").placeholder = "Название сборки";

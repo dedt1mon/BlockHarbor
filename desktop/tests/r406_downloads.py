@@ -6,7 +6,7 @@ from ui import expect, setup, sync_playwright
 def open_downloads(p):
     p.wait_for_function("() => !!model")
     p.evaluate("""() => {
-        window.journal = {version:"4.0.7", previous:"4.0.6", automatic:true, online:true,
+        window.journal = {version:"4.0.8", previous:"4.0.7", automatic:true, online:true,
                           channel:"stable", notice:"Обновление применено."};
         mock.maintenance = op => {
             if (op.action === "settings") journal.automatic = op.automatic;
@@ -36,7 +36,7 @@ def exercise(browser):
     clear, entries = q("#clearTransfers"), q("#transferList")
     expect(clear).to_have_text("Очистить")
     expect(clear).to_be_enabled()
-    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.7")
+    expect(entries.locator("strong")).to_have_text(["BlockHarbor 4.0.8", "BlockHarbor 4.0.7"])
     expect(entries.locator("bdi")).to_have_count(6)
     expect(q("[data-pref-panel=downloads] > #maintEmbedded + #starterPanel + .install-dir + #transferPanel")).to_have_count(1)
     for width in [1280, 840, 560]:
@@ -79,7 +79,7 @@ def exercise(browser):
     ev("releaseRead()")
     expect(entries.locator("strong")).to_have_count(0)
     expect(entries.locator("bdi")).to_have_text(["queued.jar", "downloading.jar", "verifying.jar"])
-    assert ev("journal.previous === '4.0.6' && journal.automatic && mock.transfers.length === 3")
+    assert ev("journal.previous === '4.0.7' && journal.automatic && mock.transfers.length === 3")
     expect(clear).to_be_disabled()
     expect(q("#alerts span")).to_be_visible()
     ev("mock.transfers.forEach(t => t.state = 'done')")
@@ -97,15 +97,15 @@ def exercise(browser):
     ev("""() => {
         mock.transfers = [{state:"done", title:"BlockHarbor.bhupdate"}];
         window.dispatchEvent(new Event("bh-tray-state"));
-        updaterEvent("start", "4.0.8");
+        updaterEvent("start", "4.0.9");
     }""")
     expect(switch).to_be_focused()
     expect(toast).to_be_visible()
-    expect(toast).to_contain_text("BlockHarbor 4.0.8")
+    expect(toast).to_contain_text("BlockHarbor 4.0.9")
     assert toast.evaluate("n => getComputedStyle(n).pointerEvents === 'none'")
     expect(entries.locator("bdi")).to_have_text("BlockHarbor.bhupdate")
     clear.click()
-    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.8")
+    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.9")
     expect(entries.locator(".pill")).to_have_text("Загрузка…")
     expect(clear).to_be_disabled()
     ev('updaterEvent("start", "")')
@@ -113,15 +113,15 @@ def exercise(browser):
     expect(entries.locator(".empty")).to_be_visible()
 
     ev("""() => {
-        updaterEvent("start", "4.0.8");
-        journal.pending = {version:"4.0.8", rollback:false};
+        updaterEvent("start", "4.0.9");
+        journal.pending = {version:"4.0.9", rollback:false};
         journal.notice = "Автообновление подготовлено.";
-        updaterEvent("ready", "4.0.8");
+        updaterEvent("ready", "4.0.9");
     }""")
     expect(switch).to_be_disabled()
     expect(entries.locator(".pill")).to_have_text("Установится после перезапуска")
     count = ev("mock.calls.filter(([cmd]) => cmd === 'maintenance').length")
-    ev('updaterEvent("ready", "4.0.8")')
+    ev('updaterEvent("ready", "4.0.9")')
     assert ev("mock.calls.filter(([cmd]) => cmd === 'maintenance').length") == count
     expect(entries.locator("strong")).to_have_count(1)
     expect(q("#maintEmbedded")).not_to_contain_text("Автообновление подготовлено.")
@@ -130,10 +130,10 @@ def exercise(browser):
 
     # A different installed version is visible even after dismissing its predecessor.
     ev("""async () => {
-        Object.assign(journal, {version:"4.0.8", previous:"4.0.7", pending:null, online:false});
+        Object.assign(journal, {version:"4.0.9", previous:"4.0.8", pending:null, online:false});
         await ReleaseNews.refresh();
     }""")
-    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.8")
+    expect(entries.locator("strong")).to_have_text("BlockHarbor 4.0.9")
     expect(clear).to_be_enabled()
     ev("BlockHarborLanguage.set('en')")
     expect(clear).to_have_text("Clear")

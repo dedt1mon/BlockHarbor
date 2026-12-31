@@ -240,6 +240,20 @@ impl Ledger {
         });
         self.notice = None;
     }
+
+    fn history(&self, archived: &[String]) -> Vec<String> {
+        // A download can reach disk before it is committed to the journal.
+        // Keep newer candidates (including cancelled ones) out of history.
+        let earlier = archived.iter().filter(|v| newer(&self.active.version, v));
+        let releases: std::collections::BTreeSet<Version> = [&self.base, &self.active.version]
+            .into_iter()
+            .chain(self.previous.iter().map(|s| &s.version))
+            .chain(earlier)
+            .filter(|v| online::stable(Channel::Development, v))
+            .filter_map(|v| Version::parse(v).ok())
+            .collect();
+        releases.into_iter().rev().map(|v| v.to_string()).collect()
+    }
 }
 fn newer(v: &str, current: &str) -> bool {
     matches!((Version::parse(v),Version::parse(current)), (Ok(a),Ok(b)) if a.major == b.major && a>b)
@@ -268,6 +282,7 @@ pub(crate) fn current_dir() -> Result<PathBuf> {
 pub(crate) struct Runtime {
     candidate: Option<(PathBuf, Value)>,
     integrity: Option<Value>,
+    archived: Option<Vec<String>>,
 }
 impl Runtime {
     pub(crate) fn run(&mut self, data: &Path, op: Op, selected: Option<PathBuf>) -> Result<Value> {
@@ -371,8 +386,14 @@ impl Runtime {
                 notice = Some("Смена версии отменена. Автообновление выключено.");
             }
         }
+        // The runtime belongs to one data directory. Read historical
+        // manifests once per session, never during the Ready handoff.
+        let archived = self.archived.get_or_insert_with(|| {
+            package::archived_versions(&root.join("versions"))
+        });
         Ok(json!({
             "version":version,"automatic":s.automatic,"channel":s.channel,"online":online::stable(s.channel,version),
+            "history":s.history(archived),
             "integrity":self.integrity,"notice":notice.or_else(||s.notice.map(Notice::message)),
             "available":self.candidate.as_ref().map(|(_,v)|v),
             "previous":s.previous.as_ref().map(|p|&p.version),

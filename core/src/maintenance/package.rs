@@ -271,16 +271,49 @@ impl Bundle {
     }
 }
 
+fn signed_inventory(dir: &Path, id: Option<&str>) -> Result<Manifest> {
+    let raw = read(&dir.join(META), MAX_META)
+        .map_err(|_| "Список файлов release.json недоступен. Распакуй комплект целиком.")?;
+    if id.is_some_and(|h| h != digest(&raw)) {
+        return Err(CHANGED.into());
+    }
+    let sig = read(&dir.join(SIG), MAX_SIG).map_err(|_| SIGNATURE)?;
+    inspect(update_key(), &raw, &sig)
+}
+
+// Older launchers kept downloaded slots even after their versions left
+// the rollback journal. Only read their signed metadata for display. This
+// is never an authorization to run a slot: check_slot still checks every file.
+pub(super) fn archived_versions(versions: &Path) -> Vec<String> {
+    if ensure_real(versions).is_err() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(versions) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let id = name.to_str()?;
+            if !hash_ok(id) || !entry.file_type().ok()?.is_dir() {
+                return None;
+            }
+            let dir = entry.path();
+            ensure_real(&dir).ok()?;
+            let manifest = signed_inventory(&dir, Some(id)).ok()?;
+            Some(manifest.version)
+        })
+        .collect()
+}
+
 fn inventory(
     dir: &Path,
     version: &str,
     id: Option<&str>,
 ) -> Result<Vec<String>> {
-    let raw = read(&dir.join(META), MAX_META)
-        .map_err(|_| "Список файлов release.json недоступен. Распакуй комплект целиком.")?;
-    let sig = read(&dir.join(SIG), MAX_SIG).map_err(|_| SIGNATURE)?;
-    let m = inspect(update_key(), &raw, &sig)?;
-    if version != m.version || id.is_some_and(|h| h != digest(&raw)) {
+    let m = signed_inventory(dir, id)?;
+    if version != m.version {
         return Err(CHANGED.into());
     }
     let mut changed = Vec::new();

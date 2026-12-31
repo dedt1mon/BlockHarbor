@@ -31,7 +31,12 @@
     try { localStorage.setItem(key, JSON.stringify({icons,width})); } catch { /* Session only. */ }
   }
   restore();
-  new ResizeObserver(() => split.setAttribute("aria-valuenow", side.offsetWidth)).observe(side);
+  new ResizeObserver(() => {
+    // At fractional Windows scales a 1px border can be narrower in CSS pixels.
+    const border = getComputedStyle(side).borderInlineEndWidth;
+    split.setAttribute("aria-valuenow", side.offsetWidth);
+    split.style.setProperty("--rail-border", border);
+  }).observe(side);
   const direction = () => document.documentElement.dir === "rtl" ? -1 : 1;
   const clamp = n => Math.max(compact, Math.min(full, Math.round(n)));
   // Touch hit testing can choose a nearby control. Only the painted grip

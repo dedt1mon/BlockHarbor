@@ -100,12 +100,12 @@ html[data-layout=classic] #deletedBuilds .build-pick {cursor:default;padding:0;m
     /* Reserve exactly the height of the native rows, including a short
        last block. The popup width and five-row cap are still set by pickers.css.
        A focused block must be available immediately after a keyboard jump. */
-    #editor.classic-create .pair select:open > .version-block {
+    #editor.classic-create .pair select:open .version-block {
       display:block;
       content-visibility:auto;
       contain-intrinsic-block-size:calc(var(--version-count) * var(--picker-step))
     }
-    #editor.classic-create .pair select:open > .version-block:focus-within {content-visibility:visible}
+    #editor.classic-create .pair select:open .version-block:focus-within {content-visibility:visible}
   }
   #editor.classic-create #game option {font-variant-numeric:tabular-nums}
   #editor.classic-create #game option::after {

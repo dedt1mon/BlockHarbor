@@ -20,6 +20,14 @@
     max-height:calc(12px + var(--picker-rows,5) * var(--picker-step));
     scroll-padding:0;
     scrollbar-gutter:auto;
+  }
+  /* Keep the native popup and its six-pixel borders. The inner scroller
+     inherits the same transparent track and 9px scrollbar as every page. */
+  select:not([multiple]) > .picker-list {
+    max-height:calc(var(--picker-rows,5) * var(--picker-step));
+    min-width:0;
+    overflow:hidden auto;
+    overscroll-behavior:contain;
     scroll-snap-type:y mandatory;
   }
   select:not([multiple]) option {

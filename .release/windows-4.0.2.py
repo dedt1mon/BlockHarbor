@@ -106,7 +106,15 @@ if not live:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
-    app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]=f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}"
+    # Keep the test instance independent of the runner's default Edge profile
+    # and GPU. Only the launcher child receives these WebView2 overrides.
+    web_data = root / "bh402-webview"
+    web_data.mkdir()
+    app_env["WEBVIEW2_USER_DATA_FOLDER"] = str(web_data)
+    app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1 "
+        "--disable-gpu --disable-backgrounding-occluded-windows"
+    )
     mods=source/"instances"/ids[0]/"mods"
     for i in range(40):
         with zipfile.ZipFile(mods/f"sample{i}.jar","w") as archive:
@@ -139,19 +147,55 @@ if not live:
     from r402_bulk import MEASURE, SETTLE
     from playwright.sync_api import sync_playwright,expect
     with sync_playwright() as pw:
-        browser = None
-        for attempt in range(40):
+        # Wait for the loopback endpoint before handing it to Playwright.
+        # Distinguish a missing WebView from an actual CDP protocol error.
+        from http.client import HTTPConnection, HTTPException
+        from urllib.parse import urlsplit
+        deadline = time.monotonic() + 40
+        while True:
+            conn = HTTPConnection("127.0.0.1", port, timeout=2)
             try:
-                browser=pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}",timeout=2500)
+                conn.request("GET", "/json/version")
+                reply = conn.getresponse()
+                if reply.status != 200:
+                    raise HTTPException(f"WebView2 returned {reply.status}")
+                info = json.loads(reply.read())
                 break
-            except Exception:
-                time.sleep(.5)
-        assert browser,"No WebView2 test endpoint on the disposable runner"
-        for attempt in range(70):
-            page=next((p for ctx in browser.contexts for p in ctx.pages if p.url.startswith("http://tauri.localhost/")),None)
-            if page: break
-            time.sleep(.3)
-        assert page,"WebView2 app page missing"
+            except (OSError, HTTPException) as e:
+                if time.monotonic() >= deadline:
+                    print("WebView profile initialized:", any(web_data.iterdir()), flush=True)
+                    subprocess.run(["powershell.exe","-NoProfile","-Command",
+                        "Get-Process BlockHarbor,msedgewebview2 -ErrorAction SilentlyContinue | "
+                        "Select-Object Id,ProcessName,MainWindowTitle,Responding,SessionId | Format-Table -AutoSize"])
+                    # A native error dialog can block creation of the first webview.
+                    import ctypes
+                    from ctypes import wintypes
+                    user = ctypes.WinDLL("user32")
+                    user.FindWindowW.restype = user.FindWindowExW.restype = wintypes.HWND
+                    dialog = user.FindWindowW("#32770", "BlockHarbor 4")
+                    if dialog:
+                        label = None
+                        while True:
+                            label = user.FindWindowExW(wintypes.HWND(dialog), wintypes.HWND(label), "Static", None)
+                            if not label:
+                                break
+                            message = ctypes.create_unicode_buffer(512)
+                            user.GetWindowTextW(wintypes.HWND(label), message, len(message))
+                            if message.value:
+                                print("Launcher dialog:", message.value, flush=True)
+                    raise RuntimeError("No WebView2 endpoint on the disposable runner") from e
+                time.sleep(.4)
+            finally:
+                conn.close()
+        ws = urlsplit(info["webSocketDebuggerUrl"])
+        assert ws.scheme == "ws" and ws.path.startswith("/devtools/browser/")
+        print("Connecting to installed WebView2:", info["Browser"], flush=True)
+        browser = pw.chromium.connect_over_cdp(f"ws://127.0.0.1:{port}{ws.path}", timeout=15000)
+        context = browser.contexts[0]
+        page = next((p for p in context.pages if p.url.startswith("http://tauri.localhost/")), None)
+        if page is None:
+            page = context.pages[0] if context.pages else context.wait_for_event("page", timeout=20000)
+            page.wait_for_url("http://tauri.localhost/**", timeout=20000)
         page.set_default_timeout(18000)
         q = page.locator
         q('aside [data-view="builds"]').click()

@@ -72,7 +72,7 @@ Invoke-LauncherButton '^(Сборки|Instances)$'
 Invoke-LauncherButton '^(Настройки|Settings) · Сборка 1$'
 Invoke-LauncherButton '^(Выбрать все|Select all)$'
 $toolbar = @(
-    Find-LauncherButton '^(Выбрано|selected) 41
+    Find-LauncherButton '^(Выбрано|selected) 41$'
     Find-LauncherButton '^(Выключить|Disable)$'
     Find-LauncherButton '^(Удалить|Delete)$'
 )
@@ -83,7 +83,19 @@ function Get-ModViewport {
     $visible = @()
     foreach ($item in (Get-LauncherButtons)) {
         $info = $item.Current
-        if ($info.Name -notmatch ' (sample\d+|m)\.jar {
+        if (!($info.Name -match ' (sample\d+|m)\.jar$')) { continue }
+        $file = $Matches[1]
+        if ($file -ne 'm') { [void]$seen.Add($file) }
+        $box = $info.BoundingRectangle
+        $center = $box.Y + $box.Height / 2
+        if (!$info.IsOffscreen -and !$box.IsEmpty -and $center -gt $barBottom -and $center -lt $rect.Bottom) {
+            $visible += [pscustomobject]@{ File = $file; Y = $box.Y; Node = $item }
+        }
+    }
+    if (!$visible.Count) { throw 'No mods visible in the viewport' }
+    return $visible
+}
+function Get-ToolbarState {
     foreach ($node in $toolbar) {
         $info = $node.Current
         if (!$info.IsEnabled -or !(Test-ButtonCenter $node)) { throw "Obscured or inactive: $($info.Name)" }

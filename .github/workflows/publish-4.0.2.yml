@@ -2,7 +2,7 @@ name: BlockHarbor 4.0.2 stable release
 on:
   push:
     branches: ['release/v4.0.2']
-    paths: ['.release/v4.0.2.json', '.release/*-4.0.2.py', '.github/workflows/publish-4.0.2.yml']
+    paths: ['.release/v4.0.2.json', '.release/*-4.0.2.py', '.release/scroll-4.0.2.ps1', '.github/workflows/publish-4.0.2.yml']
 permissions:
   contents: read
 concurrency: publish-blockharbor-v4-0-2
@@ -48,8 +48,14 @@ jobs:
           }
           if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
           Get-InstalledWebViewVersion
-      - name: Install WebView2 test driver
-        run: "python -m pip install --only-binary=:all: --disable-pip-version-check playwright==1.56.0"
+      - name: Test all seven inventories at four window and text sizes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: --disable-pip-version-check playwright==1.56.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROMIUM = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          python desktop/tests/r402_bulk.py
       - name: Test setup, two 3.0.1 profiles and scrolling in the installed launcher
         env:
           BH_RUNNER: ${{ runner.environment }}

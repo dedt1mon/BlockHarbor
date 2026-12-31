@@ -102,19 +102,8 @@ print("PASS Windows setup, registration, old EXE backup and 4.0.2 binary",flush=
 # settings never get these flags. Fixtures contain metadata only, no code.
 app_env = os.environ.copy()
 if not live:
-    import socket, zipfile
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1",0))
-        port=sock.getsockname()[1]
-    # Keep the test instance independent of the runner's default Edge profile
-    # and GPU. Only the launcher child receives these WebView2 overrides.
-    web_data = root / "bh402-webview"
-    web_data.mkdir()
-    app_env["WEBVIEW2_USER_DATA_FOLDER"] = str(web_data)
-    app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
-        f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1 "
-        "--disable-gpu --disable-backgrounding-occluded-windows"
-    )
+    import zipfile
+    app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--force-renderer-accessibility"
     mods=source/"instances"/ids[0]/"mods"
     for i in range(40):
         with zipfile.ZipFile(mods/f"sample{i}.jar","w") as archive:
@@ -142,82 +131,6 @@ assert (local/"BlockHarbor-4-Backups").is_dir()
 print("PASS old launch path, both profiles, two worlds, regions, options, mods, configs, resource packs, screenshots, player, RAM, season and source integrity",flush=True)
 
 if not live:
-    # Drive the installed launcher and its real Rust backend on the test fixture.
-    sys.path.insert(0,str(Path("desktop/tests").resolve()))
-    from r402_bulk import MEASURE, SETTLE
-    from playwright.sync_api import sync_playwright,expect
-    with sync_playwright() as pw:
-        # Wait for the loopback endpoint before handing it to Playwright.
-        # Distinguish a missing WebView from an actual CDP protocol error.
-        from http.client import HTTPConnection, HTTPException
-        from urllib.parse import urlsplit
-        deadline = time.monotonic() + 40
-        while True:
-            conn = HTTPConnection("127.0.0.1", port, timeout=2)
-            try:
-                conn.request("GET", "/json/version")
-                reply = conn.getresponse()
-                if reply.status != 200:
-                    raise HTTPException(f"WebView2 returned {reply.status}")
-                info = json.loads(reply.read())
-                break
-            except (OSError, HTTPException) as e:
-                if time.monotonic() >= deadline:
-                    print("WebView profile initialized:", any(web_data.iterdir()), flush=True)
-                    subprocess.run(["powershell.exe","-NoProfile","-Command",
-                        "Get-Process BlockHarbor,msedgewebview2 -ErrorAction SilentlyContinue | "
-                        "Select-Object Id,ProcessName,MainWindowTitle,Responding,SessionId | Format-Table -AutoSize"])
-                    # A native error dialog can block creation of the first webview.
-                    import ctypes
-                    from ctypes import wintypes
-                    user = ctypes.WinDLL("user32")
-                    user.FindWindowW.restype = user.FindWindowExW.restype = wintypes.HWND
-                    dialog = user.FindWindowW("#32770", "BlockHarbor 4")
-                    if dialog:
-                        label = None
-                        while True:
-                            label = user.FindWindowExW(wintypes.HWND(dialog), wintypes.HWND(label), "Static", None)
-                            if not label:
-                                break
-                            message = ctypes.create_unicode_buffer(512)
-                            user.GetWindowTextW(wintypes.HWND(label), message, len(message))
-                            if message.value:
-                                print("Launcher dialog:", message.value, flush=True)
-                    raise RuntimeError("No WebView2 endpoint on the disposable runner") from e
-                time.sleep(.4)
-            finally:
-                conn.close()
-        ws = urlsplit(info["webSocketDebuggerUrl"])
-        assert ws.scheme == "ws" and ws.path.startswith("/devtools/browser/")
-        print("Connecting to installed WebView2:", info["Browser"], flush=True)
-        browser = pw.chromium.connect_over_cdp(f"ws://127.0.0.1:{port}{ws.path}", timeout=15000)
-        context = browser.contexts[0]
-        page = next((p for p in context.pages if p.url.startswith("http://tauri.localhost/")), None)
-        if page is None:
-            page = context.pages[0] if context.pages else context.wait_for_event("page", timeout=20000)
-            page.wait_for_url("http://tauri.localhost/**", timeout=20000)
-        page.set_default_timeout(18000)
-        q = page.locator
-        q('aside [data-view="builds"]').click()
-        q(f'#library [data-profile="{ids[0]}"] .settings').click()
-        page.wait_for_function("() => document.querySelectorAll('#modRows > *').length >= 40")
-        all_items=q("#modAll")
-        all_items.click()
-        expect(q("#modDisable")).to_be_enabled()
-        page.evaluate(SETTLE)
-        initial=all_items.evaluate(MEASURE)
-        assert len(initial["rects"])>=3 and not initial["covered"], initial
-        box=q("#modRows").bounding_box()
-        assert box and box["height"]>40
-        page.mouse.move(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
-        for delta in [320,40000,-40000]:
-            page.mouse.wheel(0,delta)
-            page.wait_for_function("""delta => {
-                const list=document.querySelector('#modRows');
-                return delta<0 ? list.scrollTop<1 : delta===320 ? list.scrollTop>30 :
-                   list.scrollTop>0 && list.scrollTop + list.clientHeight >= list.scrollHeight - 1
-            }""",arg=delta)
-            page.evaluate(SETTLE)
-            assert all_items.evaluate(MEASURE)==initial, "Toolbar moved or became obscured"
-        expect(all_items).to_have_attribute("aria-pressed","true")
-        print("PASS Installed 4.0.2 in WebView2, 40 mod fixtures, selection and button positions invariant at middle, end and top",flush=True)
+    # Use the real Windows accessibility tree, wheel and on-screen hit testing.
+    subprocess.run(["pwsh", "-NoProfile", "-File", ".release/scroll-4.0.2.ps1"],
+                   check=True, timeout=150)

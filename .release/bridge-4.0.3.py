@@ -114,12 +114,23 @@ def wizard(executable):
     proc = subprocess.Popen([str(executable)], cwd=executable.parent)
     try:
         diagnostic = []
+        last_report = time.monotonic()
         for page in ("LanguagePrompt", "WelcomeBody", "DirectoryBody", "DesktopShortcut", "Completed", "Launch"):
             deadline = time.monotonic() + (130 if page == "Completed" else 45)
             labels = set() if page == "Completed" else {table[page].strip() for table in LANGS.values()}
             if page == "WelcomeBody":
                 labels.update(table["WelcomeTitle"].strip() for table in LANGS.values())
+            retried = False
+            last_report = time.monotonic()
             while time.monotonic() < deadline:
+                if time.monotonic() - last_report > 8:
+                    last_report = time.monotonic()
+                    for top in windows(proc.pid):
+                        try:
+                            info = [(classname(h), caption(h)[:160], bool(enabled(h))) for h in [top] + windows(proc.pid, top)]
+                            print("Waiting on", page, info[:24], flush=True)
+                        except RuntimeError:
+                            print("Waiting on transitioning wizard", flush=True)
                 assert proc.poll() is None, (page, proc.returncode)
                 advanced = False
                 for dialog in windows(proc.pid):
@@ -145,6 +156,12 @@ def wizard(executable):
                         assert any(Path(path) == INSTALL for path in paths), paths
                     elif page == "Completed":
                         if not any(cls == "msctls_progress32" for cls, _ in controls.values()):
+                            if (not retried and caption(ok) == "&Install" and
+                                    any(text == LANGS["English"]["DesktopShortcut"] for _, text in controls.values())
+                                    and deadline - time.monotonic() < 122):
+                                retried = True
+                                print("Shortcut page still active, click the enabled Install button", flush=True)
+                                message(ok, 0x00F5)
                             continue
                         # Standard NSIS installation status page. Wait for successful
                         # completion and use the enabled Next button before Finish.
@@ -159,6 +176,8 @@ def wizard(executable):
                             message(launch, 0x00F5)  # BM_CLICK
                         assert message(launch, 0x00F0) == 0
                     print(executable.name, page, caption(ok), flush=True)
+                    if page == "DesktopShortcut":
+                        time.sleep(1.0)
                     assert post(dialog, 0x0111, 1, ok)  # WM_COMMAND / IDOK / BN_CLICKED
                     advanced = True
                     time.sleep(.35)
@@ -265,6 +284,9 @@ def main():
         db.commit()
     launch(OLD)  # Ensure the installed prior version actually opens the seeded profile.
     verify_data()
+    # Allow Windows to release the WebView2 child processes from the previous window.
+    time.sleep(5)
+    print("Existing files", sorted(p.name for p in INSTALL.iterdir()), flush=True)
     before = digest(DB)
     wizard(NEW_SETUP)
     assert digest(DB) == before, "Setup rewrote the existing database"

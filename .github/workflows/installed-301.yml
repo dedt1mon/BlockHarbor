@@ -1,0 +1,22 @@
+name: Check installed Windows client 3.0.1 to 4.0.1
+on:
+  push:
+    branches: ['release/v4.0.1']
+    paths: ['.release/installed-301.py', '.github/workflows/installed-301.yml']
+permissions:
+  contents: read
+jobs:
+  installed:
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.0.1'
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run stock 3.0.1 in a fresh user profile and check the unattended upgrade to 4.0.1
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+          PYTHONUTF8: '1'
+          PYTHONUNBUFFERED: '1'
+        run: python .release/installed-301.py

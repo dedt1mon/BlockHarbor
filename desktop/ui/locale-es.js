@@ -1184,7 +1184,10 @@ BlockHarborLocales.register("es", {
     "Texto seleccionado",
     "Principales colaboradores",
     "Gracias por compartir ideas, hacer pruebas y ayudar a mejorar BlockHarbor.",
-    "El launcher descarga las versiones estables en segundo plano y verifica su firma. Se aplican al volver a abrirlo sin interrumpir tu partida.",
+    "El lanzador descarga actualizaciones estables en segundo plano y comprueba sus firmas. Se reinicia automáticamente cuando cierras el juego y terminan las demás tareas.",
+    "Descargando actualización",
+    "El historial de descargas está vacío.",
+    "No se pudo borrar el historial de descargas.",
     "Añadiremos mods compatibles para mejorar los FPS y reducir la carga al crear una instancia. El contenido depende de la versión y el cargador. Vanilla no necesita este paquete.",
     "Errores",
     "Arrastra el PNG de una skin sobre el personaje para probártela. Gira con el ratón o las flechas y ajusta el zoom con la rueda. Pulsa «Capa» para mostrar u ocultar la ropa exterior. Inicio restablece la vista.",
@@ -1276,9 +1279,9 @@ BlockHarborLocales.register("es", {
     "No se pudo aplicar el tema. Se ha conservado la configuración anterior.",
     "El tema ha cambiado. Vuelve a importar el archivo.",
     "No se puede leer la skin. Comprueba que sea un PNG estático válido de hasta 2048×2048.",
-    "Haz clic en el tirador fino del menú de BlockHarbor o arrástralo. Ya no aparecen sugerencias al pasar el cursor.",
-    "Los mods, shaders, paquetes de recursos y mapas comparten el mismo fondo. Las barras de desplazamiento ya no tienen flechas.",
-    "Quitamos los avisos de compatibilidad de colores. Las líneas de separación siguen visibles."
+    "BlockHarbor busca actualizaciones al iniciarse y cada cinco minutos mientras está abierto.",
+    "El lanzador descarga y verifica la actualización y se reinicia solo cuando finalizan las partidas y descargas.",
+    "Limpiar borra el historial de descargas. Las tareas en curso y los archivos se conservan."
   ],
   "coop": {
     "testing": "Probando el túnel…",

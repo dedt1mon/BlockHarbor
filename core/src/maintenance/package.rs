@@ -29,7 +29,7 @@ const PUBLIC_KEY: &str = include_str!("public.key");
 // Release and debug applications have no alternate update identity.
 fn update_key() -> &'static str {
     #[cfg(test)]
-    if super::tests::TRIAL.get().is_some() {
+    if super::tests::uses_fixture_key() {
         return include_str!("fixture.pub");
     }
     PUBLIC_KEY

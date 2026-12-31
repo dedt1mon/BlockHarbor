@@ -208,7 +208,7 @@ impl Manager {
     }
     /// Recheck availability *after* the folder picker returns. Block new
     /// game and download requests only during the copy and restart.
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub fn move_installation<T>(&self, task: impl FnOnce() -> Result<T>) -> Result<T> {
         const WAIT: &str = "Закрой Minecraft, выйди из лобби и дождись завершения загрузок.";
         let _exclusive = self.migration.gate.try_write().map_err(|_| WAIT)?;

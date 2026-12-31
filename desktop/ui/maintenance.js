@@ -4,7 +4,7 @@
 const Maintenance = (() => {
   const node = id => document.getElementById("maint" + id);
   const automatic = node("Automatic");
-  let activeTab = false, running = false, lock = "", error = "", state;
+  let activeTab = false, running = false, lock = "", state;
   function text(id, value) {
     const n = node(id);
     n.textContent = value || "";
@@ -18,22 +18,16 @@ const Maintenance = (() => {
     node("Content").hidden = !state;
 
     text("Status", !state && running ? "Читаем настройки обновлений…" : "");
-    // The transfer row already shows the pending version and restart timing.
-    const notice = state?.pending && state.notice === "Автообновление подготовлено. Новая версия откроется при следующем запуске."
-      ? "" : state?.notice === "Обновление применено." ? "Обновление установлено" : state?.notice;
-    text("Notice", !running && !error && notice);
   }
   async function send(action, fields = {}) {
     if ((lock && action!=="status") || running || !activeTab) return;
     running = true;
-    error = "";
     draw();
     try {
       state = await invoke("maintenance", {op: {action, ...fields}});
       ReleaseNews.sync(state);
     } catch (e) {
-      error = String(e?.message || e);
-      report(error);
+      report(String(e?.message || e));
     } finally {
       running = false;
       draw();
@@ -42,6 +36,7 @@ const Maintenance = (() => {
   function embed(slot) {
     if (activeTab === !!slot) return;
     activeTab = !!slot;
+    TransferHistory.embed(activeTab);
     if (!activeTab) return;
     if (!running) send("status");
     else draw();
@@ -67,7 +62,6 @@ const Maintenance = (() => {
     // A user preference change or an explicit tab read takes precedence.
     if (!activeTab || running || !next || JSON.stringify(state) === JSON.stringify(next)) return;
     state = next;
-    error = "";
     draw();
   }
   return {sync, embed, receive};

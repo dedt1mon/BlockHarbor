@@ -3,6 +3,39 @@ use super::*;
 use std::fs;
 
 impl Runtime {
+    /// The running launcher might itself be a managed version. Promote once
+    /// under the manager's exclusive gate, then hand off directly to the
+    /// authenticated slot. Normal startup will still verify it and require
+    /// the ready acknowledgement before clearing the attempt counter.
+    #[cfg(any(windows, test))]
+    pub(crate) fn restart_staged(&self, data: &Path, launch: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+        let root = data.join("updates");
+        let before = Ledger::read(&root)?;
+        let version = self.online_pending(data)?.ok_or(NO_NEW)?;
+        let pending = before.pending.as_ref().ok_or(NO_NEW)?;
+        let target = &pending.target;
+        if pending.rollback || version != target.version || !newer(&version, running_version()) {
+            return Err(STALE.into());
+        }
+        let id = target.id.as_deref().ok_or(STATE)?;
+        let dir = root.join("versions").join(id);
+        package::check_slot(&dir, &version, id)?;
+        if Ledger::read(&root)? != before {
+            return Err(STALE.into());
+        }
+        let mut next = before.clone();
+        next.transition(false, |slot| slot == target);
+        if next.active != *target || next.attempts != 1 {
+            return Err(STATE.into());
+        }
+        next.save(&root)?;
+        if let Err(error) = launch(&dir) {
+            before.save(&root)?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_idle(&mut self, data: &Path) -> Result<()> {
         if self.candidate.is_some() {
             return Ok(());
@@ -50,8 +83,8 @@ impl Ledger {
         }
     }
 
-    /// Only the original portable launcher may choose a new slot. Child
-    /// processes acknowledge a ready UI, but cannot redirect recursively.
+    /// Called by the original launcher at startup or by a fully initialized
+    /// process during idle handoff. A child never redirects during startup.
     fn transition(&mut self, busy: bool, valid: impl Fn(&Slot) -> bool) {
         let mut failure = None;
         let mut promoted = false;

@@ -16,6 +16,9 @@ fn example() -> Vec<u8> {
 // identities models the base/child boundary on this thread and nowhere else.
 const BASE: &str = "4.0.0-alpha.14";
 const CHILD: &str = "4.0.0-alpha.14.1";
+pub(super) fn uses_fixture_key() -> bool {
+    matches!(TRIAL.get(), Some(BASE | CHILD))
+}
 pub(super) fn trial<T>(version: &'static str, work: impl FnOnce() -> T) -> T {
     struct Reset(Option<&'static str>);
     impl Drop for Reset {
@@ -516,4 +519,72 @@ fn release_key_validates_distribution_and_update_and_rejects_prior_setup_key() {
     let mut bytes = fs::read(&path).unwrap();
     *bytes.last_mut().unwrap() ^= 1;
     assert!(Bundle::authenticated(&bytes).is_err());
+}
+
+#[test]
+#[ignore = "requires two exact signed stable releases"]
+fn automatic_restart_checks_every_file_and_recovers_failed_handoff() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("BlockHarbor-4");
+    let root = data.join("updates");
+    let from = |key| Bundle::from_path(&PathBuf::from(std::env::var_os(key).unwrap())).unwrap();
+    let old = from("BH_RESTART_PREVIOUS");
+    let new = from("BH_SETUP_FIXTURE");
+    assert_eq!(old.version, "4.0.5");
+    assert_eq!(new.version, CURRENT);
+    let runtime = Runtime::default();
+    let mut s = Ledger::new("4.0.4");
+    s.prepare(&root, &old).unwrap();
+    s.save(&root).unwrap();
+    trial("4.0.4", || {
+        assert!(startup::select(&root, temp.path(), false).unwrap().is_some());
+    });
+    trial("4.0.5", || {
+        Runtime::default().run(&data, Op::Ready {}, None).unwrap();
+    });
+    s = Ledger::read(&root).unwrap();
+    s.prepare(&root, &new).unwrap();
+    let target = s.pending.as_ref().unwrap().target.clone();
+    let dir = root.join("versions").join(target.id.as_ref().unwrap());
+    trial("4.0.5", || {
+        let refuse = || assert!(runtime.restart_staged(&data, |_| panic!("invalid launch")).is_err());
+        s.save(&root).unwrap();
+        refuse(); // picked manually, not automatic
+        s.automatic = false;
+        s.notice = Some(Notice::Staged);
+        s.save(&root).unwrap();
+        refuse();
+        s.automatic = true;
+        s.save(&root).unwrap();
+        let file = dir.join("steam_appid.txt");
+        let orig = fs::read(&file).unwrap();
+        fs::write(&file, b"bad").unwrap();
+        refuse();
+        fs::write(&file, orig).unwrap();
+        let worker = Manager::open(data.clone()).unwrap();
+        let read = worker.user_access().unwrap();
+        assert!(worker.restart_update(|_| panic!("busy")).is_err());
+        drop(read);
+        let failure = worker.restart_update(|path| {
+            assert_eq!(path, dir);
+            assert_eq!(Ledger::read(&root)?.active, target);
+            Err("no child".into())
+        });
+        assert_eq!(failure.unwrap_err(), "no child");
+        assert!(Ledger::read(&root).unwrap() == s);
+        worker.restart_update(|path| {
+            assert_eq!(path, dir);
+            Ok(())
+        }).unwrap();
+        assert!(worker.user_access().is_err());
+        assert!(worker.restart_update(|_| panic!("duplicate")).is_err());
+    });
+    let after = Ledger::read(&root).unwrap();
+    assert_eq!(after.active, target);
+    assert_eq!(after.attempts, 1);
+    assert!(after.pending.is_none());
+    assert_eq!(after.previous, Some(s.active));
+    assert!(startup::select(&root, &dir, false).unwrap().is_none());
+    Runtime::default().run(&data, Op::Ready {}, None).unwrap();
+    assert_eq!(Ledger::read(&root).unwrap().attempts, 0);
 }

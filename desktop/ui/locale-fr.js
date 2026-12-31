@@ -1184,7 +1184,10 @@ BlockHarborLocales.register("fr", {
     "Texte sélectionné",
     "Meilleurs contributeurs",
     "Merci pour vos idées, vos tests et votre aide pour améliorer BlockHarbor.",
-    "Le lanceur télécharge les versions stables en arrière-plan et vérifie leur signature. Elles s’appliquent au prochain démarrage sans interrompre ta partie.",
+    "Le lanceur télécharge les mises à jour stables en arrière-plan et vérifie leur signature. Il redémarre automatiquement une fois le jeu fermé et les autres tâches terminées.",
+    "Téléchargement de la mise à jour",
+    "L’historique des téléchargements est vide.",
+    "Impossible d’effacer l’historique des téléchargements.",
     "Les nouvelles instances reçoivent des mods compatibles pour améliorer les FPS et réduire la charge. Le choix dépend de la version et du chargeur. Vanilla n’en a pas besoin.",
     "Erreurs",
     "Glisse le fichier PNG d’un skin sur le personnage pour l’essayer. Fais pivoter le modèle avec la souris ou les flèches et zoome avec la molette. « Couche » affiche ou masque les vêtements du dessus. La touche Début réinitialise la vue.",
@@ -1276,9 +1279,9 @@ BlockHarborLocales.register("fr", {
     "Impossible d’appliquer le thème. Tes réglages précédents sont conservés.",
     "Le thème a changé. Importe à nouveau le fichier.",
     "Impossible de lire le skin. Vérifie que le PNG est valide, fixe et limité à 2048×2048.",
-    "Clique sur la fine poignée au bord du menu BlockHarbor ou fais-la glisser. Les infobulles ont été retirées.",
-    "Mods, shaders, packs de ressources et cartes partagent le même fond. Les barres de défilement ont perdu leurs flèches.",
-    "Les messages de compatibilité colorés ont été retirés des listes. Les lignes de séparation restent visibles."
+    "BlockHarbor recherche les mises à jour au démarrage puis toutes les cinq minutes.",
+    "Le lanceur télécharge et vérifie la mise à jour, puis redémarre tout seul une fois les jeux et téléchargements terminés.",
+    "Effacer vide l’historique des téléchargements. Les tâches en cours et les fichiers sont conservés."
   ],
   "coop": {
     "testing": "Test du tunnel…",

@@ -1184,7 +1184,10 @@ BlockHarborLocales.register("pt-BR", {
     "Texto selecionado",
     "Principais colaboradores",
     "Agradecemos pelas ideias, pelos testes e pela ajuda para melhorar o BlockHarbor.",
-    "O launcher baixa versões estáveis em segundo plano e verifica a assinatura. A atualização entra em vigor ao reabrir o launcher, sem interromper o jogo.",
+    "O inicializador baixa as atualizações estáveis em segundo plano e verifica as assinaturas. Ele reinicia automaticamente quando você fecha o jogo e as outras tarefas terminam.",
+    "Baixando atualização",
+    "O histórico de downloads está vazio.",
+    "Não foi possível limpar o histórico de downloads.",
     "Novas instâncias recebem mods compatíveis para aumentar o FPS e reduzir a carga. A seleção depende da versão e do carregador. O Vanilla dispensa o pacote.",
     "Erros",
     "Arraste o PNG de uma skin para o personagem para experimentá-la. Gire com o mouse ou as setas e ajuste o zoom com a roda do mouse. Clique em Camada para mostrar ou ocultar a roupa de cima. Home restaura a visualização.",
@@ -1276,9 +1279,9 @@ BlockHarborLocales.register("pt-BR", {
     "Não foi possível aplicar o tema. As configurações anteriores foram mantidas.",
     "O tema mudou. Importe o arquivo novamente.",
     "Não foi possível ler a skin. Confira se é um PNG estático válido de até 2048×2048.",
-    "Clique na alça fina na borda do menu do BlockHarbor ou arraste-a. Removemos as dicas do menu.",
-    "Mods, shaders, pacotes de recursos e mapas usam o mesmo fundo. As barras de rolagem não têm mais setas.",
-    "As listas mantêm os separadores finos sem os avisos coloridos de compatibilidade."
+    "O BlockHarbor procura atualizações ao iniciar e a cada cinco minutos enquanto está aberto.",
+    "O launcher baixa e verifica a atualização e reinicia sozinho quando os jogos e downloads terminam.",
+    "Limpar apaga o histórico de downloads. Os arquivos e as tarefas em andamento são mantidos."
   ],
   "coop": {
     "testing": "Testando o túnel…",

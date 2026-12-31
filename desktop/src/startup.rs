@@ -120,10 +120,17 @@ static UI: OnceLock<u64> = OnceLock::new();
 static VISIBLE: OnceLock<u64> = OnceLock::new();
 static WINDOW: visible::Visibility = visible::Visibility::new();
 
+fn update_event(window: &tauri::WebviewWindow, name: &str, version: &str) {
+    let detail = serde_json::json!({ "version": version });
+    let _ = window.eval(format!(
+        "window.dispatchEvent(new CustomEvent('bh-update-{name}',{{detail:{detail}}}))"
+    ));
+}
+
 /// Only the successful initialization path sends maintenance.ready. Its IPC
 /// and desk.ready are asynchronous and can arrive in either order. Wait on
 /// the blocking pool before taking the service lock. Allow for the 8 s fallback.
-pub fn confirm(service: Arc<Manager>) -> Result<serde_json::Value> {
+pub fn confirm(service: Arc<Manager>, window: tauri::WebviewWindow) -> Result<serde_json::Value> {
     WINDOW
         .confirm(
             std::time::Duration::from_secs(12),
@@ -134,7 +141,11 @@ pub fn confirm(service: Arc<Manager>) -> Result<serde_json::Value> {
             || {
                 let service = Arc::clone(&service);
                 tauri::async_runtime::spawn_blocking(move || {
-                    service.observe_desktop();
+                    let other = window.clone();
+                    service.observe_updates(
+                        move |version| update_event(&window, "start", version),
+                        move |version| update_event(&other, "ready", version),
+                    );
                     crate::system::relocation::finish();
                 });
             },

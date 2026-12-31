@@ -1184,7 +1184,10 @@ BlockHarborLocales.register("pl", {
     "Zaznaczony tekst",
     "Najaktywniejsi współtwórcy",
     "Dziękujemy za pomysły, testy i pomoc w rozwijaniu BlockHarbor.",
-    "Launcher pobiera stabilne aktualizacje w tle i sprawdza ich podpisy. Nowa wersja uruchomi się przy następnym otwarciu launchera bez przerywania gry.",
+    "Launcher pobiera stabilne aktualizacje w tle i sprawdza ich podpisy. Uruchomi się ponownie automatycznie po zamknięciu gry i zakończeniu pozostałych zadań.",
+    "Pobieranie aktualizacji",
+    "Historia pobierania jest pusta.",
+    "Nie udało się wyczyścić historii pobierania.",
     "Nowe instancje otrzymają zgodne mody poprawiające FPS i zmniejszające obciążenie. Dobór zależy od wersji i programu ładującego. Vanilla nie korzysta z tego pakietu.",
     "Błędy",
     "Przeciągnij plik PNG ze skórką na postać, aby ją przymierzyć. Obracaj postać myszą lub strzałkami, a kółkiem zmieniaj powiększenie. Kliknij „Warstwa”, by ukryć lub pokazać wierzchnią odzież. Klawisz Home przywraca widok początkowy.",
@@ -1276,9 +1279,9 @@ BlockHarborLocales.register("pl", {
     "Nie udało się zastosować motywu. Zachowano poprzednie ustawienia.",
     "Motyw się zmienił. Zaimportuj plik ponownie.",
     "Nie można odczytać skórki. Sprawdź, czy to poprawny statyczny PNG do 2048×2048.",
-    "Kliknij lub przeciągnij wąski uchwyt przy krawędzi menu BlockHarbor. Usunęliśmy dymki z podpowiedziami.",
-    "Mody, shadery, paczki zasobów i mapy mają wspólne tło. Paski przewijania nie mają już strzałek.",
-    "Usunęliśmy z list kolorowe komunikaty o zgodności. Cienkie linie nadal oddzielają wiersze."
+    "BlockHarbor sprawdza aktualizacje przy uruchomieniu i co pięć minut podczas pracy.",
+    "Program pobiera i weryfikuje aktualizację. Po zakończeniu gier i pobierania uruchamia się ponownie.",
+    "Wyczyść usuwa historię pobierania. Aktywne zadania i pobrane pliki pozostają bez zmian."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

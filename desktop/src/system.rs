@@ -57,6 +57,7 @@ pub enum Op {
     Fonts {},
     InstallationDirectory {},
     ChangeDirectory {},
+    RestartUpdate {},
     Installed {},
     Uninstall {},
     Telegram {},
@@ -274,6 +275,9 @@ pub fn perform(
         }
         Op::ChangeDirectory {} => {
             return relocation::change(&window, &worker).map(|v| json!(v));
+        }
+        Op::RestartUpdate {} => {
+            return relocation::restart(&window, &worker).map(|v| json!(v));
         }
         Op::InstallationDirectory {} => {
             if let Some(w) = wizard() {

@@ -380,7 +380,7 @@ pub struct Manager {
     game_windows: Mutex<session::slots::Book>,
     compatibility_lock: Mutex<()>,
     maintenance: Mutex<crate::maintenance::Runtime>,
-    updater: OnceLock<std::thread::Thread>,
+    updater: OnceLock<std::sync::mpsc::SyncSender<()>>,
     coop: Mutex<coop::Rooms>,
     invite_chat: Mutex<std::collections::BTreeMap<String, std::sync::Weak<coop::chat::Channel>>>,
     wardrobe: Mutex<()>,
@@ -969,6 +969,19 @@ impl Manager {
 }
 
 impl Manager {
+    /// The window has flushed its preferences. Recheck native activity after
+    /// acquiring the same exclusive gate used to move an installation.
+    #[cfg(any(windows, test))]
+    pub fn restart_update(&self, launch: impl FnOnce(&std::path::Path) -> Result<()>) -> Result<()> {
+        self.move_installation(|| {
+            if session::unfinished(&self.data)? {
+                return Err("Дождись завершения игры.".into());
+            }
+            let runtime = self.maintenance.try_lock().map_err(|_| "Обновление занято.")?;
+            runtime.restart_staged(&self.data, launch)
+        })
+    }
+
     pub fn maintenance(&self, op: crate::maintenance::Op) -> Result<serde_json::Value> {
         use crate::maintenance::Op;
         let mut runtime = self
@@ -996,7 +1009,7 @@ impl Manager {
         drop(runtime);
         if notify {
             if let Some(worker) = self.updater.get() {
-                worker.unpark();
+                let _ = worker.try_send(());
             }
         }
         Ok(result)

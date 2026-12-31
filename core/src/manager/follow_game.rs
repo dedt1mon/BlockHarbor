@@ -50,12 +50,15 @@ fn remaining_game<T>(
         .find_map(&mut probe)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 impl super::Manager {
     pub fn tray_profile(&self) -> Option<String> {
         tray_profile(&self.job()).map(str::to_owned)
     }
+}
 
+#[cfg(windows)]
+impl super::Manager {
     /// A pending Steam response must never block a Windows close event.
     pub fn try_close_steam(&self) -> Option<bool> {
         let mut bridge = match self.coop.try_lock() {

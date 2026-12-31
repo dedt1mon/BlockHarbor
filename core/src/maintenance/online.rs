@@ -2,8 +2,8 @@
 //! a signing key, an install path or a command. Authenticate before unzipping.
 use super::*;
 use crate::NetworkMode;
-use reqwest::{redirect::Policy, Client, StatusCode};
-use std::time::Duration;
+use reqwest::{header, redirect::Policy, Client, StatusCode};
+use std::time::{Duration, Instant, SystemTime};
 use url::Url;
 
 const PREFIX: &str = "/dedt1mon/BlockHarbor/releases/";
@@ -72,43 +72,167 @@ fn allowed(url: &Url) -> bool {
         }
 }
 
-async fn get(client: &Client, url: &str, limit: u64) -> Result<Vec<u8>> {
-    let mut res = client.get(url).send().await.map_err(|_| NETWORK)?;
-    if res.status() != StatusCode::OK || !allowed(res.url()) ||
-       res.content_length().is_some_and(|n| n > limit) { return Err(NETWORK.into()); }
-    let mut data = Vec::with_capacity(res.content_length().unwrap_or(0) as usize);
-    while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
-        if chunk.len() > limit as usize - data.len() { return Err(BAD.into()); }
-        data.extend_from_slice(&chunk);
+type Validator = (header::HeaderName, header::HeaderValue);
+
+fn validator(headers: &header::HeaderMap) -> Option<Validator> {
+    for (key, request) in [
+        (header::ETAG, header::IF_NONE_MATCH),
+        (header::LAST_MODIFIED, header::IF_MODIFIED_SINCE),
+    ] {
+        if let Some(value) = headers.get(key).filter(|v| (1..=512).contains(&v.len()) && v.as_bytes() != b"*") {
+            return Some((request, value.clone()));
+        }
     }
-    Ok(data)
+    None
 }
 
-async fn attempt(direct: bool, current: &str) -> Result<Option<Bundle>> {
+// GitHub may supply either a delay, an HTTP date or a UTC reset timestamp.
+// Bound unreasonable values and never retry a throttled request via a proxy fallback.
+fn rate_limit(status: StatusCode, headers: &header::HeaderMap, now: u64) -> Option<Duration> {
+    if status.is_success() || status == StatusCode::NOT_MODIFIED {
+        return None;
+    }
+    let value = |name: &str| headers.get(name)?.to_str().ok();
+    let retry = value("retry-after").and_then(|v| {
+        v.parse::<u64>().ok().or_else(|| {
+            let date = time::OffsetDateTime::parse(v, &time::format_description::well_known::Rfc2822).ok()?;
+            Some(u64::try_from(date.unix_timestamp()).ok()?.saturating_sub(now))
+        })
+    });
+    let reset = value("x-ratelimit-reset")
+        .and_then(|s| s.parse::<u64>().ok()).map(|s| s.saturating_sub(now));
+    if status != StatusCode::TOO_MANY_REQUESTS && status != StatusCode::FORBIDDEN && retry.is_none() {
+        return None;
+    }
+    Some(Duration::from_secs(retry.max(reset).unwrap_or(60).clamp(30, 86400)))
+}
+
+struct Response {
+    bytes: Vec<u8>,
+    validator: Option<Validator>,
+}
+
+async fn get(
+    direct: bool, url: &str, limit: u64, condition: Option<&Validator>, throttle: &mut Option<Instant>,
+) -> Result<Option<Response>> {
     let builder = Client::builder()
         .user_agent(concat!("BlockHarbor/",env!("CARGO_PKG_VERSION")))
         .https_only(true).min_tls_version(reqwest::tls::Version::TLS_1_2)
         .connect_timeout(Duration::from_secs(10)).read_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(300)).referer(false)
+        .timeout(Duration::from_secs(if url == INDEX { 30 } else { 300 })).referer(false)
         .redirect(Policy::custom(|a| {
             if a.previous().len() < 5 && allowed(a.url()) { a.follow() } else { a.stop() }
         }));
     let client = if direct { builder.no_proxy() } else { builder }.build().map_err(|_| NETWORK)?;
-    let Some((version, asset)) = offer(&get(&client, INDEX, LIMIT).await?, current)? else {return Ok(None)};
-    let url = format!("https://github.com{PREFIX}download/v{version}/{}",asset.name);
-    let bytes = get(&client, &url, asset.size).await?;
-    validate(&version, &asset, &bytes).map(Some)
+    let mut request = client.get(url);
+    if url == INDEX {
+        request = request.header(header::CACHE_CONTROL, "no-cache");
+        if let Some((name, value)) = condition {
+            request = request.header(name.clone(), value.clone());
+        }
+    }
+    let mut res = request.send().await.map_err(|_| NETWORK)?;
+    if !allowed(res.url()) { return Err(BAD.into()); }
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    if let Some(delay) = rate_limit(res.status(), res.headers(), now.as_secs()) {
+        *throttle = Some(Instant::now() + delay);
+        return Err(NETWORK.into());
+    }
+    if res.status() == StatusCode::NOT_MODIFIED && url == INDEX && condition.is_some() {
+        return Ok(None);
+    }
+    if res.status() != StatusCode::OK || res.content_length().is_some_and(|n| n > limit) {
+        return Err(BAD.into());
+    }
+    let validator = validator(res.headers());
+    let mut bytes = Vec::with_capacity(res.content_length().unwrap_or(0) as usize);
+    while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
+        if chunk.len() > limit as usize - bytes.len() { return Err(BAD.into()); }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(Response { bytes, validator }))
 }
 
-// Called only on the dedicated background thread, without any launcher locks.
-pub(crate) struct Download(Bundle);
-pub(crate) fn fetch(mode: NetworkMode) -> Result<Option<Download>> {
+// Called only on bh-update. No launcher mutex is held across HTTP or validation.
+fn request(
+    mode: NetworkMode, url: &str, limit: u64, condition: Option<&Validator>, throttle: &mut Option<Instant>,
+) -> Result<Option<Response>> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(disk)?;
-    let result = rt.block_on(attempt(mode == NetworkMode::Direct, running_version()));
+    let result = rt.block_on(get(mode == NetworkMode::Direct, url, limit, condition, throttle));
     match result {
-        Err(e) if e == NETWORK && mode == NetworkMode::Auto =>
-            rt.block_on(attempt(true, running_version())).map(|b| b.map(Download)),
-        other => other.map(|b| b.map(Download)),
+        Err(e) if e == NETWORK && mode == NetworkMode::Auto && throttle.is_none() =>
+            rt.block_on(get(true, url, limit, condition, throttle)),
+        other => other,
+    }
+}
+
+// Keep validators only together with a successfully parsed response. A 304
+// must not lose an offer that arrived during a game. After consuming it, a
+// failed transfer or a late opt-out must allow the same release to be retried.
+#[derive(Default)]
+pub(crate) struct Poll {
+    condition: Option<Validator>,
+    available: Option<(String, Asset)>,
+    next: Option<Instant>,
+    throttle: Option<Instant>,
+    failures: u8,
+}
+
+pub(crate) const INTERVAL: Duration = Duration::from_secs(300);
+pub(crate) struct Download(Bundle);
+
+impl Poll {
+    pub(crate) fn wake(&mut self) {
+        self.condition = None;
+        self.available = None;
+        self.next = self.throttle;
+    }
+
+    pub(crate) fn has_offer(&self) -> bool {
+        self.available.is_some()
+    }
+
+    pub(crate) fn delay(&self) -> Duration {
+        self.next.map(|n| n.saturating_duration_since(Instant::now())).unwrap_or_default()
+    }
+
+    pub(crate) fn failed(&mut self) -> Duration {
+        self.wake();
+        let retry = Duration::from_secs(30 << self.failures.min(5));
+        self.failures = self.failures.saturating_add(1);
+        self.next = self.throttle.max(Some(Instant::now() + retry));
+        self.delay()
+    }
+
+    fn accept(&mut self, response: Option<Response>, current: &str) -> Result<()> {
+        if let Some(r) = response {
+            self.available = offer(&r.bytes, current)?;
+            self.condition = r.validator;
+        } else if self.condition.is_none() {
+            return Err(BAD.into());
+        }
+        self.next = Some(Instant::now() + INTERVAL);
+        if self.available.is_none() {
+            self.failures = 0;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check(&mut self, mode: NetworkMode) -> Result<Option<&str>> {
+        if self.delay().is_zero() {
+            self.throttle = None;
+            let response = request(mode, INDEX, LIMIT, self.condition.as_ref(), &mut self.throttle)?;
+            self.accept(response, running_version())?;
+        }
+        Ok(self.available.as_ref().map(|(v, _)| v.as_str()))
+    }
+
+    pub(crate) fn download(&mut self, mode: NetworkMode) -> Result<Download> {
+        let (version, asset) = self.available.take().ok_or(STALE)?;
+        self.condition = None;
+        let url = format!("https://github.com{PREFIX}download/v{version}/{}", asset.name);
+        let response = request(mode, &url, asset.size, None, &mut self.throttle)?.ok_or(BAD)?;
+        validate(&version, &asset, &response.bytes).map(Download)
     }
 }
 
@@ -130,9 +254,18 @@ impl Runtime {
     pub(crate) fn online_enabled(&self, data: &Path) -> Result<bool> {
         Ok(self.eligible(data)?.is_some())
     }
+    pub(crate) fn online_pending(&self, data: &Path) -> Result<Option<String>> {
+        let s = Ledger::read(&data.join("updates"))?;
+        let Some(pending) = s.pending else { return Ok(None) };
+        Ok((self.candidate.is_none() && s.automatic && !pending.rollback && s.attempts == 0
+            && s.active.version == running_version()
+            && matches!(s.notice, Some(Notice::Staged | Notice::Deferred))
+            && stable(s.channel, &s.active.version) && stable(s.channel, &pending.target.version))
+            .then_some(pending.target.version))
+    }
     // Called after install, while the launcher is idle. Never overwrite the
     // ledger snapshot with one read before network I/O or a settings change.
-    pub(crate) fn commit_online(&self, data: &Path, download: &Installed) -> Result<()> {
+    pub(crate) fn commit_online(&self, data: &Path, download: &Installed) -> Result<Option<String>> {
         if let Some(mut s) = self.eligible(data)? {
             if !newer(&download.0.version, &s.active.version) {
                 return Err(NO_NEW.into());
@@ -140,8 +273,9 @@ impl Runtime {
             s.record_update(download.0.clone());
             s.notice = Some(Notice::Staged);
             s.save(&data.join("updates"))?;
+            return Ok(Some(download.0.version.clone()));
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -171,6 +305,57 @@ mod tests {
         assert!(validate("4.0.4",&a,bytes).is_err());
     }
     #[test]
+    fn conditional_checks_keep_busy_offers_and_retry_incomplete_downloads() {
+        let mut h = header::HeaderMap::new();
+        h.insert(header::LAST_MODIFIED, "Sat, 12 Jun 1993 13:25:19 GMT".parse().unwrap());
+        assert_eq!(validator(&h).unwrap().0, header::IF_MODIFIED_SINCE);
+        h.insert(header::ETAG, "W/\"v1\"".parse().unwrap());
+        assert_eq!(validator(&h).unwrap().0, header::IF_NONE_MATCH);
+        let response = || Some(Response {
+            bytes: serde_json::to_vec(&feed("4.0.6")).unwrap(),
+            validator: validator(&h),
+        });
+        let mut poll = Poll::default();
+        assert!(poll.accept(None, "4.0.5").is_err());
+        poll.accept(response(), "4.0.5").unwrap();
+        poll.accept(None, "4.0.5").unwrap();
+        assert_eq!(poll.available.as_ref().unwrap().0, "4.0.6");
+        assert_eq!(poll.condition, validator(&h));
+        assert!(poll.delay() > Duration::from_secs(295));
+        let broken = Response { bytes: vec![], validator: None };
+        assert!(poll.accept(Some(broken), "4.0.5").is_err());
+        assert_eq!(poll.condition, validator(&h));
+        assert!(poll.failed() > Duration::from_secs(25));
+        assert!(!poll.has_offer() && poll.condition.is_none());
+        poll.accept(response(), "4.0.6").unwrap();
+        poll.accept(None, "4.0.6").unwrap();
+        assert!(!poll.has_offer() && poll.condition.is_some());
+        poll.wake();
+        assert!(poll.condition.is_none() && poll.delay().is_zero());
+    }
+    #[test]
+    fn retries_are_bounded_and_preferences_do_not_bypass_github_limits() {
+        let mut h = header::HeaderMap::new();
+        let limited = StatusCode::TOO_MANY_REQUESTS;
+        assert_eq!(rate_limit(limited, &h, 0), Some(Duration::from_secs(60)));
+        h.insert(header::RETRY_AFTER, "Thu, 01 Jan 1970 00:02:00 GMT".parse().unwrap());
+        assert_eq!(rate_limit(limited, &h, 0), Some(Duration::from_secs(120)));
+        h.insert(header::RETRY_AFTER, "45".parse().unwrap());
+        assert_eq!(rate_limit(StatusCode::SERVICE_UNAVAILABLE, &h, 0), Some(Duration::from_secs(45)));
+        h.insert("x-ratelimit-reset", "850".parse().unwrap());
+        assert_eq!(rate_limit(StatusCode::FORBIDDEN, &h, 250), Some(Duration::from_secs(600)));
+        assert_eq!(rate_limit(StatusCode::OK, &h, 0), None);
+        h.insert(header::RETRY_AFTER, "999999".parse().unwrap());
+        assert_eq!(rate_limit(limited, &h, 0), Some(Duration::from_secs(86400)));
+        let mut poll = Poll::default();
+        poll.throttle = Some(Instant::now() + Duration::from_secs(600));
+        assert!(poll.failed() > Duration::from_secs(590));
+        poll.wake();
+        assert!(poll.delay() > Duration::from_secs(590));
+        for _ in 0..40 { poll.failed(); }
+        assert!((950..=960).contains(&poll.delay().as_secs()));
+    }
+    #[test]
     fn redirects_stay_on_official_https_hosts() {
         for u in [INDEX,"https://github.com/dedt1mon/BlockHarbor/releases/download/v4.0.4/BlockHarbor-update.json",
                   "https://release-assets.githubusercontent.com/github-production-release-asset/a?ticket=b"] {
@@ -196,6 +381,28 @@ mod tests {
         s.previous=Some(Slot::base(CURRENT));
         s.pending=Some(Pending{target:Slot::base(CURRENT),rollback:true});
         assert!(!enabled(&s));
+        assert!(r.online_pending(data).unwrap().is_none());
+    }
+    #[test]
+    fn restart_only_automatic_staged_or_deferred_updates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let runtime = Runtime::default();
+        let mut s = Ledger::new(CURRENT);
+        s.record_update(Slot { version: "4.99.1".into(), id: Some("a".repeat(64)) });
+        let pending = |s: &Ledger| {
+            s.save(&tmp.path().join("updates")).unwrap();
+            runtime.online_pending(tmp.path()).unwrap()
+        };
+        assert!(pending(&s).is_none());
+        for notice in [Notice::Staged, Notice::Deferred] {
+            s.notice = Some(notice);
+            assert_eq!(pending(&s).as_deref(), Some("4.99.1"));
+        }
+        s.automatic = false;
+        assert!(pending(&s).is_none());
+        s.automatic = true;
+        s.attempts = 1;
+        assert!(pending(&s).is_none());
     }
     #[test]
     #[ignore = "requires the exact release manifest and signed package"]
@@ -204,7 +411,7 @@ mod tests {
         let index = std::fs::read(path("BH_MANIFEST_FIXTURE")).unwrap();
         let mut bytes = std::fs::read(path("BH_SETUP_FIXTURE")).unwrap();
         assert!(offer(&index, CURRENT).unwrap().is_none());
-        let base = "4.0.4";
+        let base = "4.0.5";
         let (version, mut asset) = offer(&index, base).unwrap().unwrap();
         assert_eq!(version, CURRENT);
         assert!(validate("4.1.0", &asset, &bytes).is_err());
@@ -226,11 +433,12 @@ mod tests {
         s.automatic = false;
         s.save(&root).unwrap();
         super::super::tests::trial(base, || {
-            runtime.commit_online(data, &installed).unwrap();
+            assert!(runtime.commit_online(data, &installed).unwrap().is_none());
             assert!(Ledger::read(&root).unwrap().pending.is_none());
             s.automatic = true;
             s.save(&root).unwrap();
-            runtime.commit_online(data, &installed).unwrap();
+            assert_eq!(runtime.commit_online(data, &installed).unwrap().as_deref(), Some(CURRENT));
+            assert_eq!(runtime.online_pending(data).unwrap().as_deref(), Some(CURRENT));
             let saved = Ledger::read(&root).unwrap();
             assert_eq!(saved.active, Slot::base(base));
             assert_eq!(saved.pending.as_ref().unwrap().target, installed.0);

@@ -150,12 +150,13 @@ async fn storage(
 #[tauri::command]
 async fn maintenance(
     backend: Backend<'_>,
+    window: tauri::WebviewWindow,
     op: bh_core::maintenance::Op,
 ) -> Result<serde_json::Value> {
     let worker = backend.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if matches!(&op, bh_core::maintenance::Op::Ready {}) {
-            return startup::confirm(worker);
+            return startup::confirm(worker, window);
         }
         let _read = worker.user_access()?;
         worker.maintenance(op)
@@ -498,7 +499,7 @@ fn open(app: &AppHandle, setup_language: Option<&str>) -> tauri::Result<()> {
     };
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .window_classname(system::LAUNCHER_CLASS)
-        .title("BlockHarbor 4.0.5")
+        .title("BlockHarbor 4.0.6")
         .inner_size(w, h)
         .min_inner_size(w.min(680.), h.min(440.))
         .center()

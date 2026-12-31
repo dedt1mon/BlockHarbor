@@ -1184,7 +1184,10 @@ BlockHarborLocales.register("en", {
     "Selected text",
     "Top contributors",
     "Thank you for sharing ideas, testing and helping improve BlockHarbor.",
-    "The launcher downloads stable updates in the background and checks their signatures. Updates take effect on the next launch without interrupting your game.",
+    "The launcher downloads stable updates in the background and verifies their signatures. It restarts automatically once you close the game and other tasks finish.",
+    "Downloading update",
+    "Your download history is empty.",
+    "Couldn’t clear download history.",
     "New instances get compatible mods to improve FPS and reduce load. The selection depends on the version and loader. Vanilla skips this pack.",
     "Errors",
     "Drop a skin PNG onto the character to try it on. Drag or use the arrow keys to rotate and scroll to zoom. Select Layer to hide or show outer clothing. Press Home to reset the view.",
@@ -1276,9 +1279,9 @@ BlockHarborLocales.register("en", {
     "Could not apply the theme. Your previous settings are unchanged.",
     "The theme has changed. Import the file again.",
     "Cannot read the skin. Check that it is a valid static PNG up to 2048×2048.",
-    "Click or drag the slim handle at the edge of the BlockHarbor sidebar. Menu tooltips are gone.",
-    "Mods, shaders, resource packs and maps now share a background. Scrollbars no longer have arrows.",
-    "Lists keep their thin dividers without the colored compatibility messages."
+    "BlockHarbor checks for updates at startup and every five minutes while open.",
+    "The launcher downloads and verifies the update, then restarts automatically when games and downloads finish.",
+    "Clear removes download history. Active tasks and downloaded files stay in place."
   ],
   "coop": {
     "testing": "Testing tunnel…",

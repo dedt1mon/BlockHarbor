@@ -738,95 +738,134 @@ impl Manager {
         !job.playing && !job.running && !self.bridge().in_room()
     }
     fn check_local_update(&self) -> Result<bool> {
-        let Ok(_read) = self.user_access() else {
-            return Ok(false);
-        };
-        // Match the maintenance command's lock order. Leave manual selections
-        // alone and retry on the next poll if a game, download or room is busy.
-        let Ok(mut runtime) = self.maintenance.try_lock() else {
-            return Ok(false);
-        };
-        let Ok(progress) = self.job.try_lock() else {
-            return Ok(false);
-        };
-        if progress.playing || progress.running || self.bridge().in_room() {
-            return Ok(false);
-        }
-        runtime.check_idle(&self.data)?;
-        Ok(true)
+        Ok(self.with_update_idle(|runtime| runtime.check_idle(&self.data))?.is_some())
     }
-    // Access to migration, the updater, jobs and Steam is always acquired in
-    // this order. Never keep these guards across an HTTP request.
-    fn with_update_idle<T>(&self, f: impl FnOnce(&crate::maintenance::Runtime) -> Result<T>) -> Result<Option<T>> {
+    // Keep the same order as maintenance and never block a UI operation
+    // waiting on Steam. Only short journal transitions run under these guards.
+    fn with_update_idle<T>(
+        &self, f: impl FnOnce(&mut crate::maintenance::Runtime) -> Result<T>,
+    ) -> Result<Option<T>> {
         let Ok(_read) = self.user_access() else { return Ok(None) };
-        let Ok(runtime) = self.maintenance.try_lock() else { return Ok(None) };
+        let Ok(mut runtime) = self.maintenance.try_lock() else { return Ok(None) };
         let Ok(progress) = self.job.try_lock() else { return Ok(None) };
-        if progress.playing || progress.running || self.bridge().in_room() { return Ok(None) }
-        f(&runtime).map(Some)
+        if progress.playing || progress.running { return Ok(None); }
+        let Ok(rooms) = self.coop.try_lock() else { return Ok(None) };
+        if rooms.in_room() { return Ok(None); }
+        drop(rooms);
+        f(&mut runtime).map(Some)
     }
+
     fn check_online_update(
         &self,
+        poll: &mut crate::maintenance::online::Poll,
         cached: &mut Option<crate::maintenance::online::Installed>,
-    ) -> Result<bool> {
-        if cached.is_none() {
-            let Some(mode) = self.with_update_idle(|r| {
-                if r.online_enabled(&self.data)? {
-                    crate::auth::network(&self.data).map(Some)
-                } else {
-                    Ok(None)
-                }
-            })? else { return Ok(false) };
-            let Some(mode) = mode else { return Ok(true) };
-            let Some(download) = crate::maintenance::online::fetch(mode)? else {
-                return Ok(true);
-            };
-            // Write the immutable directory without holding the job mutex.
-            // An unreferenced directory is never a boot target.
-            let _read = self.user_access()?;
-            {
-                let runtime = self.maintenance.lock().map_err(|_| WRITE_ERROR)?;
-                if !runtime.online_enabled(&self.data)? {
-                    return Ok(true);
-                }
+        downloading: &dyn Fn(&str),
+        ready: &dyn Fn(&str),
+    ) -> Result<Duration> {
+        use crate::maintenance::online::INTERVAL;
+        const RETRY_IDLE: Duration = Duration::from_secs(5);
+        let idle = self.check_local_update()?;
+        let (pending, enabled) = {
+            let Ok(_read) = self.user_access() else { return Ok(RETRY_IDLE) };
+            let Ok(runtime) = self.maintenance.try_lock() else { return Ok(RETRY_IDLE) };
+            (runtime.online_pending(&self.data)?, runtime.online_enabled(&self.data)?)
+        };
+        if !enabled {
+            if cached.take().is_some() { downloading(""); }
+            poll.wake();
+            if let Some(version) = pending {
+                // The desktop rechecks idleness under its exclusive gate. Retry
+                // if an operation started between this snapshot and handoff.
+                if idle { ready(&version); }
+                return Ok(RETRY_IDLE);
             }
+            return Ok(INTERVAL);
+        }
+        if cached.is_none() {
+            // Even during play the small feed can be checked. A cached offer
+            // waits without issuing another request on every idle retry.
+            if !poll.delay().is_zero() {
+                if !poll.has_offer() { return Ok(poll.delay()); }
+                if !idle { return Ok(RETRY_IDLE); }
+            }
+            let mode = {
+                let Ok(_read) = self.user_access() else { return Ok(RETRY_IDLE) };
+                crate::auth::network(&self.data)?
+            };
+            let Some(version) = poll.check(mode)? else { return Ok(poll.delay()) };
+            if self.with_update_idle(|r| r.online_enabled(&self.data))? != Some(true) {
+                return Ok(RETRY_IDLE);
+            }
+            downloading(version);
+            let download = poll.download(mode)?;
+            let _read = self.user_access()?;
+            let enabled = self.maintenance.lock().map_err(|_| WRITE_ERROR)?.online_enabled(&self.data)?;
+            if !enabled {
+                drop(_read);
+                downloading("");
+                poll.wake();
+                return Ok(INTERVAL);
+            }
+            // Extract only into the immutable, unreferenced version directory.
+            // A game started mid-transfer must delay activation, not cause a
+            // second download or keep an entire signed package in memory.
             *cached = Some(download.install(&self.data)?);
         }
-        let Some(download) = cached.as_ref() else { return Ok(false) };
-        let ready = self.with_update_idle(|r| r.commit_online(&self.data, download))?.is_some();
-        if ready {
+        if let Some(download) = cached.as_ref() {
+            let Some(staged) = self.with_update_idle(|r| r.commit_online(&self.data, download))?
+                else { return Ok(RETRY_IDLE) };
             *cached = None;
+            if let Some(version) = staged {
+                ready(&version);
+            } else {
+                downloading("");
+            }
         }
-        Ok(ready)
+        Ok(RETRY_IDLE)
     }
+
     pub fn observe_desktop(self: &Arc<Self>) {
+        self.observe_updates(|_| {}, |_| {});
+    }
+
+    /// Runs after the window has been acknowledged. Callbacks run on the
+    /// updater thread with no manager locks. An empty version clears a failed
+    /// download indication. The same ready version may be offered again.
+    pub fn observe_updates(
+        self: &Arc<Self>,
+        downloading: impl Fn(&str) + Send + 'static,
+        ready: impl Fn(&str) + Send + 'static,
+    ) {
         let weak = Arc::downgrade(self);
         let _ = std::thread::Builder::new()
             .name("bh-update".into())
             .spawn(move || {
-                let Some(manager) = weak.upgrade() else {return};
-                if manager.updater.set(std::thread::current()).is_err() {return}
+                use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+                let Some(manager) = weak.upgrade() else { return };
+                let (send, changes) = sync_channel(1);
+                if manager.updater.set(send).is_err() { return }
                 drop(manager);
-                // Started only after the actual window is visible and acknowledged.
+                let mut poll = crate::maintenance::online::Poll::default();
                 let mut cached = None;
-                let mut next = Instant::now();
-                let mut delay = Duration::from_secs(2);
+                // Let the webview finish mounting the notification listener.
+                let mut delay = Duration::from_millis(1200);
                 loop {
-                    let until = Instant::now() + delay;
-                    std::thread::park_timeout(delay);
-                    let Some(m) = weak.upgrade() else { break };
-                    let now = Instant::now();
-                    if now < until { next = now; }
-                    let local = m.check_local_update().unwrap_or(true);
-                    if local && now >= next {
-                        next = Instant::now() + Duration::from_secs(match m.check_online_update(&mut cached) {
-                            Ok(true) => 6 * 3600,
-                            Ok(false) => 30,
-                            Err(_) => 600,
-                        });
+                    // Coalesce preference changes, including those made while a
+                    // request was in flight. Never bypass GitHub's Retry-After.
+                    match changes.recv_timeout(delay) {
+                        Ok(()) => poll.wake(),
+                        Err(RecvTimeoutError::Timeout) => (),
+                        Err(RecvTimeoutError::Disconnected) => break,
                     }
-                    delay = if local {
-                        next.saturating_duration_since(Instant::now()).min(Duration::from_secs(600))
-                    } else { Duration::from_secs(30) };
+                    let Some(m) = weak.upgrade() else { break };
+                    delay = match m.check_online_update(&mut poll, &mut cached, &downloading, &ready) {
+                        Ok(delay) => delay,
+                        Err(_) => {
+                            cached = None;
+                            downloading("");
+                            poll.failed()
+                        }
+                    };
                 }
             });
     }
@@ -1291,6 +1330,67 @@ mod tests {
             json!({"kind":"client","client":"11111111-2222-4333-8444-555555555555"})
         )
         .is_err());
+    }
+    #[test]
+    fn update_preferences_queue_one_wakeup_even_during_a_request() {
+        use crate::maintenance::{Channel, Op as Maintenance};
+        let (_dir, m, _) = fixture();
+        let (send, changes) = std::sync::mpsc::sync_channel(1);
+        m.updater.set(send).unwrap();
+        for automatic in [false, true, false] {
+            m.maintenance(Maintenance::Settings { channel: Channel::Development, automatic }).unwrap();
+        }
+        assert!(changes.try_recv().is_ok());
+        assert!(changes.try_recv().is_err());
+        let mut poll = crate::maintenance::online::Poll::default();
+        let idle = m.check_online_update(
+            &mut poll, &mut None, &|_| panic!("disabled"), &|_| panic!("disabled"),
+        ).unwrap();
+        assert_eq!(idle, Duration::from_secs(300));
+        m.maintenance(Maintenance::Settings {
+            channel: Channel::Development, automatic: true,
+        }).unwrap();
+        assert!(changes.try_recv().is_ok());
+        poll.wake();
+        assert!(poll.delay().is_zero());
+    }
+    #[test]
+    fn automatic_handoff_waits_for_idle_and_invokes_callbacks_without_locks() {
+        use crate::maintenance::{online::Poll, CURRENT};
+        let (_dir, m, _) = fixture();
+        let state = json!({
+            "schema":1, "base":CURRENT, "channel":"development", "automatic":true,
+            "active":{"version":CURRENT, "id":null}, "previous":null, "attempts":0,
+            "pending":{"rollback":false, "target":{"version":"4.99.1", "id":"a".repeat(64)}},
+            "notice":"Staged"
+        });
+        crate::atomic_write(
+            &m.data.join("updates/state-400-v1.json"), &serde_json::to_vec(&state).unwrap(),
+        ).unwrap();
+        let ready = std::cell::Cell::new(0);
+        let mut poll = Poll::default();
+        let mut cached = None;
+        let mut tick = || m.check_online_update(
+            &mut poll,
+            &mut cached,
+            &|_| panic!("pending update should not be downloaded again"),
+            &|version| {
+                assert_eq!(version, "4.99.1");
+                assert!(m.job.try_lock().is_ok());
+                assert!(m.coop.try_lock().is_ok());
+                assert!(m.maintenance.try_lock().is_ok());
+                ready.set(ready.get() + 1);
+            },
+        ).unwrap();
+        m.job().playing = true;
+        assert_eq!(tick(), Duration::from_secs(5));
+        m.job().playing = false;
+        let room = m.coop.lock().unwrap();
+        assert_eq!(tick(), Duration::from_secs(5));
+        drop(room);
+        assert_eq!(ready.get(), 0);
+        tick();
+        assert_eq!(ready.get(), 1);
     }
     #[test]
     fn no_staging_while_running_and_no_implicit_opt_in() {

@@ -1184,7 +1184,10 @@ BlockHarborLocales.register("de", {
     "Markierter Text",
     "Aktivste Mitwirkende",
     "Danke für eure Ideen, Tests und eure Hilfe bei der Weiterentwicklung von BlockHarbor.",
-    "Der Launcher lädt stabile Updates im Hintergrund herunter und prüft ihre Signaturen. Updates werden beim nächsten Start aktiv, ohne dein Spiel zu unterbrechen.",
+    "Der Launcher lädt stabile Updates im Hintergrund herunter und prüft ihre Signaturen. Sobald das Spiel und alle anderen Aufgaben beendet sind, startet er automatisch neu.",
+    "Update wird heruntergeladen",
+    "Dein Downloadverlauf ist leer.",
+    "Der Downloadverlauf konnte nicht gelöscht werden.",
     "Neue Instanzen erhalten passende Mods für mehr FPS und weniger Systemlast. Die Auswahl hängt von Version und Modloader ab. Vanilla braucht das Paket nicht.",
     "Fehler",
     "Ziehe eine Skin-PNG auf die Figur, um sie anzuprobieren. Drehe die Figur mit der Maus oder den Pfeiltasten und zoome mit dem Mausrad. „Ebene“ blendet die Oberbekleidung ein oder aus. Pos1 setzt die Ansicht zurück.",
@@ -1276,9 +1279,9 @@ BlockHarborLocales.register("de", {
     "Das Design konnte nicht übernommen werden. Deine bisherigen Einstellungen bleiben erhalten.",
     "Das Design hat sich geändert. Importiere die Datei erneut.",
     "Der Skin muss eine gültige statische PNG-Datei bis 2048×2048 sein.",
-    "Klicke auf den schmalen Griff am Rand des BlockHarbor-Menüs oder ziehe ihn. Die Tooltips sind entfernt.",
-    "Mods, Shader, Ressourcenpakete und Karten haben denselben Hintergrund. Die Scrollleisten haben keine Pfeile mehr.",
-    "Die farbigen Kompatibilitätshinweise wurden aus den Listen entfernt. Feine Linien trennen die Einträge."
+    "BlockHarbor sucht beim Start und danach alle fünf Minuten nach Updates.",
+    "Der Launcher lädt das Update, prüft es und startet nach dem Ende aller Spiele und Downloads automatisch neu.",
+    "Leeren entfernt den Downloadverlauf. Aktive Aufgaben und Dateien bleiben erhalten."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

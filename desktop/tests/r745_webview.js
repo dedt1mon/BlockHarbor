@@ -116,7 +116,7 @@
       await wait(() => visible("#editor") && visible("#name"));
       next("create");
       const input = q("#name");
-      input.value = "4.0.5 WebView2";
+      input.value = "4.0.6 WebView2";
       input.dispatchEvent(new Event("input", {bubbles:true}));
       await click("#save");
       await wait(() => !visible("#editor") && q("#library").querySelectorAll(".build-row").length===2);
@@ -251,7 +251,7 @@
       next("notifications");
       await click("#alerts");
       await wait(() => visible("#inbox") && !visible("#alerts span"));
-      if (!q("#notices").textContent.includes("4.0.5")) throw Error("release");
+      if (!q("#notices").textContent.includes("4.0.6")) throw Error("release");
       q("#inbox").close();
       next("updates");
       await click("#settingsDownloadsTab");

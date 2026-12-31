@@ -197,7 +197,7 @@ fn probe_appearance(host: bool, channel: &mut TcpStream, worker: &mut Pipe, hd:&
             }
             if Instant::now() >= until {
                 return Err(format!(
-                    "Не подтверждены скин и плащ на этапе {}. Оба ПК должны использовать v4.0.5.",
+                    "Не подтверждены скин и плащ на этапе {}. Оба ПК должны использовать v4.0.6.",
                     step - 0x4f
                 ));
             }
@@ -307,7 +307,7 @@ impl Probe {
         let role = if self.host? { "host" } else { "guest" };
         // Never serialize the Steam reply, lobby codes, names or error details.
         let mut body = json!({
-            "build":"4.0.5", "test":"steam-dual", "role":role,
+            "build":"4.0.6", "test":"steam-dual", "role":role,
             "status":if ok && self.stage=="complete" && self.run.is_some() {"PASS"} else {"FAIL"},
             "stage":self.stage
         });
@@ -321,7 +321,7 @@ impl Probe {
 fn save_report(data: Value) -> Result<()> {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default().as_millis();
-    let name = format!("BlockHarbor-v4.0.5-Steam-{}-{stamp}.json", data["role"].as_str().ok_or(INVALID)?);
+    let name = format!("BlockHarbor-v4.0.6-Steam-{}-{stamp}.json", data["role"].as_str().ok_or(INVALID)?);
     let body = serde_json::to_vec_pretty(&data).map_err(|_| INVALID)?;
     let save = |path: std::path::PathBuf| -> io::Result<()> {
         let mut file = std::fs::File::create_new(&path)?;
@@ -336,7 +336,7 @@ fn save_report(data: Value) -> Result<()> {
 }
 
 fn test(probe: &mut Probe) -> Result<()> {
-    println!("BlockHarbor v4.0.5 · Проверка Steam на двух ПК");
+    println!("BlockHarbor v4.0.6 · Проверка Steam на двух ПК");
     println!("Закрой BlockHarbor на обоих ПК. На каждом открой Steam с отдельным аккаунтом. Добавьте друг друга в друзья.");
     println!(
         "Хост создаст два временных лобби для друзей Steam. Для обмена используются тестовые скины и плащи. Проверка не отправляет приглашений."
@@ -461,7 +461,7 @@ mod tests {
         p.host = Some(false);
         p.stage = "rejoin-a";
         let body = p.report(true).unwrap();
-        assert_eq!(body, json!({"build":"4.0.5","test":"steam-dual","role":"guest","status":"FAIL","stage":"rejoin-a"}));
+        assert_eq!(body, json!({"build":"4.0.6","test":"steam-dual","role":"guest","status":"FAIL","stage":"rejoin-a"}));
         p.stage = "complete";
         assert_eq!(p.report(true).unwrap()["status"], "FAIL");
         p.run = Some("d7501b80ede66abb61e736d9076ca82e".to_string());

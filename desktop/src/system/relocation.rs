@@ -33,6 +33,7 @@ static CLEAN: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
 const RESTART: &str = "Не удалось запустить новую копию. Старая установка сохранена.";
 const LOCATION: &str = "Не удалось обновить папку установки в Windows.";
 const OPTION: &str = "--bh-location-handoff";
+const UPDATE: &str = "--bh-update-handoff";
 const REG: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DedTimon.BlockHarbor.V4";
 
@@ -42,8 +43,9 @@ pub(crate) fn busy() -> bool {
 fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(Some(0)).collect()
 }
-fn event(pid: u32) -> Vec<u16> {
-    wide(format!(r"Local\BlockHarbor.V4.Move.{pid}"))
+fn event(pid: u32, option: &str) -> Vec<u16> {
+    let name = if option == UPDATE { "Update" } else { "Move" };
+    wide(format!(r"Local\BlockHarbor.V4.{name}.{pid}"))
 }
 fn key_paths(dir: &Path) -> [Vec<u16>; 3] {
     [
@@ -107,11 +109,11 @@ fn switch(old: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn spawn(dest: &Path) -> Result<()> {
+fn spawn(dest: &Path, option: &str) -> Result<()> {
     let pid = std::process::id();
     // SAFETY: a single use, non-inheritable event with a local name.
     let ready = unsafe {
-        let h = CreateEventW(null(), 1, 0, event(pid).as_ptr());
+        let h = CreateEventW(null(), 1, 0, event(pid, option).as_ptr());
         if h.is_null() {
             return Err(RESTART.into());
         }
@@ -124,7 +126,7 @@ fn spawn(dest: &Path) -> Result<()> {
     };
     let mut child = std::process::Command::new(dest.join(APP))
         .current_dir(dest)
-        .arg(OPTION)
+        .arg(option)
         .arg(pid.to_string())
         .spawn()
         .map_err(|_| RESTART)?;
@@ -145,6 +147,24 @@ fn spawn(dest: &Path) -> Result<()> {
         return Err(RESTART.into());
     }
     Ok(())
+}
+
+/// The new process stays at the entry point until the old one releases
+/// both the window and the data lock. An update never relocates the base.
+pub(super) fn restart(
+    window: &tauri::WebviewWindow,
+    worker: &bh_core::manager::Manager,
+) -> Result<bool> {
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return Ok(false);
+    }
+    if let Err(error) = worker.restart_update(|dir| spawn(dir, UPDATE)) {
+        BUSY.store(false, Ordering::Release);
+        return Err(error);
+    }
+    let _ = worker.try_close_steam();
+    window.app_handle().exit(0);
+    Ok(true)
 }
 
 pub(super) fn change(
@@ -179,7 +199,7 @@ pub(super) fn change(
         if installed {
             switch(source, &dest)?
         }
-        if let Err(error) = spawn(&dest) {
+        if let Err(error) = spawn(&dest, OPTION) {
             if installed && switch(&dest, source).is_err() {
                 copy.commit();
                 return Err("Не удалось восстановить запись Windows. Обе копии сохранены.".into());
@@ -223,13 +243,15 @@ fn parent_is(pid: u32) -> bool {
 
 pub(crate) fn continue_launch() -> bool {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(OsStr::new(OPTION)) {
-        return true;
-    }
+    let option = match args.next().as_deref().and_then(OsStr::to_str) {
+        Some(OPTION) => OPTION,
+        Some(UPDATE) => UPDATE,
+        _ => return true,
+    };
     let Some(pid) = args.next().and_then(|v| v.to_str()?.parse::<u32>().ok()) else {
         return false;
     };
-    if !parent_is(pid) {
+    if args.next().is_some() || !parent_is(pid) {
         return false;
     }
     // SAFETY: inspect just our verified parent. No path from an argument,
@@ -250,7 +272,7 @@ pub(crate) fn continue_launch() -> bool {
             return false;
         }
         let old = PathBuf::from(OsString::from_wide(&name[..len as usize]));
-        if old.file_name() != Some(OsStr::new(APP)) {
+        if option == OPTION && old.file_name() != Some(OsStr::new(APP)) {
             return false;
         }
         let Some(old) = old.parent() else {
@@ -265,13 +287,13 @@ pub(crate) fn continue_launch() -> bool {
         let Some(new) = new.parent() else {
             return false;
         };
-        let installed = install_files::wizard_exe(new).is_some();
+        let installed = option == OPTION && install_files::wizard_exe(new).is_some();
         if installed
             && (install_files::wizard_exe(old).is_none() || !wizard().is_some_and(|w| w.direct))
         {
             return false;
         }
-        let signal = OpenEventW(EVENT_MODIFY_STATE, 0, event(pid).as_ptr());
+        let signal = OpenEventW(EVENT_MODIFY_STATE, 0, event(pid, option).as_ptr());
         if signal.is_null() {
             return false;
         }

@@ -93,6 +93,34 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(windowMode, 55);
 });
 let closingWindow = false;
+let handingOff = false, updateStarted = -Infinity;
+window.addEventListener("bh-update-start", event => {
+  updateStarted = event.detail?.version ? performance.now() : -Infinity;
+});
+// The worker repeats ready until the handoff succeeds. Keep pending edits
+// and gameplay intact, even if they start while preferences are flushing.
+function mayRestart() {
+  return model && !closingWindow && !job && !pendingSelections && !pendingHome &&
+    !saving && !savingStarter && !playRequests.size && !editor.open &&
+    !document.querySelector("dialog[open]:not(#inbox):has(input,textarea,select)") &&
+    !document.activeElement?.matches('input:not([type]),input[type="text"],textarea,[contenteditable=true]');
+}
+window.addEventListener("bh-update-ready", async event => {
+  if (!window.__BH_DESK || !event.detail?.version || handingOff || !mayRestart()) return;
+  handingOff = true;
+  let accepted = false;
+  try {
+    const delay = updateStarted + 1800 - performance.now();
+    if (delay > 0) await new Promise(done => setTimeout(done, delay));
+    await sequence;
+    await finishSeason();
+    if (mayRestart() && !savingSeason && !publishingIcon) {
+      // No path, version or command comes from the webview.
+      accepted = await invoke("desk", {op:{kind:"restartUpdate"}}) === true;
+    }
+  } catch { /* A busy or unavailable native worker will retry later. */ }
+  finally { handingOff = accepted; }
+});
 $("#windowBar").onclick = async event => {
   const action = event.target.closest("[data-native-window]")?.dataset.nativeWindow;
   if (!action) return;

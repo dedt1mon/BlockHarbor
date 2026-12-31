@@ -52,20 +52,19 @@
 }
 .maint-result h3, #maintIntegrity { color: var(--panel-lime); }
 #maintEmbedded .maint-result > p { margin-top: 8px; color: var(--panel-text); }
-#maintEmbedded :is(#maintError,#maintStatus,#maintNotice,#maintNotes), #maintIntegrity li {
+#maintEmbedded :is(#maintError,#maintStatus,#maintNotes), #maintIntegrity li {
   overflow-wrap: anywhere;
   user-select: text;
   white-space: pre-wrap;
   unicode-bidi: plaintext;
 }
-#maintEmbedded :is(#maintError, #maintStatus, #maintNotice) {
+#maintEmbedded :is(#maintError, #maintStatus) {
   padding: 10px 12px;
   border-radius: var(--control-radius);
   background: var(--side);
   color: var(--text);
   margin-bottom: 12px;
 }
-#maintEmbedded #maintNotice { margin: 13px 0 0; }
 #maintEmbedded #maintError, #maintIntegrity.maint-failed { color: var(--panel-danger-text); }
 #maintIntegrity { margin-top: 12px; font-size: .92rem; user-select: text; }
 #maintChanged { padding-left: 21px; color: var(--panel-text); margin: 6px 0 0; }
@@ -148,7 +147,17 @@
 #maintEmbedded .maintenance-extras section {padding-top:16px}
 #maintEmbedded .maint-version svg {display:none}
 #transferPanel {margin-bottom:16px}
-#transferPanel .transfer-heading {align-items:center;flex-wrap:wrap}
+#transferPanel .transfer-heading {gap:12px}
+#transferPanel #clearTransfers {flex:0 0 auto;max-width:50%;min-width:0;overflow-wrap:anywhere}
+#transferList {max-block-size:clamp(120px,30vh,260px);overflow:auto;scrollbar-gutter:stable}
+#updateStart:not([hidden]) {
+  position:fixed;top:48px;inset-inline-end:16px;z-index:950;pointer-events:none;
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:calc(100vw - 32px);
+  border:1px solid var(--line);border-radius:var(--control-radius);padding:12px 16px;
+  color:var(--text);background:var(--card2);box-shadow:0 6px 20px #0003;overflow-wrap:anywhere;
+}
+#updateStart i {color:var(--lime)}
+#updateStart bdi {font-weight:650}
 #transferPanel h2 {font-size:1.18rem;margin:0}
 #transferPanel .btn {font-size:.87rem;flex-shrink:1;white-space:normal;max-width:100%;height:auto;min-height:var(--control-compact)}
 #transferPanel .transfer-history-actions {display:flex;flex-wrap:wrap;min-width:0}

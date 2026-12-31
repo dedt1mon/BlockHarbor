@@ -103,14 +103,14 @@ for _ in range(180):
         try:
             with contextlib.closing(sqlite3.connect((dest/db).as_uri()+"?mode=ro",uri=True,timeout=1)) as c:
                 prefs=dict(c.execute("select key,value from settings"))
-                profiles=set(c.execute("select id from profiles"))
+                profiles={row[0] for row in c.execute("select id from profiles")}
             if "bh4:stable3x:imported:v1" in prefs: break
         except sqlite3.Error:
             pass
     time.sleep(.5)
 else:
     raise RuntimeError("No migration marker, data roots: "+str((dest.exists(),(dest/db).exists(),(local/"BlockHarbor-4-Backups").exists())))
-assert profiles==set(ids)
+assert profiles==set(ids),profiles
 assert prefs["uiSeason"]=="winter" and "Fox_01" in prefs["bh4:player"] and "4096" in prefs["bh4:player"]
 assert digest(source/db)==original
 for rel,expected in files.items():

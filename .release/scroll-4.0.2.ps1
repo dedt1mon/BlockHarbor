@@ -48,7 +48,13 @@ function Find-LauncherButton([string]$pattern) {
 function Invoke-LauncherButton([string]$pattern) {
     $node = Find-LauncherButton $pattern
     Write-Host 'Opening' $node.Current.Name
-    $node.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    # aria-pressed buttons expose TogglePattern rather than InvokePattern.
+    $toggle = $null
+    if ($node.TryGetCurrentPattern([TogglePattern]::Pattern, [ref]$toggle)) {
+        $toggle.Toggle()
+    } else {
+        $node.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    }
     Start-Sleep -Milliseconds 450
 }
 function Test-ButtonCenter($node) {
@@ -71,7 +77,10 @@ $toolbar = @(
     Find-LauncherButton '^(Удалить|Delete)$'
 )
 $rows = @(Get-LauncherButtons | Where-Object { $_.Current.Name -match 'sample\d+\.jar$' })
-if ($rows.Count -ne 40) { throw "Expected 40 mod file controls, got $($rows.Count)" }
+if ($rows.Count -ne 40) {
+    Write-Host 'Mod controls:' ((Get-LauncherButtons | ForEach-Object { $_.Current.Name }) -join ' | ')
+    throw "Expected 40 mod file controls, got $($rows.Count)"
+}
 function Get-ToolbarState {
     foreach ($node in $toolbar) {
         $info = $node.Current
@@ -94,6 +103,7 @@ foreach ($ticks in @(-3, -120, 120)) {
     Start-Sleep -Milliseconds 1000
     $now = (Get-ToolbarState) -join ' | '
     Write-Host "Wheel $ticks - $now"
+    Write-Host 'First and last mod:' $rows[0].Current.BoundingRectangle $rows[-1].Current.BoundingRectangle
     if ($now -cne $expected) { throw 'Selected count or toolbar geometry changed' }
     if ($ticks -eq -3) {
         if ((Test-ButtonCenter $rows[0]) -and $rows[0].Current.BoundingRectangle.Y -ge $firstY) {

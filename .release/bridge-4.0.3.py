@@ -114,23 +114,12 @@ def wizard(executable):
     proc = subprocess.Popen([str(executable)], cwd=executable.parent)
     try:
         diagnostic = []
-        last_report = time.monotonic()
         for page in ("LanguagePrompt", "WelcomeBody", "DirectoryBody", "DesktopShortcut", "Completed", "Launch"):
             deadline = time.monotonic() + (130 if page == "Completed" else 45)
             labels = set() if page == "Completed" else {table[page].strip() for table in LANGS.values()}
             if page == "WelcomeBody":
                 labels.update(table["WelcomeTitle"].strip() for table in LANGS.values())
-            retried = False
-            last_report = time.monotonic()
             while time.monotonic() < deadline:
-                if time.monotonic() - last_report > 8:
-                    last_report = time.monotonic()
-                    for top in windows(proc.pid):
-                        try:
-                            info = [(classname(h), caption(h)[:160], bool(enabled(h))) for h in [top] + windows(proc.pid, top)]
-                            print("Waiting on", page, info[:24], flush=True)
-                        except RuntimeError:
-                            print("Waiting on transitioning wizard", flush=True)
                 assert proc.poll() is None, (page, proc.returncode)
                 advanced = False
                 for dialog in windows(proc.pid):
@@ -155,13 +144,9 @@ def wizard(executable):
                             continue
                         assert any(Path(path) == INSTALL for path in paths), paths
                     elif page == "Completed":
+                        if caption(ok) == "OK":
+                            raise RuntimeError(("Installer warning", diagnostic))
                         if not any(cls == "msctls_progress32" for cls, _ in controls.values()):
-                            if (not retried and caption(ok) == "&Install" and
-                                    any(text == LANGS["English"]["DesktopShortcut"] for _, text in controls.values())
-                                    and deadline - time.monotonic() < 122):
-                                retried = True
-                                print("Shortcut page still active, click the enabled Install button", flush=True)
-                                message(ok, 0x00F5)
                             continue
                         # Standard NSIS installation status page. Wait for successful
                         # completion and use the enabled Next button before Finish.
@@ -177,7 +162,7 @@ def wizard(executable):
                         assert message(launch, 0x00F0) == 0
                     print(executable.name, page, caption(ok), flush=True)
                     if page == "DesktopShortcut":
-                        time.sleep(1.0)
+                        time.sleep(.65)
                     assert post(dialog, 0x0111, 1, ok)  # WM_COMMAND / IDOK / BN_CLICKED
                     advanced = True
                     time.sleep(.35)
@@ -256,6 +241,40 @@ def verify_data():
         assert (INSTANCE / name).read_bytes() == value, name
 
 
+def desktop_link(version, start=False):
+    installed(version)
+    # Only follow the link after checking that it points to this exact verified
+    # installation, without parameters, on the fresh disposable Windows runner.
+    script = r"""
+    $ErrorActionPreference = 'Stop'
+    $shell = New-Object -ComObject WScript.Shell
+    $path = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'BlockHarbor 4.lnk'
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Desktop shortcut is missing' }
+    $link = $shell.CreateShortcut($path)
+    $target = Join-Path $env:LOCALAPPDATA 'Programs\BlockHarbor 4\BlockHarbor.exe'
+    if ($link.TargetPath -ne $target -or $link.Arguments) { throw 'Unexpected desktop shortcut' }
+    Write-Output "PASS desktop shortcut target, icon $($link.IconLocation)"
+    if ($env:VERIFY_LINK_START -ne 'yes') { exit 0 }
+    Start-Process -FilePath $path
+    for ($i=0; $i -lt 180; $i++) {
+      $p = Get-Process -Name BlockHarbor -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $target -and $_.MainWindowTitle -eq 'BlockHarbor 4.0.3' } |
+        Select-Object -First 1
+      if ($p) {
+        Start-Sleep -Seconds 2
+        if (!$p.CloseMainWindow() -or !$p.WaitForExit(40000) -or ($null -ne $p.ExitCode -and $p.ExitCode -ne 0)) { throw 'Desktop launch did not close normally' }
+        Write-Output "PASS launched and closed the upgraded 4.0.3 desktop via its shortcut"
+        exit 0
+      }
+      Start-Sleep -Milliseconds 350
+    }
+    throw 'No upgraded 4.0.3 window launched via the desktop shortcut'
+    """
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                   env={**os.environ, "VERIFY_LINK_START": "yes" if start else "no"},
+                   timeout=120, check=True)
+
+
 def main():
     assert not any(p.exists() for p in (DATA, LOCAL / "BlockHarbor", INSTALL, OLD_SETUP))
     try:
@@ -284,14 +303,13 @@ def main():
         db.commit()
     launch(OLD)  # Ensure the installed prior version actually opens the seeded profile.
     verify_data()
-    # Allow Windows to release the WebView2 child processes from the previous window.
-    time.sleep(5)
-    print("Existing files", sorted(p.name for p in INSTALL.iterdir()), flush=True)
+    time.sleep(3)  # Let WebView2 finish closing before the installer starts.
+    desktop_link(OLD)
     before = digest(DB)
     wizard(NEW_SETUP)
     assert digest(DB) == before, "Setup rewrote the existing database"
     verify_data()
-    launch("4.0.3")
+    desktop_link("4.0.3", start=True)
     verify_data()
     print(f"PASS {OLD} to 4.0.3 via setup wizard, same install directory, profile, season and",
           len(FILES), "fixture files preserved", flush=True)

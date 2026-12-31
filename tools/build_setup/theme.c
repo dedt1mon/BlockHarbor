@@ -93,12 +93,14 @@ static UINT textDirection(HWND window, HDC dc, LPCWSTR text) {
 
 static BOOL launcherIcon(LPCWSTR target, LPCWSTR icon) {
     if (!icon[0] || CompareStringOrdinal(target, -1, icon, -1, TRUE) == CSTR_EQUAL) return TRUE;
+    /* The executable is BlockHarbor.exe, but all installed ICO names
+     * start with BlockHarbor-4. Keep these in sync with seasonal.rs. */
     static const WCHAR *const suffixes[] = {
-        L".ico", L".winter.ico", L".spring.ico", L".summer.ico", L".autumn.ico"
+        L"-4.ico", L"-4.winter.ico", L"-4.spring.ico", L"-4.summer.ico", L"-4.autumn.ico"
     };
     WCHAR shared[2048];
     int stem = lstrlenW(target) - 4;
-    if (stem <= 0 || stem + (int)ARRAYSIZE(L".winter.ico") > (int)ARRAYSIZE(shared)) return FALSE;
+    if (stem <= 0 || stem + (int)ARRAYSIZE(L"-4.winter.ico") > (int)ARRAYSIZE(shared)) return FALSE;
     CopyMemory(shared, target, (size_t)stem * sizeof(WCHAR));
     for (size_t i = 0; i < ARRAYSIZE(suffixes); ++i) {
         CopyMemory(shared + stem, suffixes[i], (size_t)(lstrlenW(suffixes[i]) + 1) * sizeof(WCHAR));

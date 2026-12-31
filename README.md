@@ -1,8 +1,29 @@
-# BlockHarbor 3.0.1
+# BlockHarbor
+
+Бесплатный лаунчер Minecraft Java Edition без рекламы и платных функций. BlockHarbor помогает создавать сборки, подбирать Java и загрузчики, устанавливать доступные зависимости и играть с друзьями. Актуальная ветка 4.x использует Rust, Tauri и WebView2; поддерживает Windows 10 и 11 x64.
+
+**[⬇ Скачать актуальную стабильную версию для Windows x64](https://github.com/dedt1mon/BlockHarbor/releases/latest)** · [Все выпуски](https://github.com/dedt1mon/BlockHarbor/releases) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+
+## Актуальный выпуск и обновления
+
+- Новым игрокам: скачай установщик `BlockHarbor-Setup-*.exe` со страницы последнего стабильного выпуска.
+- Если установлена 4.0.0–4.0.2, закрой Minecraft и выйди из лаунчера через системный трей. Один раз установи [актуальную стабильную версию](https://github.com/dedt1mon/BlockHarbor/releases/latest) поверх текущей, не удаляя её.
+- Начиная с 4.0.3 совместимые обновления 4.x загружаются автоматически, если автообновления включены.
+- Для перехода с официальной 3.0.1 и обновления портативной версии следуй инструкции в описании актуального релиза. Перед обновлением сохрани резервную копию важных миров.
+
+[Инструкция по установке, обновлению и переносу данных](https://github.com/dedt1mon/BlockHarbor/releases/latest)
+
+---
+
+## Архив: ветка 3.x и предыдущие версии
+
+> Ниже сохранены историческое описание 3.0.1, документация и изменения прежних выпусков. Они не описывают текущее устройство и возможности 4.x. Для новой установки используй ссылку на актуальный стабильный выпуск выше.
+
+### BlockHarbor 3.0.1 (архив)
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft. Авторский e4steam и совместимые компоненты скинов автоматически подготавливаются для поддержанных сборок. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v3.0.1/BlockHarbor-Setup-3.0.1.exe)** · [Все файлы 3.0.1](https://github.com/dedt1mon/BlockHarbor/releases/tag/v3.0.1) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+[Старый установщик 3.0.1](https://github.com/dedt1mon/BlockHarbor/releases/download/v3.0.1/BlockHarbor-Setup-3.0.1.exe) · [Все файлы 3.0.1](https://github.com/dedt1mon/BlockHarbor/releases/tag/v3.0.1) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
 
 ## Что изменилось в 3.0.1
 

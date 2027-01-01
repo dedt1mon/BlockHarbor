@@ -44,6 +44,25 @@ fn staged_copy(src: &Path, dest: &Path) -> Result<tempfile::NamedTempFile> {
     Ok(file)
 }
 
+// The stock 3.0.1 installer owned the directory later used by v4. NSIS
+// redirects v4 to the separate publisher directory in exactly this case.
+// This path check never grants permission to replace a file by itself.
+pub(super) fn default_301_handoff(old: &Path, dest: &Path, local: &Path) -> Result<()> {
+    if old != local.join("Programs/BlockHarbor")
+        || dest != local.join("Programs/DedTimon/BlockHarbor")
+    {
+        return Err(PATH);
+    }
+    for marker in [super::ID, "release.json", "release.json.sig"] {
+        let path = old.join(marker);
+        ensure_real(&path).map_err(|_| PATH)?;
+        if path.try_exists().map_err(|_| PATH)? {
+            return Err(PATH);
+        }
+    }
+    Ok(())
+}
+
 pub fn prepare(old: &Path, dest: &Path, local: &Path, expected: (u64, &str)) -> Result<()> {
     if !old.is_absolute() || old.parent().is_none() || !local.is_absolute() {
         return Err(PATH);
@@ -58,17 +77,24 @@ pub fn prepare(old: &Path, dest: &Path, local: &Path, expected: (u64, &str)) -> 
     let exe = old.join(APP);
     checked(&exe, expected)?;
     let resolved = fs::canonicalize(old).map_err(|_| PATH)?;
+    let standard = local.join("Programs/BlockHarbor");
     for folder in [
         dest, &local.join("BlockHarbor-4"), &local.join("BlockHarbor"),
         &local.join("BlockHarbor-4-Backups"), &local.join("BlockHarbor-Development-D1"),
-        &local.join("BlockHarbor-Development-D1-Backups"), &local.join("Programs/BlockHarbor"),
+        &local.join("BlockHarbor-Development-D1-Backups"), &standard,
         &local.join("Programs/BlockHarbor 4"), &local.join("Programs/BlockHarbor Development"),
     ] {
         ensure_real(folder).map_err(|_| PATH)?;
-        if folder.try_exists().map_err(|_| PATH)?
-            && resolved.starts_with(fs::canonicalize(folder).map_err(|_| PATH)?)
-        {
-            return Err(PATH);
+        if folder.try_exists().map_err(|_| PATH)? {
+            let protected = fs::canonicalize(folder).map_err(|_| PATH)?;
+            if resolved.starts_with(&protected) {
+                // Both the preflight and the final handoff already verified
+                // the executable above. Never exempt children or aliases.
+                if folder != standard || resolved != protected || expected != V301 {
+                    return Err(PATH);
+                }
+                default_301_handoff(old, dest, local)?;
+            }
         }
     }
     // release 3.0.1 normally made this backup itself. Never replace a

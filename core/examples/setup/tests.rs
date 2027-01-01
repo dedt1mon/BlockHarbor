@@ -475,3 +475,68 @@ fn legacy_never_overwrites_a_program_within_either_data_tree() {
         assert_eq!(fs::read(&exe).unwrap(), b"test");
     }
 }
+
+#[test]
+fn legacy_default_location_is_only_for_the_exact_stock_handoff() {
+    use sha2::{Digest, Sha256};
+    let temp = tempdir().unwrap();
+    let local = temp.path();
+    let old = local.join("Programs/BlockHarbor");
+    let new = local.join("Programs/DedTimon/BlockHarbor");
+    fs::create_dir_all(&old).unwrap();
+    let exe = old.join(legacy::APP);
+    fs::write(&exe, b"test").unwrap();
+    fs::write(old.join("Uninstall.exe"), b"keep").unwrap();
+    assert_eq!(legacy::default_301_handoff(&old, &new, local), Ok(()));
+    assert_eq!(legacy::prepare(&old, &new, local, legacy::V301), Err(INVALID));
+    let digest = hex::encode(Sha256::digest(b"test"));
+    assert_eq!(legacy::prepare(&old, &new, local, (4, &digest)), Err(PATH));
+    for wrong in [old.clone(), old.join(DIR), local.join("Programs/Other/BlockHarbor")] {
+        assert_eq!(legacy::default_301_handoff(&old, &wrong, local), Err(PATH));
+    }
+    assert_eq!(legacy::default_301_handoff(&old.join("nested"), &new, local), Err(PATH));
+    for marker in [ID, "release.json", "release.json.sig"] {
+        fs::write(old.join(marker), b"keep").unwrap();
+        assert_eq!(legacy::default_301_handoff(&old, &new, local), Err(PATH));
+        fs::remove_file(old.join(marker)).unwrap();
+    }
+    assert_eq!(fs::read(&exe).unwrap(), b"test");
+    assert!(!local.join("BlockHarbor/updates/rollback/BlockHarbor-3.0.1.exe").exists());
+    assert!(!new.exists());
+}
+
+#[test]
+#[ignore = "set BH_V301_EXE to the official v3.0.1 BlockHarbor.exe"]
+fn legacy_stock_default_path_preserves_backup_and_switches_only_the_executable() {
+    let source = PathBuf::from(std::env::var_os("BH_V301_EXE").unwrap());
+    let temp = tempdir().unwrap();
+    let local = temp.path();
+    let old = local.join("Programs/BlockHarbor");
+    let new = local.join("Programs/DedTimon/BlockHarbor");
+    let exe = old.join(legacy::APP);
+    let backup = local.join("BlockHarbor/updates/rollback/BlockHarbor-3.0.1.exe");
+    let worker = local.join("worker.exe");
+    fs::create_dir_all(&old).unwrap();
+    fs::copy(&source, &exe).unwrap();
+    fs::write(old.join("Uninstall.exe"), b"keep").unwrap();
+    fs::write(&worker, b"forwarder").unwrap();
+    assert_eq!(legacy::prepare(&old, &old, local, legacy::V301), Err(PATH));
+    fs::write(old.join(ID), OWNED).unwrap();
+    assert_eq!(legacy::prepare(&old, &new, local, legacy::V301), Err(PATH));
+    assert!(!backup.exists());
+    fs::remove_file(old.join(ID)).unwrap();
+    legacy::prepare(&old, &new, local, legacy::V301).unwrap();
+    mock(&new);
+    for marker in ["release.json", "release.json.sig"] {
+        fs::write(new.join(marker), b"fixture").unwrap();
+    }
+    // A v4 marker added between the two installer phases must stop activation.
+    fs::write(old.join("release.json"), b"keep").unwrap();
+    assert_eq!(legacy::activate(&old, &new, local, &worker, legacy::V301), Err(PATH));
+    fs::remove_file(old.join("release.json")).unwrap();
+    legacy::activate(&old, &new, local, &worker, legacy::V301).unwrap();
+    assert_eq!(fs::read(&exe).unwrap(), b"forwarder");
+    assert_eq!(fs::read(old.join("Uninstall.exe")).unwrap(), b"keep");
+    assert_eq!(fs::read(new.join(legacy::APP)).unwrap(), b"v1");
+    assert!(fs::read(&backup).unwrap() == fs::read(&source).unwrap());
+}

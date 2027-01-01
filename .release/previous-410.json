@@ -1,0 +1,32 @@
+{
+  "BlockHarbor-4.1.0-Source.zip": {
+    "id": 985645708,
+    "size": 38057771,
+    "sha256": "f437fd781673054e8f2a9c4e8bf414695543734972f89355dc639f4693f2bc20"
+  },
+  "BlockHarbor-4.1.0-Win64.zip": {
+    "id": 985645714,
+    "size": 46786427,
+    "sha256": "b5a3394fd658877a442da8d9d5bfa4ab70c042a82a6fb463978f85b1d9ba0060"
+  },
+  "BlockHarbor-4.1.0.bhupdate": {
+    "id": 985645711,
+    "size": 46654720,
+    "sha256": "6dfdc6add87f1d21efc0d482a67bab6b7e56792f5f48dff1837339076dfbfdef"
+  },
+  "BlockHarbor-Setup-4.1.0.exe": {
+    "id": 985645710,
+    "size": 67736024,
+    "sha256": "fa212eaa68bd46a90953097f77e239215f80cfd54d35b5e33db64911ac2d4ebd"
+  },
+  "BlockHarbor-update.json": {
+    "id": 985645713,
+    "size": 461,
+    "sha256": "66135ac22a6e0538a6867af5d6a7c6dbb94561e05a599378d52ca6e6f182fe3b"
+  },
+  "SHA256SUMS.txt": {
+    "id": 985645759,
+    "size": 466,
+    "sha256": "2fd3a640604093dbfdef7857032a9c46f66d59dab8e6f3e3ebea1537d2303aa3"
+  }
+}

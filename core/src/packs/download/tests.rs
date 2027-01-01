@@ -59,7 +59,7 @@ fn validates_each_source_and_size_even_with_a_cached_file() {
         .is_err());
 }
 
-fn harness() -> (tempfile::TempDir, Downloader, TcpListener) {
+pub(in crate::packs) fn harness() -> (tempfile::TempDir, Downloader, TcpListener) {
     let root = tempfile::tempdir().unwrap();
     let mut downloader = Downloader::new(root.path(), NetworkMode::Direct, Arc::default()).unwrap();
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -75,7 +75,13 @@ fn harness() -> (tempfile::TempDir, Downloader, TcpListener) {
     (root, downloader, server)
 }
 
-fn request(server: &TcpListener, expected: &str) -> TcpStream {
+mod d7;
+
+pub(in crate::packs) fn request(server: &TcpListener, expected: &str) -> TcpStream {
+    request_headers(server, expected).0
+}
+
+fn request_headers(server: &TcpListener, expected: &str) -> (TcpStream, String) {
     let started = Instant::now();
     let socket = loop {
         match server.accept() {
@@ -104,7 +110,7 @@ fn request(server: &TcpListener, expected: &str) -> TcpStream {
     assert!(!headers.contains("authorization:"));
     assert!(!headers.contains("referer:"));
     assert!(!headers.contains("cookie:"));
-    socket
+    (socket, headers)
 }
 
 fn reply(server: &TcpListener, expected: &str, status: &str, extra: &str, data: &str) {

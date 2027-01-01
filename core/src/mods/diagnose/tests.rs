@@ -475,3 +475,35 @@ fn unavailable_index_still_binds_consent_to_the_file_set_and_rejects_races() {
         assert_ne!(fallback_report().fingerprint, before.fingerprint);
     });
 }
+
+#[test]
+fn villages_revamped_neoforge_catalog_gap_is_not_a_game_failure() {
+    fixture("neoforge", "26.1.2", |work, mods| {
+        let file = "villages-revamped-v2.8.jar";
+        let descriptor = r#"[[mods]]
+modId="villages_revamped"
+displayName="Villages Revamped"
+version="2.8"
+"#;
+        let path = mods.join(file);
+        archive(&path, &[("META-INF/neoforge.mods.toml", descriptor)]);
+        let mut row = Entry::inspect(&path, file.into(), work.p, &work.stop).unwrap();
+        assert!(row.error.is_none(), "{row:?}");
+        row.origin = Some(Version {
+            id: "VFixtures".into(),
+            project_id: "VillagesTest".into(),
+            game_versions: vec!["26.1.1".into()],
+            loaders: vec!["forge".into()],
+            ..Default::default()
+        });
+        assert!(analyze(std::slice::from_ref(&row), work).is_empty());
+        // Real loader declarations still win even when catalog tags are absent.
+        row.meta[0].deps.push(jar::Dep {
+            id: "minecraft".into(),
+            kind: "required".into(),
+            range: "[1.20.1]".into(),
+        });
+        let actual = analyze(&[row], work);
+        assert!(actual.iter().any(|f| f.hard() && f.detail.id == "game_version"));
+    });
+}

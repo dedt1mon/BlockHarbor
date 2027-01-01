@@ -25,7 +25,7 @@ window.HarborImages = (() => {
       measure(entry.target,rect ? {width:rect.inlineSize,height:rect.blockSize} : entry.contentRect);
     }
   });
-  const viewport=new IntersectionObserver(entries=>{
+  function intersections(entries) {
     for (const entry of entries) {
       const node=entry.target, record=watches.get(node);
       if (!record) continue;
@@ -39,20 +39,26 @@ window.HarborImages = (() => {
         record.size=0;
       }
     }
-  },{threshold:[0,0.001]});
-  function watch(node,callback) {
+  }
+  const viewport=new IntersectionObserver(intersections,{threshold:[0,0.001]});
+  // rootMargin alone does not reach inside an overflow:auto pane. New
+  // WebViews also support scrollMargin on each nested scrollport.
+  const ahead=new IntersectionObserver(intersections,{threshold:[0,0.001],
+    rootMargin:"180px 0px",scrollMargin:"180px 0px"});
+  function watch(node,callback,preload=false) {
+    const observer=preload ? ahead : viewport;
     const record={callback,size:0};
     watches.get(node)?.stop();
     record.stop=()=>{
       if (watches.get(node)!==record) return;
       watches.delete(node);
       visible.delete(node);
-      viewport.unobserve(node);
+      observer.unobserve(node);
       resize.unobserve(node);
       pending.delete(node);
     };
     watches.set(node,record);
-    viewport.observe(node);
+    observer.observe(node);
     return record.stop;
   }
   function remeasure() {
@@ -76,7 +82,19 @@ window.HarborImages = (() => {
     media.addEventListener('change',monitor);
   }
   listen();
-  window.addEventListener('resize',monitor);
+  let frame=0;
+  function layoutChanged() {
+    monitor();
+    if (!frame && !document.hidden) frame=requestAnimationFrame(()=>{
+      frame=0;
+      remeasure();
+    });
+  }
+  window.addEventListener('resize',layoutChanged);
+  // The split handle, sidebar and a wrapping toolbar can resize an inner
+  // list without the OS resizing the window. Coalesce across all containers.
+  const containers=new ResizeObserver(layoutChanged);
+  function observePane(node) { containers.observe(node); }
   window.addEventListener('focus',monitor);
   document.addEventListener("visibilitychange",()=>{
     if (document.hidden) {
@@ -107,5 +125,5 @@ window.HarborImages = (() => {
     } catch { return null; }
     finally { if (pending.get(node)===img) pending.delete(node); }
   }
-  return Object.freeze({watch,swap,tier,isVisible:node=>visible.has(node) && node.isConnected && !document.hidden});
+  return Object.freeze({watch,swap,tier,observePane,isVisible:node=>visible.has(node) && node.isConnected && !document.hidden});
 })();

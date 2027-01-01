@@ -21,8 +21,9 @@ impl ZipNames {
     // room for a future .disabled suffix, even with a long Unicode name.
     pub(crate) fn available(&self, file: &str) -> Result<String> {
         let stem = file.strip_suffix(".zip").ok_or("Нужен ZIP.")?;
-        for n in 1..=self.0.len() + 1 {
-            let suffix = if n == 1 {
+        // At the byte limit, truncation can make candidate 1 identical to 0.
+        for n in 0..=self.0.len() + 1 {
+            let suffix = if n == 0 {
                 ".zip".to_owned()
             } else {
                 format!(" ({n}).zip")
@@ -52,6 +53,15 @@ fn unicode_names_always_leave_room_to_disable() {
     used.reserve(&format!("{one}.disabled"));
     let two = used.available(&file).unwrap();
     assert_ne!(one, two);
-    assert!(two.ends_with(" (2).zip"));
+    assert!(two.ends_with(" (1).zip"));
     assert!(super::journal::valid(&format!("{two}.disabled")));
+}
+
+#[test]
+fn already_numbered_at_the_byte_limit_skips_the_repeated_candidate() {
+    let stem = "a".repeat(238);
+    let requested = format!("{stem} (1).zip");
+    let mut used = ZipNames::default();
+    used.reserve(&requested);
+    assert_eq!(used.available(&requested).unwrap(), format!("{stem} (2).zip"));
 }

@@ -38,11 +38,9 @@ html[data-layout=classic] #builds #buildBatch {gap:var(--action-gap);margin-bloc
 #builds #packHits .pack-hit,
 :is(#modHits,#visualHits,#dataHits) > [data-project] {padding:var(--card-inset)}
 #packHits .pack-head {gap:var(--space-3)}
-#packHits .pack-foot,
-:is(#modHits,#visualHits,#dataHits) .addon-versions {gap:var(--action-gap)}
+#packHits .pack-foot {gap:var(--action-gap)}
 #packPages {margin-top:var(--card-gap)}
 #packPages, .addon-catalog .mod-pages {gap:var(--action-gap);padding-block:0}
-:is(#modHits,#visualHits,#dataHits) .addon-versions .btn,
 .addon-catalog .addon-heading > .btn {min-height:var(--control-height)}
 :is(#modHits,#visualHits,#dataHits) .mod-options {align-items:stretch}
 
@@ -80,7 +78,7 @@ html[data-layout=classic] #builds #buildBatch {gap:var(--action-gap);margin-bloc
 /* Only the installed rows scroll. Let the actual headings, filters and batch
    controls size themselves, including wrapped translations and text scaling.
    The catalog pages and the full-size photo viewer own their own scrolling. */
-html[data-layout=classic] main:has(
+html[data-layout=classic] main:not([data-single-flow]):has(
   > #builds:not([hidden]) > #packLibrary:not([hidden]),
   > #mediaAlbum:not([hidden]) > #mediaListing:not([hidden]),
   > #mods:not([hidden]) > #modWorkspace:not([hidden]) > #modLocal:not([hidden]) > #modBatch:not([hidden]),

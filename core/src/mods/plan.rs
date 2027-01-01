@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{disk, ensure_real, Result};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,16 @@ use std::time::{Duration, Instant};
 const CAP: &str = "Слишком много новых зависимостей. Раздели установку на несколько шагов.";
 const COLLISION: &str = "Такое имя уже занято в сборке. Проверь файлы в папке mods.";
 
+// Only explicit user selections are additive. Repairs, dependencies,
+// starter packs and version updates keep their original reuse policy.
+#[derive(Clone, Copy)]
+enum Request<'a> {
+    Catalog(&'a str),
+    Dependency(&'a str, &'a str),
+    Batch,
+    Update,
+}
+
 pub(super) struct Draft<'a> {
     work: &'a Work<'a>,
     cache: &'a Cache,
@@ -22,6 +32,7 @@ pub(super) struct Draft<'a> {
     after: Vec<Entry>,
     dir: Option<tempfile::TempDir>,
     actions: Vec<Action>,
+    selected: BTreeSet<String>,
     changes: Vec<Value>,
     warnings: Vec<String>,
     optional: Vec<String>,
@@ -44,6 +55,7 @@ impl<'a> Draft<'a> {
             after: entries,
             dir: None,
             actions: vec![],
+            selected: BTreeSet::new(),
             changes: vec![],
             warnings: vec![],
             optional: vec![],
@@ -128,6 +140,35 @@ impl<'a> Draft<'a> {
             let name = format!("{stem}-bh-{}{extra}{suffix}", &sha[..12]);
             if journal::valid(&name) && !occupied(&name) {
                 return Ok(name);
+            }
+        }
+        Err(COLLISION.into())
+    }
+
+    // Reserve the enabled and disabled forms together. Leave room for
+    // ".disabled" and truncate only at a UTF-8 boundary on a long leaf.
+    fn copy_name(&self, requested: &str) -> Result<String> {
+        if !journal::valid(requested) || !requested.to_ascii_lowercase().ends_with(".jar") {
+            return Err(COLLISION.into());
+        }
+        let occupied = self.original.iter().chain(&self.after)
+            .map(|e| {
+                let name = e.file.to_lowercase();
+                name.strip_suffix(".disabled").unwrap_or(&name).to_owned()
+            })
+            .collect::<HashSet<_>>();
+        let (stem, ext) = requested.split_at(requested.len() - 4);
+        // A long stem already ending in " (1)" can make the unsuffixed
+        // candidate and a truncated numbered candidate the very same leaf.
+        for n in 0..=occupied.len() + 1 {
+            let suffix = if n == 0 { ext.to_owned() } else { format!(" ({n}){ext}") };
+            let mut end = stem.len().min(246 - suffix.len());
+            while !stem.is_char_boundary(end) {
+                end -= 1;
+            }
+            let candidate = format!("{}{}", &stem[..end], suffix);
+            if journal::valid(&candidate) && !occupied.contains(&candidate.to_lowercase()) {
+                return Ok(candidate);
             }
         }
         Err(COLLISION.into())
@@ -224,10 +265,11 @@ impl<'a> Draft<'a> {
         (self.work.stage)("Сверяем SHA-512 с Modrinth", 0, 0);
         let versions = match api.hashes(&hashes) {
             Ok(map) => map,
-            Err(e) => {
+            Err(_) => {
+                // Provenance is optional for local files. Never turn a
+                // cancelled request into a successful offline import.
                 check(&self.work.stop)?;
-                self.warnings.push(format!("Не удалось опознать часть файлов через Modrinth. Проверены локальные метаданные. {e}"));
-                return Ok(());
+                api.cached_identities(&hashes)
             }
         };
         for (sha, v) in &versions {
@@ -252,6 +294,7 @@ impl<'a> Draft<'a> {
         mut e: Entry,
         replacing: Option<&str>,
         why: &str,
+        selected: bool,
     ) -> Result<()> {
         if let Some(err) = &e.error {
             return Err(format!("{} · {err}", e.file));
@@ -259,12 +302,20 @@ impl<'a> Draft<'a> {
         if !e.enabled() {
             return Err("Ожидается файл с расширением .jar.".into());
         }
+        if selected && replacing.is_some() {
+            return Err(scan::CHANGED.into());
+        }
         if let Some(old) = replacing {
             let removed = self.take(old)?;
             self.change(&removed, "Заменить", "Предыдущий файл останется в корзине");
             self.actions.push(Action::Remove { name: removed.file });
         }
-        e.file = self.target_name(&e.file, &e.sha, true)?;
+        if selected {
+            e.file = self.copy_name(&e.file)?;
+            self.selected.insert(e.file.clone());
+        } else {
+            e.file = self.target_name(&e.file, &e.sha, true)?;
+        }
         if let Some(update) = self
             .updates
             .iter_mut()
@@ -272,7 +323,7 @@ impl<'a> Draft<'a> {
         {
             update.to = e.file.clone();
         }
-        if self.after.iter().any(|x| x.sha == e.sha) {
+        if !selected && self.after.iter().any(|x| x.sha == e.sha) {
             return Err("Этот JAR уже есть в сборке.".into());
         }
         self.change(&e, "Установить", why);
@@ -292,6 +343,10 @@ impl<'a> Draft<'a> {
                 e.origin.clone().map(|version| resolve::Installed {
                     file: e.file.clone(),
                     enabled: e.enabled(),
+                    verified_primary: e.error.is_none() && e.sha.len() == 128 && e.size > 0
+                        && resolve::primary(&version).is_some_and(|f| {
+                            f.size == e.size && f.sha512.eq_ignore_ascii_case(&e.sha)
+                        }),
                     version,
                 })
             })
@@ -342,14 +397,22 @@ impl<'a> Draft<'a> {
         if r.chosen.iter().filter(|c| c.replace.is_some()).count() != roots.len() {
             return Err("Для этого набора нужно обновить ещё один установленный мод. Выбери его в списке обновлений.".into());
         }
-        self.stage(&api, r, None, true)?;
+        self.stage(&api, r, Request::Update)?;
         self.fill(&api)
     }
 
     fn project(&mut self, api: &Api, id: &str, version: &str, why: Option<&str>) -> Result<()> {
         check(&self.work.stop)?;
         (self.work.stage)("Подбираем обязательные зависимости", 0, 0);
-        let installed = self.installed();
+        let mut installed = self.installed();
+        let request = if let Some(reason) = why {
+            Request::Dependency(id, reason)
+        } else {
+            // Resolve this one project as a fresh install. Keep all other
+            // installed projects visible to the dependency graph.
+            installed.retain(|item| item.version.project_id != id);
+            Request::Catalog(id)
+        };
         let manual_update = why.is_some()
             && version.is_empty()
             && installed
@@ -361,7 +424,7 @@ impl<'a> Draft<'a> {
             resolve::resolve
         };
         let r = solver(api, self.work, id, version, &installed, &self.after)?;
-        self.stage(api, r, why.map(|why| (id, why)), false)
+        self.stage(api, r, request)
     }
 
     fn check_replacement(&self, from: Option<&str>, next: &Entry) -> Result<()> {
@@ -442,12 +505,37 @@ impl<'a> Draft<'a> {
         &mut self,
         api: &Api,
         mut r: resolve::Resolution,
-        why: Option<(&str, &str)>,
-        roots: bool,
+        request: Request<'_>,
     ) -> Result<()> {
+        // A queued repeat can reach the writer after another install commits.
+        // Inspect even disabled and renamed JARs before staging any payload.
+        if let Request::Catalog(project) = request {
+            if r.chosen.iter().any(|c| c.version.project_id == project && self.after.iter().any(|e| {
+                e.size == c.file.size && e.sha.eq_ignore_ascii_case(&c.file.sha512)
+            })) {
+                return Err(super::CATALOG_INSTALLED.into());
+            }
+        }
+        let roots = matches!(request, Request::Update);
         let p = self.work.p;
         if self.update_channel.is_some() && !roots && r.chosen.iter().any(|c| c.replace.is_some()) {
             return Err("Зависимость требует замены установленного мода. Добавь его в обновление или проверь версии вручную.".into());
+        }
+        // A late descriptor can introduce a transitive pin after the first
+        // batch has already been staged. A replacement is valid only for
+        // an active, unchanged file in the original snapshot. Never replace
+        // another planned Add/Rename or the user's selected local release.
+        for name in r.chosen.iter().filter_map(|choice| choice.replace.as_ref()) {
+            let active = self.after.iter()
+                .find(|entry| entry.enabled() && entry.file == *name)
+                .ok_or(scan::CHANGED)?;
+            if !self.original.iter().any(|entry| {
+                entry.enabled() && entry.file == *name && entry.sha == active.sha
+            }) {
+                return Err(format!(
+                    "Конфликт зависимостей. Для «{name}» требуется другой выпуск. Выбери совместимые версии модов."
+                ));
+            }
         }
         for pick in r.graphics {
             if let Some(previous) = self
@@ -474,13 +562,20 @@ impl<'a> Draft<'a> {
         for (i, mut c) in r.chosen.into_iter().enumerate() {
             check(&self.work.stop)?;
             super::api::authors::annotate(&c.version, &c.file, &mut c.reason)?;
-            let reason = why
-                .filter(|(id, _)| *id == c.version.project_id)
-                .map_or(c.reason.as_str(), |(_, text)| text);
+            let selected = matches!(request, Request::Catalog(id) if id == c.version.project_id);
+            if selected && (c.enable.is_some() || c.replace.is_some()) {
+                return Err(scan::CHANGED.into());
+            }
+            let reason = match request {
+                Request::Dependency(id, text) if id == c.version.project_id => text,
+                _ => c.reason.as_str(),
+            };
             // A previous file may have no project record when the reverse
             // hash lookup is offline. A verified digest is stronger than a
             // filename and also recognises locally renamed dependencies.
-            if self.update_channel.is_none() && c.enable.is_none() && c.file.sha512.len() == 128 {
+            if !selected && self.update_channel.is_none()
+                && c.enable.is_none() && c.file.sha512.len() == 128
+            {
                 if let Some(existing) = self
                     .after
                     .iter_mut()
@@ -568,44 +663,7 @@ impl<'a> Draft<'a> {
             self.check_replacement(c.replace.as_deref(), &item)?;
             self.cache.remember(&item.sha, &c.version)?;
             item.origin = Some(c.version);
-            self.add(dest, item, c.replace.as_deref(), reason)?;
-        }
-        Ok(())
-    }
-
-    // A manually downloaded Sodium or Iris may not declare Fabric API as
-    // required. Include it as a companion only when a compatible file exists.
-    // An explicitly disabled or locally renamed API must not get a duplicate.
-    fn fabric_companion(&mut self, api: &Api) -> Result<()> {
-        use super::starter::{FABRIC_API, IRIS, SODIUM};
-        if self.work.p.loader != "fabric"
-            || self.after.iter().any(|e| {
-                e.has("fabric-api")
-                    || e.has("fabric")
-                    || e.origin
-                        .as_ref()
-                        .is_some_and(|v| v.project_id == FABRIC_API)
-            })
-            || !self.after.iter().any(|e| {
-                e.enabled()
-                    && e.origin
-                        .as_ref()
-                        .is_some_and(|v| matches!(v.project_id.as_str(), SODIUM | IRIS))
-                    && !self
-                        .original
-                        .iter()
-                        .any(|old| old.enabled() && old.sha == e.sha)
-            })
-        {
-            return Ok(());
-        }
-        let game = &self.work.p.version;
-        if api.versions(FABRIC_API, game, "fabric")?.iter().any(|v| {
-            v.project_id == FABRIC_API
-                && v.version_type != "alpha"
-                && resolve::eligible(v, game, "fabric")
-        }) {
-            self.project(api, FABRIC_API, "", Some("Библиотека Fabric API"))?;
+            self.add(dest, item, c.replace.as_deref(), reason, selected)?;
         }
         Ok(())
     }
@@ -636,7 +694,6 @@ impl<'a> Draft<'a> {
             return Err("Проект не подходит для установки на клиент Minecraft.".into());
         }
         self.project(&api, project, version, None)?;
-        self.fabric_companion(&api)?;
         self.fill(&api)
     }
 
@@ -646,13 +703,12 @@ impl<'a> Draft<'a> {
         let mut ar = crate::packs::archive::Archive::open_with_stop(path, &self.work.stop)?;
         let mut total = 0u64;
         let mut entries = Vec::new();
-        let mut names = HashSet::new();
         for entry in ar.entries() {
             if !entry.name.to_ascii_lowercase().ends_with(".jar") {
                 continue;
             }
             let file = entry.name.rsplit('/').next().unwrap_or_default();
-            if !journal::valid(file) || !names.insert(file.to_lowercase()) {
+            if !journal::valid(file) {
                 return Err(COLLISION.into());
             }
             total = total.saturating_add(entry.size);
@@ -666,9 +722,13 @@ impl<'a> Draft<'a> {
         }
         let dir = tempfile::tempdir().map_err(disk)?;
         let mut staged = Vec::with_capacity(entries.len());
-        for (entry, name) in entries {
-            ar.extract(&entry, dir.path(), &name, &self.work.stop)?;
-            staged.push(self.stage_local(&dir.path().join(name))?);
+        // Paths are validated by Archive. Separate staging folders also
+        // allow two distinct paths to have the same final JAR name.
+        for (i, (entry, name)) in entries.into_iter().enumerate() {
+            let folder = dir.path().join(i.to_string());
+            std::fs::create_dir(&folder).map_err(disk)?;
+            ar.extract(&entry, &folder, &name, &self.work.stop)?;
+            staged.push(self.stage_local(&folder.join(name))?);
         }
         drop(dir);
         self.install_local(staged)
@@ -715,56 +775,30 @@ impl<'a> Draft<'a> {
     // library at the end of the ZIP. Looking it up before staging every file
     // could fetch the wrong release or reject a complete offline bundle.
     fn install_local(&mut self, mut staged: Vec<(PathBuf, Entry)>) -> Result<()> {
-        let api = self.work.api()?;
         if staged
             .iter()
             .any(|(_, e)| e.origin.is_none() && !self.after.iter().any(|f| f.sha == e.sha))
         {
-            self.known(&api, &mut staged)?;
-        }
-        let before = self.actions.len();
-        for (dest, e) in staged {
-            if let Some(current) = self.after.iter().find(|f| f.sha == e.sha) {
-                if !current.enabled() {
-                    let file = current.file.clone();
-                    let entry = self.take(&file)?;
-                    self.toggle(entry, "Выбрано вручную")?;
-                }
-                continue;
+            // A missing reverse lookup cannot invalidate a locally verified JAR.
+            // Bound the optional request. Required downloads keep their full budget.
+            if let Ok(api) = self.work.api() {
+                self.known(&api.browse(), &mut staged)?;
             }
-            self.add_local(dest, e)?;
         }
-        if self.actions.len() == before {
-            return Ok(());
-        }
-        self.fabric_companion(&api)?;
-        self.fill(&api)
-    }
-
-    fn add_local(&mut self, dest: PathBuf, e: Entry) -> Result<()> {
-        let mut replace = None;
-        if let Some(v) = &e.origin {
-            let p = self.work.p;
-            if !v.game_versions.contains(&p.version) || !v.loaders.contains(&p.loader) {
-                return Err(
-                    "По данным каталога этот файл не подходит для версии игры или загрузчика."
-                        .into(),
-                );
+        check(&self.work.stop)?;
+        for (dest, mut e) in staged {
+            if e.origin.is_none() {
+                e.origin = self.after.iter().find(|f| f.sha == e.sha).and_then(|f| f.origin.clone());
             }
-            replace = self
-                .after
-                .iter()
-                .find(|f| {
-                    f.enabled()
-                        && f.origin
-                            .as_ref()
-                            .is_some_and(|a| a.project_id == v.project_id)
-                })
-                .map(|f| f.file.clone());
-        } else {
-            self.warnings.push("Источник JAR не подтверждён Modrinth. Устанавливай мод только от знакомого автора.".into());
+            self.add(dest, e, None, "Выбран локальный JAR", true)?;
         }
-        self.add(dest, e, replace.as_deref(), "Выбран локальный JAR")
+        let prev = diagnose::analyze(&self.original, self.work);
+        if diagnose::analyze(&self.after, self.work).difference(&prev)
+            .any(|f| f.missing.is_some() || f.project.is_some())
+        {
+            self.fill(&self.work.api()?)?;
+        }
+        Ok(())
     }
 
     pub fn repair(&mut self) -> Result<()> {
@@ -850,71 +884,94 @@ impl<'a> Draft<'a> {
     fn fill(&mut self, api: &Api) -> Result<()> {
         let previous = diagnose::analyze(&self.original, self.work);
         let mut attempted = BTreeSet::new();
-        for _ in 0..128 {
+        // Resolve all newly discovered descriptor edges together. Resolving
+        // parent A before parent B can stage a newest library which B pins
+        // to another version. A single graph sees both pins before staging.
+        'pass: for _ in 0..128 {
             check(&self.work.stop)?;
             let current = diagnose::analyze_linked(&self.after, self.work, &self.linked);
-            let candidate = current
+            let mut todo = current
                 .iter()
                 .filter(|f| self.repair_all || !previous.contains(f))
                 .filter(|f| f.missing.is_some() || f.project.is_some())
                 .filter(|f| !attempted.contains(*f))
-                .min_by_key(|f| f.project.is_none());
-            let Some(f) = candidate else {
+                .collect::<Vec<_>>();
+            todo.sort_by_key(|f| f.project.is_none());
+            if todo.is_empty() {
                 return Ok(());
-            };
-            attempted.insert(f.clone());
-            let owner = self
-                .after
-                .iter()
-                .find(|e| e.file == f.owner())
-                .map_or(f.owner(), |e| e.name());
-            let why = format!("Требуется для «{owner}»");
-            if let Some(file) = self.disabled_provider(f, &current)? {
-                let e = self.take(&file)?;
-                self.toggle(e, &why)?;
-                continue;
             }
-            let from_pin;
-            let (id, version) =
-                if let Some((id, pin)) = &f.project {
-                    if id.is_empty() {
-                        from_pin = api.version(pin)?.project_id;
-                        (from_pin.as_str(), pin.as_str())
-                    } else {
-                        (id.as_str(), pin.as_str())
-                    }
+            // Re-evaluate every unresolved edge after a local activation.
+            // In particular, a later file in an imported ZIP can satisfy
+            // several parents without a single download.
+            for &f in &todo {
+                if let Some(file) = self.disabled_provider(f, &current)? {
+                    let e = self.take(&file)?;
+                    self.toggle(e, &format!("Требуется для «{}»", f.owner()))?;
+                    continue 'pass;
+                }
+            }
+            let mut roots = BTreeMap::<String, String>::new();
+            let mut reasons = BTreeMap::<String, String>::new();
+            for f in todo {
+                check(&self.work.stop)?;
+                attempted.insert(f.clone());
+                let (id, pin) = if let Some((id, pin)) = &f.project {
+                    let id = if id.is_empty() { api.version(pin)?.project_id } else { id.clone() };
+                    (id, pin.as_str())
                 } else if let Some(need) = &f.missing {
-                    let Some(id) = diagnose::library(need) else {
-                        continue;
-                    };
+                    let Some(id) = diagnose::library(need) else { continue };
                     if self.after.iter().any(|e| {
                         e.enabled() && e.origin.as_ref().is_some_and(|v| v.project_id == id)
                     }) {
                         continue;
                     }
-                    (id, "")
+                    (id.to_owned(), "")
                 } else {
                     continue;
                 };
-            // Never replace a newly selected file (or a user-selected pin)
-            // as a side effect of a second requirement. Stop on disagreement.
-            if let Some(active) = self
-                .after
-                .iter()
-                .find(|e| e.enabled() && e.origin.as_ref().is_some_and(|v| v.project_id == id))
-            {
-                if self.update_channel.is_some()
-                    || !self
-                        .original
-                        .iter()
-                        .any(|e| e.enabled() && e.file == active.file && e.sha == active.sha)
-                {
-                    self.warnings.push(f.detail.message.clone());
-                    self.blocked = true;
-                    continue;
+                if let Some(active) = self.after.iter().find(|e| {
+                    e.enabled() && e.origin.as_ref().is_some_and(|v| v.project_id == id)
+                }) {
+                    if self.update_channel.is_some() || !self.original.iter().any(|e| {
+                        e.enabled() && e.file == active.file && e.sha == active.sha
+                    }) {
+                        self.warnings.push(f.detail.message.clone());
+                        self.blocked = true;
+                        continue;
+                    }
+                }
+                let owner = self.after.iter().find(|e| e.file == f.owner())
+                    .map_or(f.owner(), |e| e.name());
+                let required = roots.entry(id.clone()).or_default();
+                if !pin.is_empty() {
+                    if !required.is_empty() && required.as_str() != pin {
+                        return Err(format!("Конфликт зависимостей. Для {id} одновременно нужны {required} и {pin}."));
+                    }
+                    *required = pin.to_owned();
+                }
+                reasons.entry(id).or_insert_with(|| format!("Требуется для «{owner}»"));
+                if roots.len() > 128 {
+                    return Err(CAP.into());
                 }
             }
-            self.project(api, id, version, Some(&why))?;
+            if roots.is_empty() || self.blocked {
+                return Ok(());
+            }
+            if roots.len() == 1 {
+                let (id, pin) = roots.first_key_value().ok_or(CAP)?;
+                self.project(api, id, pin, Some(&reasons[id]))?;
+                continue;
+            }
+            (self.work.stage)("Сверяем обязательные зависимости", 0, 0);
+            let mut plan = resolve::required_batch(
+                api, self.work, &roots, &self.installed(), &self.after, &self.linked,
+            )?;
+            for choice in &mut plan.chosen {
+                if let Some(reason) = reasons.get(&choice.version.project_id) {
+                    choice.reason = reason.clone();
+                }
+            }
+            self.stage(api, plan, Request::Batch)?;
         }
         Err(CAP.into())
     }
@@ -925,6 +982,20 @@ impl<'a> Draft<'a> {
         for f in &now {
             let new = !prev.contains(f);
             if new || self.repair_all {
+                // Deliberate copies remain visible as an error in inventory
+                // and launch checks. No exemption for automated duplicates,
+                // incompatible loaders, broken files or missing dependencies.
+                if f.detail.id == "duplicate"
+                    && f.detail.files.iter().any(|file| self.selected.contains(file))
+                    && self.actions.iter().all(|action| match action {
+                        Action::Add { name, .. } => self.selected.contains(name)
+                            || !f.detail.files.contains(name),
+                        Action::Rename { to, .. } => !f.detail.files.contains(to),
+                        Action::Remove { .. } => true,
+                    })
+                {
+                    continue;
+                }
                 self.warnings.push(f.detail.message.clone());
                 if new && f.hard() && !self.destructive {
                     self.blocked = true;
@@ -1127,7 +1198,7 @@ impl Work<'_> {
                 &draft.after,
                 selected,
             )?;
-            draft.stage(&api, resolved, None, false)?;
+            draft.stage(&api, resolved, Request::Batch)?;
             draft.fill(&api)?;
         }
         for (project, pin) in roots {
@@ -1188,4 +1259,50 @@ impl Work<'_> {
         }
         Ok((Some(Required { before, pending }), linked_graphics))
     }
+}
+
+#[test]
+fn late_transitive_override_cannot_replace_the_selected_file() {
+    let _offline = super::api::fixture::offline();
+    super::tests::fixture("fabric", "1.21.1", |work, tmp| {
+        let src = tmp.join("selected.jar");
+        super::tests::jar(&src, "selected", json!({}));
+        let cache = Cache::open(work.data).unwrap();
+        let mut draft = Draft::new(work, &cache, vec![]);
+        draft.local(&src).unwrap();
+        let before = std::fs::read(&src).unwrap();
+        let mut batch = resolve::Resolution::default();
+        batch.chosen.push(resolve::Choice {
+            version: Version::default(),
+            file: super::api::ModFile::default(),
+            reason: "Транзитивная зависимость".into(),
+            replace: Some("selected.jar".into()),
+            enable: None,
+        });
+        let err = draft.stage(&work.api().unwrap(), batch, Request::Batch).unwrap_err();
+        assert!(err.contains("Конфликт зависимостей"), "{err}");
+        assert_eq!(draft.actions.len(), 1);
+        assert!(scan::snapshot(&work.root).unwrap().is_empty());
+        assert_eq!(std::fs::read(src).unwrap(), before);
+    });
+}
+
+#[test]
+fn d8_utf8_copy_name_skips_repeated_truncated_candidate_and_reserves_disabled_suffix() {
+    super::tests::fixture("fabric", "1.21.1", |work, tmp| {
+        let file = tmp.join("tiny.jar");
+        super::tests::jar(&file, "tiny", json!({}));
+        let name = format!("{} (1).jar", "я".repeat(119));
+        assert_eq!(name.len(), 246);
+        let old = Entry::inspect(&file, name.to_uppercase(), work.p, &work.stop).unwrap();
+        let cache = Cache::open(work.data).unwrap();
+        let draft = Draft::new(work, &cache, vec![old]);
+        let unique = draft.copy_name(&name).unwrap();
+        assert_eq!(unique, format!("{} (2).jar", "я".repeat(119)));
+        let clipped = draft.copy_name(&format!("A{}.jar", "я".repeat(124))).unwrap();
+        assert_eq!(clipped, format!("A{}.jar", "я".repeat(120)));
+        for result in [unique, clipped] {
+            assert!(journal::valid(&format!("{result}.disabled")));
+        }
+    });
 }

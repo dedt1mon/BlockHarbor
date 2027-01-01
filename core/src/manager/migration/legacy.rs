@@ -100,7 +100,7 @@ impl Build {
             "favorite": details.favorite, "color": details.color, "group": details.group,
             "description": details.description, "preferences": self.preferences,
             "notice": if self.archived {
-                "Эта сборка несовместима с BlockHarbor 4. Исходные данные сохранены. Миры находятся в files/saves, если они были в этой сборке. Используй прежний загрузчик и версию игры."
+                "Эта сборка несовместима с BlockHarbor. Исходные данные сохранены. Миры находятся в files/saves, если они были в этой сборке. Используй прежний загрузчик и версию игры."
             } else {
                 "Сборка перенесена. Здесь сохранены исходное название и параметры версии 3.x."
             }
@@ -289,7 +289,7 @@ pub(super) fn inspect(source: &Path, current: &Path) -> Result<Plan> {
     let old = read_store(source)?;
     let dev = read_store(current)?;
     if table(&old, "bh4_legacy_profiles")? || key(&old, "bh4:player")?.is_some() {
-        return Err("Для переноса выбери данные 3.x, а не каталог BlockHarbor 4.".into());
+        return Err("Для переноса выбери данные 3.x, а не каталог BlockHarbor.".into());
     }
     selection::builds(&mut plan, &old, &dev, source, current)?;
     personal::inspect(&mut plan, &old, &dev, source, current)?;

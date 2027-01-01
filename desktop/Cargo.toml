@@ -1,6 +1,6 @@
 [package]
 name = "blockharbor-development"
-version = "4.0.8"
+version = "4.1.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false

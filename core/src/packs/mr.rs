@@ -136,6 +136,7 @@ enum Input {
 
 pub(super) struct Plan {
     pub info: Info,
+    pub(super) manifest: download::Manifest,
     files: BTreeMap<String, Input>,
 }
 
@@ -346,7 +347,7 @@ pub(super) fn parse(ar: &mut Archive) -> Result<Plan> {
         info.warnings
             .push("Часть файлов может загружаться с GitHub или GitLab.".into());
     }
-    Ok(Plan { info, files })
+    Ok(Plan { info, files, manifest: download::Manifest::new(&idx.version_id) })
 }
 
 impl Plan {
@@ -374,7 +375,7 @@ impl Plan {
         }
         if !groups.is_empty() {
             (work.stage)("Загружаем файлы сборки", 0, total);
-            let net = Downloader::new(work.data, work.mode, work.stop.clone())?;
+            let net = Downloader::new(work.data, work.mode, work.stop.clone())?.with_manifest(self.manifest.clone());
             // One fetch per SHA-512. Materialize independent copies, never links
             // to shared cache entries or to files in another profile.
             let parallel = groups.len().min(4);
@@ -420,13 +421,28 @@ impl Plan {
     }
 }
 
+// Parsing validated all URLs and rejected inconsistent sizes per digest.
+// Keep the same bound as a single entry, even for many aliases of one file.
+fn mirrors_for_digest(items: &[&Remote]) -> Vec<String> {
+    let mut urls = Vec::new();
+    for url in items.iter().flat_map(|item| &item.downloads) {
+        if !urls.contains(url) {
+            urls.push(url.clone());
+            if urls.len() == 16 {
+                break;
+            }
+        }
+    }
+    urls
+}
+
 fn fetch_group(net: &Downloader, work: &Work<'_>, root: &Path, items: &[&Remote]) -> Result<()> {
     work.check()?;
     let first = items[0];
     let hash = &first.hashes.sha512;
     let src = net
         .fetch_named(
-            &first.downloads,
+            &mirrors_for_digest(items),
             hash,
             first.file_size,
             &work.history,

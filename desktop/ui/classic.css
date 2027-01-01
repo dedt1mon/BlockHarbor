@@ -36,7 +36,7 @@ html[data-layout=classic] #homeHeading .actions,html[data-layout=classic] #build
 .launch-pref {margin-top:6px;flex-wrap:nowrap;color:var(--panel-muted)}
 #paint input[type=checkbox],.launch-pref input {width:17px;height:17px;accent-color:var(--lime);flex:none}
 .reduce-fx *, .reduce-fx *::before,.reduce-fx *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
-#inbox {padding:24px;width:min(620px,94vw);max-height:88vh;overflow:auto;background:var(--card);color:var(--panel-text)}
+#inbox {padding:24px;width:min(620px,94vw);max-height:88vh;overflow:hidden;background:var(--card);color:var(--panel-text)}
 .bh-dialog .dialog-top {display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:14px}
 /* 3.x opens the selected build in place. Keep the same Rust-backed
    workspaces and hide their duplicate headings only when sharing this one. */

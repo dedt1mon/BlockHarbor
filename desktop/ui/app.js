@@ -59,12 +59,14 @@ function commit(command, args) {
       ["delete", "trashSelected", "trashAll"].includes(args?.op?.action);
     const top = preserveList ? $("#buildListScroll").scrollTop : 0;
     const themeChanged = model?.season !== next.season;
+    if (model?.active!==next.active || args?.op) AddonInventory.reset();
     model = next;
     // An older database reply must not repaint over a newer click.
     if (!previewSeason && (themeChanged || args?.op?.action === "season")) theme();
     render();
     if (preserveList && page === "builds") $("#buildListScroll").scrollTop = top;
     if (window.__BH_DESK) Authors.activate(active());
+    return next;
   });
   sequence = request.catch(() => {});
   return request;
@@ -83,6 +85,7 @@ let resizeTimer;
 async function windowMode() {
   try {
     const full = await mainWindow.isMaximized();
+    document.getElementById("windowBar").toggleAttribute("data-maximized", Boolean(full));
     maximize.setAttribute("aria-label", full ? "Восстановить размер" : "Развернуть");
     maximize.querySelector("path").setAttribute("d",
       full ? "M3 5h8v8H3z M5 5V3h8v8h-2" : "M3.5 3.5h9v9h-9z");
@@ -121,9 +124,18 @@ window.addEventListener("bh-update-ready", async event => {
   } catch { /* A busy or unavailable native worker will retry later. */ }
   finally { handingOff = accepted; }
 });
+const thisBarControls = $("#windowBar .window-controls");
 $("#windowBar").onclick = async event => {
-  const action = event.target.closest("[data-native-window]")?.dataset.nativeWindow;
-  if (!action) return;
+  const control = event.target.closest("button[data-native-window]");
+  if (!control || control.parentElement !== thisBarControls || control.disabled) return;
+  // The compositor can deliver the click queued just before a maximize/DPI
+  // change. Use the current rect in CSS pixels. Keyboard activation has no XY.
+  if (event.detail > 0) {
+    const r = control.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX >= r.right ||
+        event.clientY < r.top || event.clientY >= r.bottom) return;
+  }
+  const action = control.dataset.nativeWindow;
   try {
     const current = mainWindow;
     if (action === "minimize") await current.minimize();
@@ -409,6 +421,7 @@ function show(view) {
   if (view !== page) DownloadDock.arrive();
   if (view === "settings") ensureBackdrop();
   toolsFromHome = buildTools.has(view) && (page === "home" || toolsFromHome);
+  if (!buildTools.has(view) || view==='diagnostics') AddonInventory.reset();
   page = view;
   $("main").scrollTop = 0;
   render();
@@ -511,7 +524,7 @@ function syncPlay(button, id, row) {
   if (button.dataset.label === label) return;
   button.dataset.label = label;
   if (row) {
-    button.querySelector("span").textContent = label;
+    button.querySelector(".play-label").textContent = label;
     button.setAttribute("aria-label", label + " · " + row.querySelector("strong").textContent);
   } else {
     button.innerHTML = '<span class="play-caption">' + ic("play") + label + '</span>';
@@ -679,7 +692,12 @@ function buildRow(p, deleted) {
 
   const play = button("play", "Играть", () => requestPlay(p.id, row));
   play.className = "btn main play";
-  play.append(document.createElement("span"));
+  const caption=document.createElement("span"), label=document.createElement("span");
+  caption.className="play-caption";
+  label.className="play-label";
+  caption.append(play.firstElementChild,label);
+  play.append(caption);
+  play.dataset.captions=$("#play").dataset.captions || "Играть\nЗапустить ещё\nПодготовка…";
   BuildsClassic.actions(row, p);
   return row;
 }
@@ -1154,12 +1172,14 @@ $("#editor form").onsubmit = async event => {
   $("#editor form").inert = true;
   try {
     const knownBuilds = !editing && new Set(model.profiles.map(p=>p.id));
-    await update(op);
+    const result=await update(op);
     editor.close();
     if (!editing) {
-      notify(`Сборка «${name}» создана`);
-      const fresh = model.profiles.find(p=>!knownBuilds.has(p.id) && p.name===name &&
+      const created=result.profiles.filter(p=>!knownBuilds.has(p.id) &&
         p.version===op.version && p.loader===op.loader);
+      const fresh=result.createdId ? created.find(p=>p.id===result.createdId)
+        : created.length===1 ? created[0] : null;
+      notify('Сборка «'+(fresh?.name || name)+'» создана');
       if (fresh && op.optimize && ["fabric","forge","neoforge"].includes(fresh.loader)) {
         const id=fresh.id;
         void submitWork(id, "starter", () => foreground("mods", id, "Подбираем оптимизацию", async()=>{
@@ -1181,7 +1201,7 @@ $("#editor form").onsubmit = async event => {
 
 function editPlayer() {
   show("skins");
-  $("#nick").focus();
+  ProfileClassic.promptName();
 }
 // A progress event still updates the session model and all transition
 // handlers. Suppress only identical presentations of a running JVM.
@@ -1309,6 +1329,7 @@ async function drainWork() {
     task.resolve(null);
   } finally {
     dispatching=false;
+    finishTransferBatch();
     schedulePending();
   }
 }
@@ -1317,17 +1338,23 @@ function waitForDialogs() {
   const dialog=document.querySelector("dialog[open]");
   return dialog ? new Promise(done=>dialog.addEventListener("close",done,{once:true})).then(waitForDialogs) : Promise.resolve();
 }
+function finishTransferBatch() {
+  if (!dispatching && !backgroundJob() && !pendingWork.some(task=>!waitingForExit(task)))
+    DownloadDock.finishBatch();
+}
 function releaseTask() {
   paintedGame=undefined;
   job = null;
   $("#task").hidden = true;
   DownloadDock.reset();
+  finishTransferBatch();
   renderControls();
   schedulePending();
 }
 // A synchronous Rust operation returns its own result. Poll for progress and
 // cancellation only, never infer success from a different operation's state.
 async function foreground(kind, id, stage, run, cancelled) {
+  AddonInventory.reset();
   // A writer can run while Minecraft is still open. Recreate
   // the poll owner afterwards so a late launch poll cannot update twice.
   const resume = job?.playing ? {...job} : null;
@@ -1359,6 +1386,7 @@ async function foreground(kind, id, stage, run, cancelled) {
     return null;
   } finally {
     clearTimeout(timer);
+    AddonInventory.reset();
     if (job === task) {
       if (resume) {
         job = resume;
@@ -1565,6 +1593,7 @@ async function start(kind, source = profileSource(), launchAfter, join) {
 }
 
 function playSelected(id, source = active) {
+  AddonInventory.reset();
   const p = source();
   if (!p || p.id !== id || pendingSelections || busy()) return;
   if (needsProfile()) editPlayer();
@@ -1618,9 +1647,37 @@ function refreshGameCatalog() {
     acceptGameVersions(catalog);
   }).catch(()=>{});
 }
+// WebView creation and the splash do not imply input readiness. The native
+// host reports a visible HWND. A later frame and queued task must still see
+// the rendered home, an enabled, hit-testable command and the selected locale.
+function sampleOpening(data,controls) {
+  if (!window.__BH_DESK || data==null) return;
+  function sample() {
+    const end=performance.now()+10000;
+    function check() {
+      const frame=Math.round(performance.now());
+      setTimeout(()=>{
+        if (page!=="home" || !model || performance.now()>end) return;
+        const command=active() && !job ? $("#play") : $("aside [data-view=builds]");
+        const rect=command?.getBoundingClientRect();
+        if (document.hidden || !rect?.width || !rect.height || command.disabled ||
+            !command.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)) ||
+            !$("#startup").hidden || (active() && !$("#heroTitle").textContent.trim())) {
+          requestAnimationFrame(check);
+          return;
+        }
+        const turn=Math.round(performance.now());
+        invoke("desk",{op:{kind:"interactive",data,controls,frame,turn}}).catch(()=>{});
+      },0);
+    }
+    requestAnimationFrame(check);
+  }
+  if (window.__BH_DISPLAYED) sample();
+  else window.addEventListener("bh-displayed",sample,{once:true});
+}
 async function init() {
   $("#retry").hidden = true;
-  let loaded = false;
+  let loaded = false, dataReady, controlsReady;
   try {
     // Progress and the initial snapshot are read-only, independent IPCs.
     const early=window.__BH_OPENING;
@@ -1642,6 +1699,7 @@ async function init() {
     if (progressRead && (!status || status.running || status.playing || status.session ||
         !(performance.now()-early.requestedAt < 100))) status = await invoke("progress");
     job = status.running || status.playing ? {id: status.id, kind: status.kind,session:status.session} : null;
+    dataReady=Math.round(performance.now());
     // Start building real controls while the image decoder is working.
     // Only drawing the panorama/shore depends on its result.
     const art = HarborArt.opening(HarborSeasons.current(snapshot.season));
@@ -1652,6 +1710,7 @@ async function init() {
       renderProgress(status);
       poll();
     }
+    controlsReady=Math.round(performance.now());
     if (art) await art;
     loaded = true;
   } catch (error) {
@@ -1686,12 +1745,12 @@ async function init() {
     }
   }
   if (!loaded) return;
+  Promise.resolve(window.BlockHarborLanguage?.ready).then(()=>sampleOpening(dataReady,controlsReady)).catch(()=>{});
   // Only a functioning window with loaded Rust data can confirm a trial.
   const ready = window.__BH_ACK ? invoke("maintenance", {op:{action:"ready"}}).catch(report) : Promise.resolve();
   // The panorama and native reveal have priority. The optional hub
   // request runs on the Rust worker, so fast counters needn't wait
   // for a second frame. Raw development scripts can arrive out of order.
-  window.Classic?.homeVisible();
   // A native reveal need not coincide with the next rendering opportunity.
   // Leave that frame to Home. The timeout covers hidden WebViews without RAF.
   let started=false;
@@ -1699,6 +1758,8 @@ async function init() {
     if (started) return;
     started=true;
     clearTimeout(fallback);
+    window.Classic?.homeVisible();
+    window.dispatchEvent(new Event("bh-home-painted"));
     warmBackground(ready);
   }
   const fallback=setTimeout(afterHome,160);
@@ -1715,7 +1776,11 @@ function warmBackground(ready) {
     else setTimeout(preload,16);
   }
   if (window.__BH_DESK) ready.then(() => ReleaseNews.refresh());
-  if (window.__BH_DESK) Authors.activate(active());
+  if (window.__BH_DESK) {
+    const prepare=()=>Authors.activate(active());
+    if (window.requestIdleCallback) requestIdleCallback(prepare,{timeout:800});
+    else setTimeout(prepare,120);
+  }
   if (!catalogTimer) {
     // No HTTP requests on the path from process start to an interactive window.
     setTimeout(() => {

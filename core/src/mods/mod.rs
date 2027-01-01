@@ -153,6 +153,7 @@ pub(crate) struct Work<'a> {
 }
 
 const EXPIRED: &str = "План установки устарел. Проверь состав модов ещё раз.";
+pub(crate) const CATALOG_INSTALLED: &str = "Уже установлен";
 const VANILLA: &str = "Для модов нужна сборка с Fabric, Forge или NeoForge.";
 
 pub(crate) fn thumbnail_at(input: &[u8], edge: usize) -> Option<Vec<u8>> {
@@ -227,11 +228,17 @@ impl Work<'_> {
             return Err(VANILLA.into());
         }
         let (_, entries) = Cache::open(self.data)?.scan(&self.root, self.p, &self.stop)?;
-        Ok(self.list(&entries, false))
+        Ok(self.list(&entries, false, false))
     }
 
-    fn list(&self, entries: &[Entry], summary: bool) -> Value {
+    fn list(&self, entries: &[Entry], summary: bool, committed: bool) -> Value {
         let issues = diagnose::details(entries, self);
+        if committed {
+            // A failure to persist diagnostics cannot undo a committed install.
+            if let Err(err) = crate::diagnostics::history::installed_duplicates(self.data,self.p,&issues) {
+                eprintln!("BlockHarbor: {err}");
+            }
+        }
         if summary {
             return json!(issues
                 .iter()
@@ -250,8 +257,11 @@ impl Work<'_> {
                     .collect();
                 json!({"file":e.file,"name":e.name(),"version":e.version(),
                 "ids":e.primary().map(|m|&m.id).collect::<Vec<_>>(),
-                "enabled":e.enabled(),"size":e.size,"issues":messages,
+                "enabled":e.enabled(),"size":e.size,"sha512":e.sha,"issues":messages,
                 "icon":e.icon,"project":e.origin.as_ref().map(|v|&v.project_id),
+                "versionId":e.origin.as_ref().filter(|v| resolve::primary(v).is_some_and(|f| {
+                    f.size == e.size && f.sha512.eq_ignore_ascii_case(&e.sha)
+                })).map(|v| &v.id),
                 "source":match &e.origin{Some(v) if v.id.starts_with("BHghV")=>"GitHub",Some(_)=>"Modrinth",None=>"Локальный"}})
             })
             .collect();
@@ -423,7 +433,7 @@ impl Work<'_> {
             _ => {
                 let (before, entries) = cache.scan(root, self.p, &self.stop)?;
                 if matches!(op, Op::List {} | Op::Check {}) {
-                    return Ok(self.list(&entries, matches!(op, Op::Check {})));
+                    return Ok(self.list(&entries, matches!(op, Op::Check {}), false));
                 }
                 slot.take();
                 if let Op::Updates { beta, alpha } = op {
@@ -482,7 +492,7 @@ impl Work<'_> {
         // Once the journal is committed a late cancellation must not misreport
         // a successful transaction as failed.
         let (_, entries) = cache.scan(root, self.p, &AtomicBool::new(false))?;
-        Ok(self.list(&entries, false))
+        Ok(self.list(&entries, false, true))
     }
 }
 

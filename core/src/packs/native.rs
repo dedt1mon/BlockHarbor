@@ -25,7 +25,7 @@ pub(crate) fn check_output<'a>(dest: &'a Path, data: &Path, ext: &str) -> Result
                 }
                 if matches!(
                     text.to_ascii_lowercase().as_str(),
-                    "blockharbor" | "blockharbor-dev" | "blockharbor-dev4" | "blockharbor-4" | "blockharbor development"
+                    "blockharbor" | "blockharbor-dev" | "blockharbor-dev4" | "blockharbor-4" | "blockharbor development" | "blockharbor-development-d1" | "blockharbor-development-d1-backups"
                 ) {
                     return Err(outside.into());
                 }
@@ -127,7 +127,7 @@ fn picker(mode: Dialog<'_>) -> Result<Option<PathBuf>> {
             Some((stem, "png")),
         ),
         Dialog::Update => (
-            windows_sys::w!("Открыть обновление BlockHarbor 4"),
+            windows_sys::w!("Открыть обновление BlockHarbor"),
             "Обновление лаунчера (*.bhupdate)\0*.bhupdate\0\0",
             windows_sys::w!("bhupdate"),
             None,

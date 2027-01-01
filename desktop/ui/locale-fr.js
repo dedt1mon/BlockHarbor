@@ -1297,7 +1297,10 @@ BlockHarborLocales.register("fr", {
     "La barre latérale peut se réduire aux icônes.",
     "BlockHarbor affiche les versions précédentes dans les notifications et les versions reçues dans les téléchargements.",
     "La poignée de la barre latérale est centrée sur la séparation.",
-    "Les listes de versions, de catégories et de tri ont une barre de défilement fine sans flèches."
+    "Les listes de versions, de catégories et de tri ont une barre de défilement fine sans flèches.",
+    "BlockHarbor indique les versions des extensions déjà installées, même si elles sont désactivées.",
+    "Choisissez une autre version sur la fiche. Les packs de données ne sont installés que dans le monde sélectionné.",
+    "Créez et restaurez des sauvegardes depuis la liste des cartes. Le monde actuel est sauvegardé avant chaque restauration."
   ],
   "coop": {
     "testing": "Test du tunnel…",

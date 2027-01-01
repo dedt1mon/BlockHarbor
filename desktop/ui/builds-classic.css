@@ -274,18 +274,18 @@ dialog.addon-catalog[open] {
   margin:0;content-visibility:visible
 }
 :is(#modHits,#visualHits,#dataHits) h3 {font-size:15px;overflow-wrap:anywhere;letter-spacing:normal}
-:is(#modHits,#visualHits,#dataHits) .mod-options {display:flex;align-items:center;gap:0;max-width:100%;min-width:0}
-:is(#modHits,#visualHits,#dataHits) .mod-options button {
+:is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options {display:flex;align-items:center;gap:0;max-width:100%;min-width:0}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options button {
   min-height:var(--control-compact);font-size:13px;margin:0;white-space:normal;overflow-wrap:anywhere;
   border-radius:var(--control-radius);padding:7px 12px
 }
-:is(#modHits,#visualHits,#dataHits) .mod-options .btn:not(.mod-present) {border-start-end-radius:0;border-end-end-radius:0}
-:is(#modHits,#visualHits,#dataHits) [data-versions] {
+:is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options .btn:not(.mod-present) {border-start-end-radius:0;border-end-end-radius:0}
+:is(#modHits,#visualHits,#dataHits,#mapRows) [data-versions] {
   background:var(--primary-fill);color:var(--primary-ink);padding:7px 9px;
   border-start-start-radius:0;border-end-start-radius:0;border-inline-start:1px solid color-mix(in srgb,var(--primary-ink) 20%,transparent)
 }
-:is(#modHits,#visualHits,#dataHits) [data-versions]:hover {background:var(--primary-hover)}
-:is(#modHits,#visualHits,#dataHits) [data-versions][aria-expanded=true] svg {transform:rotate(180deg)}
+:is(#modHits,#visualHits,#dataHits,#mapRows) [data-versions]:hover {background:var(--primary-hover)}
+:is(#modHits,#visualHits,#dataHits,#mapRows) [data-versions][aria-expanded=true] svg {transform:rotate(180deg)}
 #visualHits .pack-head {flex:1;min-width:0}
 #visualHits .pack-head .visual-icon, #modHits .mod-badge, #dataHits .mod-badge {
   width:var(--catalog-art);height:var(--catalog-art)
@@ -296,13 +296,6 @@ dialog.addon-catalog[open] {
 #visualHits .pack-foot span {gap:7px}
 #visualHits .pack-head p,#modHits .mod-info p {line-height:1.45;font-size:13px;margin-block:4px}
 #modHits .mod-meta {font-size:12px}
-:is(#modHits,#visualHits,#dataHits) .addon-versions {
-  flex:1 1 100%;min-width:0;display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;
-  padding:12px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--bg)
-}
-:is(#modHits,#visualHits,#dataHits) .addon-versions label {flex:1 1 155px;min-width:0;font-size:12px;margin:0}
-.addon-versions select {width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
-.addon-versions p {flex:1 1 100%;font-size:13px;min-width:0;overflow-wrap:anywhere}
 .addon-catalog .mod-pages .btn {min-height:var(--control-compact);padding-block:7px;font-size:13px}
 @media (max-width:680px), (max-height:525px) {
   dialog.addon-catalog[open] {width:96vw;height:94dvh;max-height:94dvh;padding:14px;gap:7px;overflow:auto}
@@ -313,7 +306,7 @@ dialog.addon-catalog[open] {
   .addon-catalog .mod-fields .btn {padding:7px 10px;font-size:13px}
   :is(#modHits,#visualHits,#dataHits) {min-height:140px}
   :is(#modHits,#visualHits,#dataHits) > [data-project] {gap:8px}
-  :is(#modHits,#visualHits,#dataHits) .mod-options {margin-inline-start:auto}
+  :is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options {margin-inline-start:auto}
   :is(#modHits,#visualHits,#dataHits) :is(.pack-head,.mod-info) {flex-basis:100%}
   :is(#modHits,#visualHits,#dataHits) :is(.visual-icon,.mod-badge) {display:grid;place-items:center}
   :is(#modHits,#dataHits) > [data-project] > .mod-info {flex:1 1 calc(100% - var(--catalog-art) - 8px)}
@@ -321,11 +314,11 @@ dialog.addon-catalog[open] {
 
 .addon-catalog > :is(.dialog-top,.mod-fields,.mod-summary,.mod-pages) {flex:none}
 .addon-catalog .mod-pages {padding-block:3px}
-:is(#modHits,#visualHits,#dataHits) .mod-options button[data-versions] {
+:is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options button[data-versions] {
   border-start-start-radius:0;border-end-start-radius:0;padding-inline:8px;
   display:flex;align-items:center;justify-content:center;flex:none
 }
-:is(#modHits,#visualHits,#dataHits) .mod-options .mod-present + button[data-versions] {border-radius:var(--control-radius)}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options .mod-present + button[data-versions] {border-radius:var(--control-radius)}
 
 @media (max-height:525px) {
   dialog.addon-catalog[open] {gap:5px;padding-block:9px}
@@ -451,8 +444,9 @@ html[data-layout=classic] #builds #buildBatch .actions .btn {
 }
 html[data-layout=classic] #builds #library .build-row .build-name strong {font-weight:600}
 html[data-layout=classic] #builds #library .build-actions .btn:is(.share,.settings,.play) {
-  width:9.5em;min-width:0;max-width:100%;padding-inline:7px;
-  gap:6px;white-space:normal;overflow-wrap:anywhere;align-self:stretch
+  width:max-content;min-width:9.5em;max-width:100%;padding-inline:7px;
+  gap:6px;white-space:nowrap;overflow-wrap:normal;align-self:center;
+  height:var(--control-compact);flex:none
 }
 html[data-layout=classic] #builds #library .build-actions .btn:is(.share,.settings,.play) span {min-width:0}
 @container (width < 740px) {
@@ -463,10 +457,27 @@ html[data-layout=classic] #builds #library .build-actions .btn:is(.share,.settin
     flex:1 1 calc(100% - var(--installed-art) - var(--space-2) - var(--row-icons) * (var(--control-compact) + var(--space-2)) - 1px)
   }
   html[data-layout=classic] #builds #library .build-actions .btn:is(.share,.settings,.play) {
-    flex:none;width:min(9.5em,calc((100% - 2 * var(--space-2)) / 3));padding-inline:5px
+    flex:none;min-width:min(9.5em,calc((100% - 2 * var(--space-2)) / 3));padding-inline:5px
   }
   html[data-layout=classic] #builds #library .build-actions .settings {margin-inline-start:auto}
 }
 @container (width < 410px) {
   html[data-layout=classic] #builds #library .build-actions .btn:is(.share,.settings,.play) svg {display:none}
+}
+/* Measure the longest translated state in the actual font. Neither the
+   running row nor its neighbours grow when Play becomes Launch again. */
+html[data-layout=classic] #builds #library .build-actions .btn.play {
+  display:inline-grid;grid-template-columns:minmax(0,auto);gap:0;
+}
+#library .btn.play .play-caption,#home #play .play-caption {
+  display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
+}
+#library .btn.play .play-caption,#library .btn.play::after {grid-area:1/1}
+#library .btn.play::after {
+  content:attr(data-captions);white-space:pre;visibility:hidden;pointer-events:none;
+  overflow:hidden;height:0;padding-inline-start:24px;
+}
+@container (width < 410px) {
+  #library .btn.play::after {padding-inline-start:0}
+  #library .btn.play i {display:none}
 }

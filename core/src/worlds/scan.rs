@@ -24,6 +24,10 @@ const LARGE: &str = "Слишком много папок или файлов в
 #[serde(rename_all = "camelCase")]
 pub(super) struct World {
     pub folder: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_id: Option<String>,
+    #[serde(flatten)]
+    origin: Option<maps::Origin>,
     pub name: String,
     pub version: Option<String>,
     pub last_played: u64,
@@ -176,6 +180,52 @@ pub(super) fn world(root: &Path, world: &str) -> Result<PathBuf> {
     Err(INVALID.into())
 }
 
+// The exact folder alone cannot distinguish a different save restored under
+// the same name. Use the directory identity, not its mutable mtime or title.
+#[cfg(unix)]
+pub(super) fn save_id(path: &Path) -> Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::symlink_metadata(path).map_err(disk)?;
+    if !m.is_dir() || linked(&m) {
+        return Err(INVALID.into());
+    }
+    let birth = m.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |t| t.as_nanos());
+    Ok(format!("{}-{}-{birth}", m.dev(), m.ino()))
+}
+
+#[cfg(windows)]
+pub(super) fn save_id(path: &Path) -> Result<String> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES,
+    };
+    let file = File::options()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(disk)?;
+    let mut m = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: file and writable output live for the whole call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut m) } == 0 {
+        return Err(disk(std::io::Error::last_os_error()));
+    }
+    if m.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+        != FILE_ATTRIBUTE_DIRECTORY
+    {
+        return Err(INVALID.into());
+    }
+    Ok(format!("{}-{}-{}-{}-{}", m.dwVolumeSerialNumber, m.nFileIndexHigh,
+        m.nFileIndexLow, m.ftCreationTime.dwHighDateTime, m.ftCreationTime.dwLowDateTime))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(super) fn save_id(_: &Path) -> Result<String> {
+    Err(INVALID.into())
+}
+
 // Java FileChannel uses POSIX record locks on Unix. flock(2) alone cannot
 // see those locks. F_GETLK queries the file without modifying it.
 #[cfg(unix)]
@@ -192,10 +242,15 @@ fn java_busy(file: &File) -> bool {
 }
 
 pub(super) fn check_idle(world_path: &Path) -> Result<()> {
+    hold_idle(world_path).map(drop)
+}
+
+// Keep the session lock through a handoff, never truncate a stale lock.
+pub(super) fn hold_idle(world_path: &Path) -> Result<Option<File>> {
     let path = world_path.join("session.lock");
     ensure_real(&path)?;
     match fs::symlink_metadata(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Ok(m) if m.is_file() && one_link(&path, &m) => {}
         _ => return Err(BUSY.into()),
     }
@@ -204,9 +259,8 @@ pub(super) fn check_idle(world_path: &Path) -> Result<()> {
     if java_busy(&file) {
         return Err(BUSY.into());
     }
-    // LockFileEx on Windows, flock on Unix. Dropping this read-only handle
-    // immediately releases the probe. Do not truncate a stale lock file.
-    file.try_lock_shared().map_err(|_| BUSY.to_owned())
+    file.try_lock_shared().map_err(|_| BUSY.to_owned())?;
+    Ok(Some(file))
 }
 
 fn icon(dir: &Path) -> Option<String> {
@@ -316,6 +370,7 @@ pub(super) fn targets(work: &Work<'_>) -> Result<Vec<World>> {
 
 fn inventory(work: &Work<'_>, details: bool, thumbnails: bool) -> Result<Vec<World>> {
     let mut rows = Vec::new();
+    let origins = maps::origins(work.root).unwrap_or_default();
     let mut icons = 4 * MIB;
     for folder in names(work.root)? {
         work.check()?;
@@ -360,7 +415,10 @@ fn inventory(work: &Work<'_>, details: bool, thumbnails: bool) -> Result<Vec<Wor
         } else {
             None
         };
+        let id = save_id(&root).unwrap_or_default();
         rows.push(World {
+            origin: origins.get(&id).cloned(),
+            save_id: (!details).then_some(id),
             name: data.name.unwrap_or_else(|| folder.clone()),
             folder,
             version: data.version,

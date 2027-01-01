@@ -64,7 +64,7 @@ fn fix(m: &Manager, id: &str, preview: &Value) -> Result<Value> {
 #[test]
 fn sync_two_profiles_mixed_actions_converge_and_reverse_once_after_restart() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("BlockHarbor-Dev4");
+    let data = t.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let a = profile(&m, "Хост", "fabric");
     let b = profile(&m, "Гость", "fabric");
@@ -131,7 +131,7 @@ fn sync_two_profiles_mixed_actions_converge_and_reverse_once_after_restart() {
 #[test]
 fn missing_manual_source_and_incompatible_profile_never_quarantine_other_files() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("BlockHarbor-Dev4");
+    let data = t.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let a = profile(&m, "Host", "fabric");
     let b = profile(&m, "Guest", "fabric");
@@ -167,7 +167,7 @@ fn missing_manual_source_and_incompatible_profile_never_quarantine_other_files()
 #[test]
 fn quarantine_reuse_is_local_and_keeps_original_history() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("BlockHarbor-Dev4");
+    let data = t.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let a = profile(&m, "A", "fabric");
     let b = profile(&m, "B", "fabric");
@@ -196,7 +196,7 @@ fn quarantine_reuse_is_local_and_keeps_original_history() {
 #[test]
 fn changed_source_and_forged_target_cannot_reuse_a_preview() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("BlockHarbor-Dev4");
+    let data = t.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let a = profile(&m, "A", "fabric");
     let b = profile(&m, "B", "fabric");
@@ -229,7 +229,7 @@ fn changed_source_and_forged_target_cannot_reuse_a_preview() {
 #[test]
 fn same_leaf_name_in_two_host_subfolders_does_not_replace_a_retained_client_file() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("BlockHarbor-Dev4");
+    let data = t.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let a = profile(&m, "Empty", "fabric");
     let b = profile(&m, "Guest", "fabric");
@@ -273,7 +273,7 @@ fn same_leaf_name_in_two_host_subfolders_does_not_replace_a_retained_client_file
 #[test]
 fn host_cannot_export_required_wrong_loader_or_a_relabelled_server_file() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("BlockHarbor-Dev4");
+    let data = t.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     for (loader, side) in [("forge", "*"), ("fabric", "server")] {
         let id = profile(&m, loader, loader);

@@ -628,23 +628,23 @@ fn automatic_restart_checks_every_file_and_recovers_failed_handoff() {
     let from = |key| Bundle::from_path(&PathBuf::from(std::env::var_os(key).unwrap())).unwrap();
     let old = from("BH_RESTART_PREVIOUS");
     let new = from("BH_SETUP_FIXTURE");
-    assert_eq!(old.version, "4.0.7");
+    assert_eq!(old.version, "4.0.8");
     assert_eq!(new.version, CURRENT);
     let runtime = Runtime::default();
-    let mut s = Ledger::new("4.0.6");
+    let mut s = Ledger::new("4.0.7");
     s.prepare(&root, &old).unwrap();
     s.save(&root).unwrap();
-    trial("4.0.6", || {
+    trial("4.0.7", || {
         assert!(startup::select(&root, temp.path(), false).unwrap().is_some());
     });
-    trial("4.0.7", || {
+    trial("4.0.8", || {
         Runtime::default().run(&data, Op::Ready {}, None).unwrap();
     });
     s = Ledger::read(&root).unwrap();
     s.prepare(&root, &new).unwrap();
     let target = s.pending.as_ref().unwrap().target.clone();
     let dir = root.join("versions").join(target.id.as_ref().unwrap());
-    trial("4.0.7", || {
+    trial("4.0.8", || {
         let refuse = || assert!(runtime.restart_staged(&data, |_| panic!("invalid launch")).is_err());
         s.save(&root).unwrap();
         refuse(); // picked manually, not automatic

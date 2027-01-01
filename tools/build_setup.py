@@ -78,8 +78,8 @@ def seasonal_assets(directory, version, season):
 
 def generate(directory, compiler, season=None):
     version = tomllib.loads((ROOT / "core/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-    if not re.fullmatch(r"4\.0\.\d+", version) or int(version.split(".")[2]) > 65535:
-        raise ValueError("This installer is only for 4.0.x versions")
+    if not re.fullmatch(r"4\.[01]\.(?:0|[1-9][0-9]{0,4})", version) or int(version.split(".")[2]) > 65535:
+        raise ValueError("This installer is only for stable 4.0.x and 4.1.x versions")
     seasonal_assets(directory, version, season)
     theme(directory, compiler)
     (directory / "version.nsh").write_text(
@@ -190,7 +190,7 @@ def verify_wizards(stage, installer):
             for key in labels:
                 if catalog[key].encode("utf-16le") not in records[0]:
                     raise ValueError(f"Missing wizard string {lang}/{key}")
-    for name in ("development.bhupdate", "MicrosoftEdgeWebview2Setup.exe", "LICENSE", "THIRD_PARTY.txt"):
+    for name in ("BlockHarbor.bhupdate", "MicrosoftEdgeWebview2Setup.exe", "LICENSE", "THIRD_PARTY.txt"):
         if (stage / name).read_bytes() not in setup:
             raise ValueError(f"Incorrect setup package member {name}")
     print("Both x64 wizards verified with independent seasonal resources, all ten languages and deferred worker.")
@@ -228,7 +228,7 @@ def main():
                 or version.encode() not in worker
                 or (ROOT / "core/src/maintenance/public.key").read_bytes() not in worker):
             raise ValueError("Mismatched setup, launcher or updater key")
-        shutil.copyfile(update, stage / "development.bhupdate")
+        shutil.copyfile(update, stage / "BlockHarbor.bhupdate")
         shutil.copyfile(args.webview, stage / "MicrosoftEdgeWebview2Setup.exe")
         (stage / "worker.exe").write_bytes(worker)
         prefix = "/" if os.name == "nt" else "-"

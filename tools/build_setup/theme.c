@@ -1167,7 +1167,7 @@ static BOOL themeLanguageList(HWND dialog) {
 
 // LangDLL's dialog resource supplies hard-coded English buttons. Resolve the
 // current accessible string, never the private item-data pointer or list order.
-// The window title already identifies the product, including Development.
+// The window title already identifies the product.
 typedef struct LanguageCopy {
     LPCWSTR name, prompt, ok, cancel;
 } LanguageCopy;

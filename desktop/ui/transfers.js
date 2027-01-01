@@ -59,12 +59,8 @@ const TransferHistory = (() => {
   const list = document.querySelector("#transferList");
   const clear = document.querySelector("#clearTransfers");
   const toast = document.querySelector("#updateStart");
-  const labels = {
-    queued:"В очереди", downloading:"Загрузка…", verifying:"Проверка",
-    done:"Готово", failed:"Ошибка", cancelled:"Отменено"
-  };
-  let last, files = [], downloading = "", toastTimer;
-  let active = false, clearing = false, revision = 0, timer;
+  let last, downloading = "", toastTimer;
+  let active = false, displayed = [];
   function completed() {
     if (!last) return [];
     return UpdateHistory.downloads([downloading, last?.pending?.version, last?.available?.version]);
@@ -72,12 +68,12 @@ const TransferHistory = (() => {
   function draw() {
     if (!active) return;
     const rows = [];
-    function row(name, label, fileState) {
+    function row(version, label) {
       const item = document.createElement("article");
-      item.className = "transfer-row transfer-" + (fileState || "done");
-      const title = document.createElement(fileState ? "bdi" : "strong");
-      title.dir = fileState ? "auto" : "ltr";
-      title.textContent = fileState ? name : "BlockHarbor " + name;
+      item.className = "transfer-row transfer-done";
+      const title = document.createElement("strong");
+      title.dir = "ltr";
+      title.textContent = "BlockHarbor " + version;
       const status = document.createElement("span");
       status.className = "pill";
       status.textContent = label;
@@ -86,19 +82,19 @@ const TransferHistory = (() => {
     }
     const target = last?.pending, available = last?.available;
     if (target) row(target.version, target.rollback ? "Откат после перезапуска" : "Установится после перезапуска");
-    if (downloading && downloading !== target?.version) row(downloading, labels.downloading);
+    if (downloading && downloading !== target?.version) row(downloading, "Загрузка…");
     if (available && available.version !== target?.version && available.version !== downloading)
       row(available.version, "Пакет проверен");
     const history = completed();
     for (const v of history) row(v, v === last?.version ? "Установлено" : "Ранее получено");
-    for (const file of files) row(file.title, labels[file.state], file.state);
     if (!rows.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "История загрузок пуста.";
       rows.push(empty);
     }
-    clear.disabled = clearing || !(history.length || files.some(f => ["done","failed","cancelled"].includes(f.state)));
+    displayed = history;
+    clear.disabled = !displayed.length;
     list.replaceChildren(...rows);
   }
   function show(state) {
@@ -107,47 +103,23 @@ const TransferHistory = (() => {
     draw();
   }
 
-  // Read only the session-local file list, and only while Downloads is visible.
-  // Clearing supersedes any in-flight read. It never edits the updater journal.
-  function visible() {
-    return active && !document.hidden && !window.__BH_PARKED;
-  }
-  async function read(reset = false) {
-    clearTimeout(timer);
-    if (clearing || !visible()) return;
-    const token = ++revision;
-    const snapshot = reset ? completed() : [];
-    if (reset) clearing = clear.disabled = true;
-    try {
-      const data = await invoke("hub", {op:{kind:reset ? "clearTransfers" : "transfers"}});
-      if (token !== revision) return;
-      if (reset) UpdateHistory.clear(snapshot);
-      // Byte counts may change without affecting the displayed file rows.
-      const next = data.map(({title, state}) => ({title, state}));
-      if (JSON.stringify(files) !== JSON.stringify(next)) {
-        files = next;
-        if (!reset) draw();
-      }
-    } catch {
-      if (reset) report("Не удалось очистить историю загрузок.");
-    } finally {
-      if (reset) {
-        clearing = false;
-        draw();
-      }
-      if (token === revision && visible()) timer = setTimeout(read, 2000);
-    }
-  }
+  // This panel owns only the display of launcher versions from maintenance.
+  // hub.transfers is a separate journal for game files. Neither read it nor
+  // clear it here, even when a filename looks exactly like a launcher setup.
   function embed(value) {
     active = value;
-    read();
   }
-  clear.onclick = () => read(true);
+  clear.onclick = () => {
+    if (!active || clear.disabled) return;
+    // A journal refresh can arrive while this view is waiting for an IPC.
+    // Dismiss only the completed rows already presented to this user.
+    UpdateHistory.clear(displayed);
+    draw();
+    list.scrollTop = 0;
+  };
   window.addEventListener("storage", event => {
     if (UpdateHistory.changed(event.key)) draw();
   });
-  document.addEventListener("visibilitychange", () => read());
-  window.addEventListener("bh-tray-state", () => read());
 
   window.addEventListener("bh-update-start", event => {
     const version = event.detail?.version;
@@ -175,16 +147,17 @@ const ReleaseNews = (() => {
   const inbox = byId("inbox"), badge = byId("alerts").querySelector("span");
   const list = byId("notices"), clear = byId("clearAlerts");
   const installed = {
-    key:"4.0.8", version:"4.0.8", status:"Установлено",
+    key:"4.1.0", version:"4.1.0", status:"Установлено",
     notes:[
-      "В истории уведомлений BlockHarbor теперь видны предыдущие выпуски. В загрузках сохраняются полученные версии.",
-      "Ползунок бокового меню выровнен по центру разделителя.",
-      "В списках версий, категорий и сортировки теперь тонкая полоса прокрутки без стрелок."
+      "BlockHarbor показывает, какие версии дополнений уже установлены, даже если они выключены.",
+      "Другую версию можно выбрать прямо в карточке. Датапаки устанавливаются только в выбранный мир.",
+      "Резервные копии можно создавать и восстанавливать в списке карт. Перед восстановлением сохраняется текущий мир."
     ]
   };
   // Bundle past notes for offline access, even if an update was skipped.
   // Never infer that a release was downloaded from this catalogue.
   const archive = new Map([
+    ["4.0.8", ["В истории уведомлений BlockHarbor теперь видны предыдущие выпуски. В загрузках сохраняются полученные версии.", "Ползунок бокового меню выровнен по центру разделителя.", "В списках версий, категорий и сортировки теперь тонкая полоса прокрутки без стрелок."]],
     ["4.0.7", ["В установщике и списке приложений Windows лаунчер теперь называется BlockHarbor.", "В настройках «Загрузки» теперь находятся сразу под «Директорией».", "Кнопка «Очистить» осталась рядом с заголовком истории загрузок."]],
     ["4.0.6", ["BlockHarbor проверяет обновления при запуске и каждые пять минут, пока открыт.", "Лаунчер сам скачает и проверит обновление. После завершения игры и загрузок он перезапустится.", "Кнопка «Очистить» убирает историю загрузок. Активные задачи и скачанные файлы остаются на месте."]],
     ["4.0.5", ["Нажми на тонкий ползунок у края меню BlockHarbor или потяни его. Всплывающие подсказки убраны.", "В модах, шейдерах, ресурс-паках и картах теперь один фон. У полос прокрутки больше нет стрелок.", "Цветные сообщения о совместимости убраны из списков. Между строками остались тонкие разделители."]],
@@ -306,7 +279,7 @@ const ReleaseNews = (() => {
   byId("alerts").onclick = () => {
     inbox.showModal();
     render(true);
-    inbox.scrollTop = 0;
+    list.scrollTop = 0;
     if (window.__BH_DESK) refresh();
   };
   clear.onclick = () => {

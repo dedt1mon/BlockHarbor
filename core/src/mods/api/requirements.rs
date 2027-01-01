@@ -9,11 +9,14 @@ impl Version {
     pub(in crate::mods) fn client_jar(&self) -> bool {
         // Unlisted and archived files can still be legitimate required pins.
         // Mixed projects can have a server-only file next to a client build.
-        !matches!(self.environment.as_deref(), Some("server_only"))
-            && !matches!(
-                self.status.as_deref(),
-                Some("draft" | "scheduled" | "private" | "rejected" | "removed" | "deleted")
-            )
+        self.downloadable() && !matches!(self.environment.as_deref(), Some("server_only"))
+    }
+
+    pub(super) fn downloadable(&self) -> bool {
+        !matches!(
+            self.status.as_deref(),
+            Some("draft" | "scheduled" | "private" | "rejected" | "removed" | "deleted")
+        )
     }
 
     pub(super) fn consistent_requirements(&self) -> bool {

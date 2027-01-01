@@ -1,0 +1,300 @@
+/* The form grows by at most four whole rows. Shorter lists don't reserve
+   a scrollbar. The outer form remains reachable on very small screens. */
+#editor.classic-create {
+  --editor-inset:24px;
+  padding:var(--editor-inset);
+  max-height:calc(100dvh - 24px);
+}
+#editor.classic-create form {
+  display:flex;flex-direction:column;
+  max-height:calc(100dvh - 26px - 2 * var(--editor-inset));
+}
+#editor.classic-create form > * {flex:none}
+#editor.classic-create .pair {align-items:end}
+#editor.classic-create select[aria-expanded=true] {border-color:var(--panel-lime)}
+#editor.classic-create #editorChoices {
+  --choice-height:var(--picker-step);
+  flex:none;scrollbar-gutter:auto;scroll-snap-type:y mandatory;scroll-padding-block:4px;
+  max-height:calc(4 * var(--choice-height) + 10px);
+  margin-top:var(--action-gap);padding:4px;border:1px solid var(--control-border);
+  border-radius:var(--control-radius);background:transparent;
+  font-size:.92rem;
+}
+@media (max-height:520px),(max-width:680px) {
+  #editor.classic-create {--editor-inset:14px}
+  #editor.classic-create form > label, #editor.classic-create #versions,
+  #editor.classic-create .dialog-actions {margin-top:8px}
+  #editor.classic-create #editorChoices {--choice-height:32px;margin-top:6px}
+}
+@media (min-width:490px) and (max-width:648px) {
+  #editor.classic-create .pair {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #editor.classic-create .pair:has(#loaderField[hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:489px) {
+  #editor.classic-create .pair label {display:grid;grid-template-columns:38% minmax(0,1fr);align-items:center}
+  #editor.classic-create .pair {gap:6px}
+  #editor.classic-create .pair .field {margin:0}
+}
+/* Catalogue metrics are deliberately separate from the four-row editor. */
+:is(#packHits,#modHits,#visualHits,#dataHits,#mapRows) {
+  --release-row:31px;
+  --release-list:calc(var(--release-count,3) * var(--release-row));
+  --release-frame:calc(var(--release-list) + 2px)
+}
+#packHits {--release-count:5}
+.version-slot {
+  --choice-height:max(32px,2rem);
+  display:grid;grid-template-columns:minmax(0,1fr);
+  height:calc(3 * var(--choice-height));min-width:0;min-height:0;
+  overflow:hidden;align-self:stretch;
+}
+.version-slot > * {min-width:0;min-height:0;overflow:hidden}
+.version-slot > .version-summary {grid-column:1}
+.version-slot .version-summary p {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+  overflow:hidden;overflow-wrap:anywhere
+}
+#packHits .version-slot .version-summary p {-webkit-line-clamp:4}
+#visualHits .pack-head > div {flex:1}
+/* Both columns have the same origin. Reserve a constant 95px even when
+   the selection is closed, artwork has not decoded or text is still pending. */
+:is(#modHits,#dataHits) > [data-project] > :is(.mod-badge,.mod-info),
+#visualHits > [data-project] > .pack-head,
+#mapRows .cf-header > :is(.map-symbol,.map-copy) {
+  align-self:flex-start;margin-block-start:6px
+}
+#visualHits .pack-head {align-items:flex-start}
+#mapRows .map-catalog > :is(.map-symbol,.map-copy) {align-self:flex-start}
+#mapRows .cf-project {contain-intrinsic-block-size:auto var(--release-frame)}
+:is(#modHits,#dataHits) .mod-info,
+#visualHits .pack-head > div,
+#mapRows :is(.cf-header,.map-catalog) .map-copy {
+  container-type:inline-size;min-width:0
+}
+.addon-heading-line,.addon-byline,.addon-byline > :last-child:not(:only-child) {
+  display:flex;align-items:center;min-width:0;gap:10px
+}
+.addon-heading-line {height:21px}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .addon-heading-line > :first-child {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  min-width:0;margin:0;font-size:15px;font-weight:600;line-height:21px
+}
+.addon-byline {
+  flex:0 0 auto;max-width:54%;color:var(--panel-muted);
+  font-size:12px;line-height:17px;font-weight:400;white-space:nowrap
+}
+.addon-byline > :first-child {
+  color:inherit;font:inherit;overflow:hidden;text-overflow:ellipsis;min-width:0
+}
+.addon-byline > :last-child:not(:only-child) {flex:none;gap:5px}
+.addon-byline > :last-child:not(:only-child) {max-width:100%;overflow:hidden}
+.addon-byline b {overflow:hidden;text-overflow:ellipsis}
+.addon-byline svg {width:14px;height:14px;flex:none}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .version-slot {height:auto}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .addon-heading-line + :is(.version-slot,p) {
+  margin:4px 0 0;overflow:hidden;overflow-wrap:anywhere
+}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .version-slot .version-summary p,
+#mapRows .map-catalog .map-copy p {
+  margin:0;font-size:13px;line-height:18px;white-space:normal;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden
+}
+#mapRows .map-catalog .map-copy p {margin-top:4px}
+@container (max-width:365px) {
+  .addon-heading-line {height:auto;flex-direction:column;align-items:stretch;gap:1px}
+  .addon-byline {max-width:100%}
+  :is(#modHits,#visualHits,#dataHits,#mapRows) .version-slot .version-summary p,
+  #mapRows .map-catalog .map-copy p {-webkit-line-clamp:2}
+}
+@container (max-width:175px) {
+  .addon-byline {gap:4px}
+  .addon-byline > :last-child:not(:only-child) {max-width:68%;overflow:hidden}
+}
+/* Reserve the same right column with or without a selection. Reuse part
+   of the outer insets for the list so a page still holds full cards. */
+:is(#modHits,#visualHits,#dataHits) > [data-project],
+main.map-browser #maps #mapRows .map-entry.cf-project {padding-block:9px}
+:is(#modHits,#visualHits,#dataHits) > [data-project],
+#mapRows .cf-header {flex-wrap:nowrap}
+:is(#modHits,#visualHits,#dataHits) > [data-project] > :is(.mod-info,.pack-head),
+#mapRows .cf-header .map-copy {flex:1 1 0;min-width:0}
+:is(#modHits,#visualHits,#dataHits) > [data-project] > .mod-options,
+#mapRows .cf-header .map-controls {
+  display:flex;flex-flow:row wrap;
+  flex:0 0 clamp(min(276px,52%),36%,412px);min-width:0;max-width:none;
+  height:var(--release-frame);align-items:center;
+  align-content:center;justify-content:flex-end
+}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .mod-options .btn {min-width:0;flex:0 1 auto}
+#mapRows .cf-header .map-controls {gap:0}
+#mapRows .cf-header .map-controls button {height:var(--control-compact)}
+#mapRows .cf-header button[data-versions]:only-child {border-radius:var(--control-radius)}
+.inline-pin {
+  order:-1;flex:1 0 100%;min-width:0;text-align:end;margin-bottom:6px;
+  color:var(--panel-lime);font-size:.86rem;
+  white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
+}
+/* At narrow widths the map filters wrap to two rows. Keep a gap
+   above the first list without moving any controls on open or close. */
+@media (max-width:760px) {
+  main.map-browser[data-single-flow] #cfFilters {margin-block-end:var(--space-1,4px)}
+}
+/* The open pack footer takes over exactly the summary, its gap and the
+   original footer. Keep the existing description node for late translations. */
+#packHits .pack-hit {
+  --pack-copy-height:72px;--pack-row-gap:6px;--pack-actions-height:80px;
+  gap:var(--pack-row-gap)
+}
+#packHits .version-slot {height:var(--pack-copy-height);flex:none}
+#packHits .version-slot .version-summary p {line-height:18px;font-size:13px}
+#packHits .pack-foot {
+  height:var(--pack-actions-height);flex:none;
+  align-items:end;grid-template-columns:minmax(0,1fr) auto
+}
+#packHits .version-slot:has(+ .pack-foot.choosing-version) {display:none}
+#packHits .pack-foot.choosing-version {
+  display:flex;align-items:center;
+  height:calc(var(--pack-copy-height) + var(--pack-row-gap) + var(--pack-actions-height))
+}
+.choosing-version > :is(button,.inline-pin) {display:none!important}
+/* Whole rows inside the border, independent of scrollbar width. */
+.version-frame {
+  --choice-height:var(--release-row);padding-block:1px;
+  direction:ltr;width:100%;min-width:0;flex:1 1 100%;
+  border-radius:var(--control-radius);
+  box-shadow:inset 0 0 0 1px var(--control-border);
+  background:rgb(0 0 0 / 14%)
+}
+#catalogChoices {
+  min-height:0;max-height:var(--release-list);overflow-y:auto;scrollbar-gutter:auto;
+  font-size:14px;line-height:19px;
+  scroll-snap-type:y mandatory
+}
+#catalogChoices:empty {height:var(--release-list)}
+#catalogChoices .recommend-star {
+  color:var(--panel-lime);font-style:normal;font-size:1em;flex:none
+}
+.inline-versions {
+  position:relative;overflow:hidden auto;overscroll-behavior:contain;overflow-anchor:none;
+  min-width:0;padding:0;scrollbar-gutter:stable;font-size:.83rem;
+  border-radius:var(--control-radius);color:var(--panel-text);outline-offset:-2px;
+  font-variant-numeric:tabular-nums;
+}
+.inline-versions:focus-visible {outline:1px solid color-mix(in srgb,var(--panel-lime) 55%,transparent)}
+.inline-versions .inline-version {
+  display:flex;align-items:center;gap:8px;min-width:0;
+  height:var(--choice-height);padding-inline:9px;white-space:nowrap;
+  border-radius:var(--control-radius);cursor:pointer;user-select:none;
+}
+.inline-version bdi {min-width:0;overflow:hidden;text-overflow:ellipsis}
+.inline-version > span {margin-inline-start:auto;color:var(--panel-muted);font-size:.95em;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;max-width:48%}
+.inline-version[aria-disabled=true] {opacity:.5;cursor:not-allowed}
+.inline-versions .version-message {padding:5px 8px;color:var(--panel-muted);overflow-wrap:anywhere}
+
+/* The current candidate and the committed selection are independent.
+   A permanent, fixed-width tick slot avoids shifting long labels on hover. */
+:is(#editorChoices,#catalogChoices) .inline-version {
+  direction:ltr;scroll-snap-align:start;background:transparent;
+  box-shadow:none;color:var(--panel-text);font-weight:400
+}
+.inline-version::after {
+  content:"";width:1em;flex:none;text-align:center;
+  color:color-mix(in srgb,var(--panel-muted) 55%,transparent)
+}
+.inline-versions:not([data-keyboard]) .inline-version:not([aria-disabled]):hover,
+.inline-versions:is(:focus[data-keyboard],:focus-visible:not(:has(.inline-version:hover))) .inline-version[data-current] {
+  --preview-check:"✓";--preview-label:var(--panel-lime)
+}
+:is(#editorChoices,#catalogChoices) .inline-version bdi {flex:1;color:var(--preview-label,inherit)}
+.inline-version:not([aria-selected=true])::after {content:var(--preview-check,"")}
+.inline-version[aria-selected=true]::after {content:"✓";color:var(--panel-lime)}
+.inline-version[data-type=release] > span {color:var(--panel-lime)}
+.inline-version[data-type=snapshot] > span {color:var(--panel-warning-text)}
+.inline-version:is([data-type=old_alpha],[data-type=alpha]) > span {color:var(--panel-info-text)}
+.inline-version:is([data-type=old_beta],[data-type=beta]) > span {color:var(--panel-purple-text)}
+#catalogChoices .inline-version {padding:6px 10px 6px 12px;gap:8px}
+/* Leave the ID, star and tick their own space even when a status
+   prefix such as “Установлен” is included in the release type. */
+#catalogChoices .inline-version > span {
+  max-width:max(48%,calc(100% - 96px));font-size:inherit;line-height:inherit
+}
+#catalogChoices .inline-version bdi {container-type:inline-size}
+#catalogChoices .release-label {
+  display:block;overflow:hidden;text-overflow:ellipsis;font-size:inherit;color:inherit
+}
+#packHits .pack-version .pack-choice-track > span {color:inherit;font-size:inherit}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) #catalogChoices .inline-version:is(:hover,[data-current]) .release-label {
+    width:max-content;overflow:visible;--pack-shift:min(0px,100cqi - 100%);
+    animation:pack-label-pan 5s ease-in-out infinite alternate
+  }
+  html:not(.reduce-fx) #catalogChoices .inline-version:is(:hover,[data-current]) .release-label:dir(rtl) {
+    --pack-shift:max(0px,100% - 100cqi)
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-fx) button[data-versions] svg {transition:transform 175ms ease}
+}
+button[data-versions] svg {transform-origin:center}
+button[data-versions][aria-expanded=true] svg {transform:rotate(180deg)}
+
+/* Keep the same native button states and 36px geometry in every catalogue. */
+html[data-layout=classic] body .catalog-pages:is(#packPages,#modPages,#visualPages,#dataPages,#cfPager) {
+  display:flex;align-items:center;justify-content:center;flex-wrap:nowrap;
+  gap:var(--action-gap);padding:0;flex:none
+}
+html[data-layout=classic] body :is(#packPages,#modPages,#visualPages,#dataPages,#cfPager).catalog-pages .btn {
+  width:auto;min-width:0;height:36px;min-height:36px;margin:0;padding:0 12px;
+  gap:7px;font-size:13px;white-space:nowrap
+}
+.catalog-pages > span:is(#packPage,#modPage,#visualPage,#dataPage,#cfPage) {
+  font-size:13px;line-height:1.4;min-width:6ch;text-align:center;contain:none;
+  font-variant-numeric:tabular-nums;color:var(--muted)
+}
+.catalog-pages:dir(rtl) i {transform:scaleX(-1)}
+@media (max-width:500px) {
+  html[data-layout=classic] body :is(#packPages,#modPages,#visualPages,#dataPages,#cfPager).catalog-pages .btn {
+    padding-inline:6px;gap:4px
+  }
+}
+
+/* D9 — a receipt changes the label, never the controls' layout box. */
+html[data-layout=classic] body :is(#modHits,#visualHits,#dataHits,#mapRows)
+  :is(.mod-options,.cf-header .map-controls,.map-catalog) > .btn.main {
+  box-sizing:border-box;
+  flex:0 0 142px; width:142px; min-width:0;
+  height:var(--control-compact); min-height:var(--control-compact);
+  white-space:nowrap; padding-inline:6px; gap:5px;
+  justify-content:center; align-items:center;
+}
+html[data-layout=classic] body :is(#modHits,#visualHits,#dataHits,#mapRows) .btn.main.addon-present:disabled {
+  opacity:1; filter:none; cursor:default;
+  color:var(--primary-fill); background:transparent; border-color:var(--primary-fill)
+}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .addon-present svg {flex:none; width:16px; height:16px}
+html[data-layout=classic] body :is(#modHits,#visualHits,#dataHits,#mapRows) button[data-versions] {
+  box-sizing:border-box; flex:none; width:36px; height:var(--control-compact);
+  min-height:var(--control-compact);
+  border:1px solid var(--primary-fill);
+  border-inline-start-color:color-mix(in srgb,var(--primary-ink) 20%,transparent);
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-layout=classic]:not(.reduce-fx) body :is(#modHits,#visualHits,#dataHits,#mapRows) button[data-versions]:enabled {
+    transition:color 180ms ease,background-color 180ms ease,border-color 180ms ease;
+  }
+}
+html[data-layout=classic] body :is(#modHits,#visualHits,#dataHits,#mapRows) button[data-versions]:enabled:is(:hover,:focus-visible,:active) {
+  background:transparent; color:var(--hover-ink,var(--primary-fill));
+  border-color:var(--hover-color,var(--primary-fill)); filter:none;
+}
+html[data-layout=classic] body :is(#modHits,#visualHits,#dataHits,#mapRows) button[data-versions]:enabled:active {
+  background-color:var(--pressed-color,color-mix(in srgb,var(--card) 78%,black));
+  color:var(--pressed-ink,var(--hover-ink,var(--primary-fill)));
+}
+:is(#modHits,#visualHits,#dataHits) .mod-options,
+#mapRows .cf-header .map-controls {position:relative}
+:is(#modHits,#visualHits,#dataHits,#mapRows) .inline-pin {
+  position:absolute; inset-inline:0;
+  bottom:calc(50% + var(--control-compact) / 2 + 4px);
+  margin:0; max-width:100%; line-height:18px;
+}

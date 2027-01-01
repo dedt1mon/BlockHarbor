@@ -106,14 +106,22 @@ html[data-layout=classic] :is(#modEmpty,#visualEmpty,#worldStatus,#mapStatus) {
   #noticeActions .btn {order:2;width:100%}
 }
 .silent-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
-#notices {display:grid;gap:12px;margin-block:19px;overflow-wrap:anywhere;color:var(--panel-muted)}
+#inbox[open] {display:flex;flex-direction:column}
+#inbox .dialog-top {flex:none;gap:var(--action-gap)}
+#inbox .inbox-actions {display:flex;align-items:center;gap:4px;direction:ltr;flex:none}
+#inbox .inbox-actions .tool {width:var(--control-compact);height:var(--control-compact)}
+#notices {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;
+  min-height:0;overflow:hidden auto;overscroll-behavior:contain;
+  overflow-wrap:anywhere;color:var(--panel-muted)
+}
+#notices:focus-visible {outline:2px solid var(--panel-lime);outline-offset:3px}
 #notices article {display:grid;gap:9px;padding:16px 17px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
 #notices .release-heading {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;height:auto;margin:0}
 #notices strong {color:var(--text);font-size:1.02rem}
 #notices ul {color:var(--muted);user-select:text;padding:0;padding-inline-start:1.15em;display:grid;gap:5px;line-height:1.45}
 #notices li::marker {color:var(--lime)}
 #notices p {white-space:pre-line;user-select:text}
-#inbox #clearAlerts {width:100%;max-width:none;min-width:0;justify-content:center;box-sizing:border-box}
 #windowBar #alerts span:not([hidden]) {box-shadow:0 0 0 2px var(--card);background:var(--iconNotifications, #ff675f)}
 @media (max-width:760px) {
   #contents .build-actions {width:100%;justify-content:space-between}
@@ -153,37 +161,36 @@ html[data-layout=classic] #worlds #dataTools.addon-actions {flex:0 0 auto;align-
   #worlds #dataTarget > label,html[data-layout=classic] #worlds #dataTools.addon-actions {flex-basis:100%}
   #worlds #dataTools .btn {flex:1 1 auto;padding-inline:10px;white-space:normal;height:auto}
 }
-.addon-versions [role=status]:empty {display:none}
 
 /* Optional interaction colours leave the season's original rules intact
    after reset. Keep navigation, destructive controls and text selection
    independent of the colour used for a selected list entry. */
 html[data-layout=classic][data-hover-tone] body
-:is(.pack-choices button:not([aria-selected=true]),select option:not(:checked)):enabled:hover:not(.build-pick,#accountChip) {
+:is(select option:not(:checked)):enabled:hover:not(.build-pick,#accountChip) {
   background-color:var(--hover-color);
   border-color:var(--hover-color);
   filter:none;
 }
 html[data-hover-tone] .field:not(select,[aria-haspopup]):hover:not(:focus,:disabled,[readonly]) {border-color:var(--hover-color)}
-html[data-choice-tone] body :is(select option:checked,.pack-choices button[aria-selected=true],.diag-filter[aria-pressed=true],.season-choice[aria-pressed=true],.season-auto[aria-pressed=true]) {
+html[data-choice-tone] body :is(select option:checked,.diag-filter[aria-pressed=true],.season-choice[aria-pressed=true],.season-auto[aria-pressed=true]) {
   background-color:var(--choice-color);
 }
 html[data-choice-ink] select option:checked::checkmark {color:var(--choice-ink)}
 /* Independent foreground and pressed-state overrides. Keep icon-only
    navigation arrows transparent when a user sets a button background. */
 html[data-layout=classic][data-hover-ink] body
-:is(.pack-choices button:not([aria-selected=true]),select option:not(:checked)):enabled:hover:not(.build-pick,#accountChip) {
+:is(select option:not(:checked)):enabled:hover:not(.build-pick,#accountChip) {
   color:var(--hover-ink);
 }
-html[data-choice-ink] body :is(select option:checked,.pack-choices button[aria-selected=true],.diag-filter[aria-pressed=true],.season-choice[aria-pressed=true],.season-auto[aria-pressed=true]) {
+html[data-choice-ink] body :is(select option:checked,.diag-filter[aria-pressed=true],.season-choice[aria-pressed=true],.season-auto[aria-pressed=true]) {
   color:var(--choice-ink);
 }
 html[data-layout=classic][data-pressed-tone] body
-:is(.pack-choices button,.tile,.season-choice,.season-auto):enabled:active:not(.build-pick,#accountChip) {
+:is(.tile,.season-choice,.season-auto):enabled:active:not(.build-pick,#accountChip) {
   background:var(--pressed-color); border-color:var(--pressed-color); filter:none;
 }
 html[data-layout=classic][data-pressed-ink] body
-:is(.pack-choices button,.tile,.season-choice,.season-auto):enabled:active:not(.build-pick,#accountChip) {
+:is(.tile,.season-choice,.season-auto):enabled:active:not(.build-pick,#accountChip) {
   color:var(--pressed-ink);
 }
 
@@ -420,7 +427,7 @@ html[data-layout=classic] :is(#modTools,#visualTools,#mapTools:has(#mapAdd:not([
   white-space: nowrap;
   pointer-events: none;
 }
-html body :is(#editor #name, #coop #coopPort).field[data-field-warning] {
+html body :is(#editor #name, #coop #coopPort, #identity #nick).field[data-field-warning] {
   border-color: #ff545a;
   box-shadow: inset 0 0 0 1px #ff545a;
 }

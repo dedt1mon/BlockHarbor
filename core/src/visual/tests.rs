@@ -83,7 +83,8 @@ fn local_vanilla_demo_confirm_enable_disable_delete_and_undo_preserve_selection(
         let first = list();
         let row = &first["items"][0];
         assert_eq!(row["selected"], true);
-        assert!(plan::local(&w, Kind::Resource, &path, &mut pending).is_err());
+        let extra = plan::local(&w, Kind::Resource, &path, &mut None).unwrap();
+        assert_eq!(extra["changes"][0]["file"], "Главное меню 雪 (1).zip");
         let off = api(edit("disable", row)).unwrap();
         assert!(live.exists());
         api(confirm("resource", &off)).unwrap();
@@ -197,7 +198,8 @@ fn stale_bulk_plan_protects_every_original_and_conflicting_names() {
         assert!(api(request).is_err());
         let path = w.data.join("Б.zip");
         fs::write(&path, DEMO).unwrap();
-        assert!(plan::local(&w, Kind::Resource, &path, &mut None).is_err());
+        let copy = plan::local(&w, Kind::Resource, &path, &mut None).unwrap();
+        assert_eq!(copy["changes"][0]["file"], "Б (1).zip");
         fs::write(live.join("broken.zip.disabled"), b"bad zip").unwrap();
         let current = api(cmd("resource", "list")).unwrap();
         let broken = current["items"]
@@ -229,7 +231,7 @@ fn webview_cannot_supply_native_paths_domains_or_implicit_categories() {
 
 #[test]
 #[ignore = "Live Modrinth metadata, ZIP and SHA-512 verification, no game launch"]
-fn live_visual_catalog_install_replace_undo_and_reuse_disabled_version() {
+fn live_visual_catalog_allows_old_versions_and_rejects_disabled_repeat() {
     fixture(|m, w| {
         let api = |v| m.visual(&w.p.id, op(v));
         let get = |version: &str| {
@@ -243,25 +245,23 @@ fn live_visual_catalog_install_replace_undo_and_reuse_disabled_version() {
         let original = &list()["items"][0];
         assert!(original["icon"].is_string() && original["version"].is_string());
         assert_eq!(original["project"], "6SLU7tS5");
-        let same = get("KW0bu9nm");
-        assert_eq!(same["changes"][0]["action"], "Оставить");
-        api(confirm("resource", &same)).unwrap();
+        let repeat = || api(json!({"action":"plan","kind":"resource","project":"6SLU7tS5","version":"KW0bu9nm"}));
+        assert_eq!(repeat().unwrap_err(), crate::mods::CATALOG_INSTALLED);
         assert_eq!(list()["items"].as_array().unwrap().len(), 1);
-        let replacement = get("fs8V82bG");
-        assert_eq!(replacement["changes"].as_array().unwrap().len(), 2);
-        api(confirm("resource", &replacement)).unwrap();
-        assert_ne!(list()["items"][0]["sha512"], original["sha512"]);
+        let older = get("fs8V82bG");
+        assert_eq!(older["changes"].as_array().unwrap().len(), 1);
+        api(confirm("resource", &older)).unwrap();
+        assert_eq!(list()["items"].as_array().unwrap().len(), 2);
         api(cmd("resource", "undo")).unwrap();
-        assert_eq!(list()["items"][0]["sha512"], original["sha512"]);
+        assert_eq!(list()["items"].as_array().unwrap().len(), 1);
         let disable = api(edit("disable", original)).unwrap();
         api(confirm("resource", &disable)).unwrap();
-        let new = get("fs8V82bG");
-        api(confirm("resource", &new)).unwrap();
-        let reenable = get("KW0bu9nm");
-        assert_eq!(reenable["changes"].as_array().unwrap().len(), 2);
-        api(confirm("resource", &reenable)).unwrap();
-        assert_eq!(list()["items"].as_array().unwrap().len(), 1);
-        assert_eq!(list()["items"][0]["sha512"], original["sha512"]);
+        assert_eq!(repeat().unwrap_err(), crate::mods::CATALOG_INSTALLED);
+        let rows = list();
+        let items = rows["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items.iter().filter(|item| item["enabled"] == false).count(), 1);
+        assert!(items.iter().all(|i| i["sha512"] == original["sha512"]));
         let shader =
             api(json!({"action":"plan","kind":"shader","project":"izsIPI7a","version":"lmC9ppNR"}))
                 .unwrap();
@@ -415,8 +415,8 @@ fn shader_and_resource_zip_collisions_are_scoped_and_undo_preserves_originals() 
             }
             let mut slot = None;
             let preview = plan::local(&w, kind, &src, &mut slot).unwrap();
-            assert_eq!(preview["changes"][0]["file"], "Волна (3).zip");
-            let dest = folder.join("Волна (3).zip");
+            assert_eq!(preview["changes"][0]["file"], "Волна (1).zip");
+            let dest = folder.join("Волна (1).zip");
             fs::write(&dest, b"late").unwrap();
             assert!(
                 Pending::confirm(&w, kind, &mut slot, preview["token"].as_str().unwrap()).is_err()
@@ -424,13 +424,122 @@ fn shader_and_resource_zip_collisions_are_scoped_and_undo_preserves_originals() 
             assert_eq!(fs::read(&dest).unwrap(), b"late");
             let preview = plan::local(&w, kind, &src, &mut slot).unwrap();
             Pending::confirm(&w, kind, &mut slot, preview["token"].as_str().unwrap()).unwrap();
-            let added = folder.join("Волна (4).zip");
+            let added = folder.join("Волна (3).zip");
             assert_eq!(fs::read(&added).unwrap(), fs::read(&src).unwrap());
             journal::undo(w.root, kind).unwrap();
             assert!(!added.exists());
             assert_eq!(fs::read(&original).unwrap(), b"keep enabled");
             assert_eq!(fs::read(&disabled).unwrap(), b"keep disabled");
             assert_eq!(fs::read(&dest).unwrap(), b"late");
+        }
+    });
+}
+
+#[test]
+fn unknown_zip_is_not_a_catalog_error_and_a_changed_loader_pin_expires_the_plan() {
+    let _offline = crate::mods::api::fixture::offline();
+    fixture(|_, work| {
+        let src = work.data.join(NAME);
+        fs::write(&src, DEMO).unwrap();
+        let mut profile = work.p.clone();
+        profile.loader = "fabric".into();
+        let pinned = crate::profiles::Profile {
+            loader_version: Some("0.16.9".into()),
+            ..profile.clone()
+        };
+        let w = Work { p: &profile, ..work };
+        let mut pending = None;
+        let preview = plan::local(&w, Kind::Resource, &src, &mut pending).unwrap();
+        assert!(preview["warnings"].as_array().unwrap().iter().all(|message| {
+            let text = message.as_str().unwrap();
+            !text.contains("Modrinth") && !text.contains("зависимости выбранного ZIP")
+        }));
+        let changed = Work { p: &pinned, ..w };
+        assert!(changed.execute(op(confirm("resource", &preview)), &mut pending).is_err());
+        assert!(!changed.root.join("resourcepacks").join(NAME).exists());
+        assert_eq!(fs::read(src).unwrap(), DEMO);
+    });
+}
+
+#[test]
+fn visual_versions_return_exact_file_digest_and_size_no_urls() {
+    use sha2::{Digest, Sha512};
+    let _offline = crate::mods::api::fixture::offline();
+    fixture(|_, w| {
+        for (kind,project,loader) in [(Kind::Shader,"Shade","iris"),
+                                     (Kind::Resource,"TestResource","minecraft")] {
+            let body = crate::mods::api::fixture::seed(w.data, project, loader, &[]);
+            let result = w.browse(Op::Versions { kind, project:project.into() }).unwrap();
+            assert_eq!(result["versions"][0]["sha512"], hex::encode(Sha512::digest(&body)));
+            assert_eq!(result["versions"][0]["size"], body.len() as u64);
+            assert!(!result.to_string().contains("https://"));
+        }
+    });
+}
+
+#[test]
+fn identical_manual_graphics_copies_keep_disabled_original_and_have_independent_undo() {
+    let _offline = crate::mods::api::fixture::offline();
+    fixture(|_, w| {
+        for kind in [Kind::Shader, Kind::Resource] {
+            let source = w.data.join("Море.zip");
+            if kind == Kind::Shader {
+                simple_shader(&source);
+            } else {
+                fs::write(&source, DEMO).unwrap();
+            }
+            let bytes = fs::read(&source).unwrap();
+            let dir = w.root.join(kind.dir());
+            fs::create_dir_all(&dir).unwrap();
+            let original = dir.join("МОРЕ.ZIP.disabled");
+            fs::write(&original, &bytes).unwrap();
+            let mut slot = None;
+            for n in 1..=3 {
+                let view = plan::local(&w, kind, &source, &mut slot).unwrap();
+                let file = format!("Море ({n}).zip");
+                assert_eq!(view["changes"][0]["file"], file);
+                assert_eq!(view["changes"].as_array().unwrap().len(), 1);
+                Pending::confirm(&w, kind, &mut slot, view["token"].as_str().unwrap()).unwrap();
+                assert_eq!(fs::read(dir.join(&file)).unwrap(), bytes);
+                assert_eq!(fs::read(&original).unwrap(), bytes);
+            }
+            journal::undo(w.root, kind).unwrap();
+            assert!(!dir.join("Море (3).zip").exists());
+            for file in ["Море (1).zip", "Море (2).zip", "МОРЕ.ZIP.disabled"] {
+                assert_eq!(fs::read(dir.join(file)).unwrap(), bytes);
+            }
+        }
+    });
+}
+
+#[test]
+fn d9_catalog_checks_disabled_and_active_archives_before_installing_dependencies() {
+    use crate::mods::api::fixture as test;
+    let _offline = test::offline();
+    fixture(|_, w| {
+        for (kind, loader, id, dep) in [
+            (Kind::Resource, "minecraft", "Rain", "RainBase"),
+            (Kind::Shader, "iris", "Cloud", "CloudBase"),
+        ] {
+            let main = test::seed(w.data, id, loader, &[dep]);
+            let base = test::seed(w.data, dep, loader, &[]);
+            let dir = w.root.join(kind.dir());
+            fs::create_dir_all(&dir).unwrap();
+            let disabled = dir.join(format!("{id}.zip.disabled"));
+            fs::write(&disabled, &main).unwrap();
+            let mut slot = None;
+            let version = format!("{id}1");
+            let request = |slot: &mut Option<Pending>| plan::catalog(&w, kind, id, &version, slot);
+            assert_eq!(request(&mut slot).unwrap_err(), crate::mods::CATALOG_INSTALLED);
+            assert_eq!(fs::read(&disabled).unwrap(), main);
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+            fs::remove_file(&disabled).unwrap();
+            let view = request(&mut slot).unwrap();
+            Pending::confirm(&w, kind, &mut slot, view["token"].as_str().unwrap()).unwrap();
+            assert_eq!(fs::read(dir.join(format!("{id}.zip"))).unwrap(), main);
+            assert_eq!(fs::read(dir.join(format!("{dep}.zip"))).unwrap(), base);
+            assert_eq!(request(&mut slot).unwrap_err(), crate::mods::CATALOG_INSTALLED);
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         }
     });
 }

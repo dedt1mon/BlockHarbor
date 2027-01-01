@@ -95,10 +95,10 @@ html:not([data-pointing]) :is(input[type=range],input[type=checkbox],input[type=
 }
 html[data-layout=classic] #home button#play:is(:enabled,:disabled) {opacity:1;filter:none}
 html {-webkit-tap-highlight-color:transparent}
-html[data-layout=classic] body button:is(#mediaPrev,#mediaNext,#mediaArchivePrev,#mediaArchiveNext,#cfBack,#cfNext,#downloadToggle):is(:enabled,:disabled) {
+html[data-layout=classic] body button:is(#mediaPrev,#mediaNext,#mediaArchivePrev,#mediaArchiveNext,#downloadToggle):is(:enabled,:disabled) {
   background:transparent!important; border-color:transparent; box-shadow:none; filter:none;
 }
-html[data-layout=classic] body button:is(#mediaPrev,#mediaNext,#mediaArchivePrev,#mediaArchiveNext,#cfBack,#cfNext,#downloadToggle):enabled:hover:not(:focus-visible) {
+html[data-layout=classic] body button:is(#mediaPrev,#mediaNext,#mediaArchivePrev,#mediaArchiveNext,#downloadToggle):enabled:hover:not(:focus-visible) {
   outline:none;
 }
 :is(button,summary):where(:not(.media-navigation > button)):enabled:hover i:is([data-icon=arrow],[data-icon=back]),

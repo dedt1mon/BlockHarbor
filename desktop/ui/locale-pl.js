@@ -1297,7 +1297,10 @@ BlockHarborLocales.register("pl", {
     "Pasek boczny można zwinąć do ikon.",
     "BlockHarbor pokazuje wcześniejsze wydania w powiadomieniach i zachowuje pobrane wersje w historii pobierania.",
     "Uchwyt paska bocznego jest wyśrodkowany na linii podziału.",
-    "Listy wersji, kategorii i sortowania mają wąski pasek przewijania bez strzałek."
+    "Listy wersji, kategorii i sortowania mają wąski pasek przewijania bez strzałek.",
+    "BlockHarbor pokazuje zainstalowane wersje dodatków, nawet jeśli są wyłączone.",
+    "Inną wersję można wybrać na karcie. Pakiety danych są instalowane tylko w wybranym świecie.",
+    "Twórz i przywracaj kopie zapasowe z listy map. Przed przywróceniem powstaje kopia bieżącego świata."
   ],
   "coop": {
     "testing": "Testowanie tunelu…",

@@ -88,3 +88,32 @@ html:not([data-pointing]) button:is(.tool,.appearance-color-close,.cover-clear):
     transition:color 140ms ease-out,stroke-width 120ms ease-out;
   }
 }
+
+/* One contiguous target per native command. The full-height button owns
+   hover, pointer and keyboard input in both normal and maximized windows. */
+#windowBar .window-controls > button[data-native-window] {
+  box-sizing:border-box;
+  align-self:stretch;
+  flex:none;
+  height:100%;
+  position:relative;
+  z-index:2;
+  transition:none;
+  padding:0;
+  margin:0;
+  min-height:0;
+  transform:none;
+  box-shadow:none;
+  outline-offset:-2px;
+  overflow:hidden;
+}
+/* Paint over the single-pixel divider as part of the same rectangle. */
+:root[data-season] #windowBar .window-controls > button[data-native-window]:not([data-native-window="close"]):hover {
+  background:color-mix(in srgb,var(--top-bar-icons,var(--text)) 11%,var(--top-bar,var(--side)))
+}
+#windowBar .window-controls > button[data-native-window] * {
+  pointer-events:none;
+  transform:none;
+}
+#windowBar .window-controls > button[data-native-window]::before,
+#windowBar .window-controls > button[data-native-window]::after { content:none; }

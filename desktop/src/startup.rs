@@ -155,6 +155,39 @@ pub fn confirm(service: Arc<Manager>, window: tauri::WebviewWindow) -> Result<se
 
 pub fn start_clock() {
     START.get_or_init(Instant::now);
+    MAIN_WALL.get_or_init(std::time::SystemTime::now);
+}
+static MAIN_WALL: OnceLock<std::time::SystemTime> = OnceLock::new();
+static INTERACTIVE: OnceLock<u64> = OnceLock::new();
+
+/// One post-render acknowledgement. No event history, names or user input.
+/// Keep the old record comparable. Renderer timestamps start at navigation.
+pub fn interactive(window: tauri::WebviewWindow, service: Arc<Manager>, times: [u32; 4]) {
+    let Some(&visible) = VISIBLE.get() else { return };
+    let ack = elapsed_ms();
+    if UI.get().is_none() || !times.is_sorted() || INTERACTIVE.set(ack).is_err() { return; }
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager as _;
+        let Ok(_read) = service.user_access() else { return };
+        let Ok(dir) = window.path().local_data_dir() else { return };
+        let start = process_start();
+        let before = start.and_then(|filetime| {
+            let wall = MAIN_WALL.get()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            let stamp = (wall.as_nanos()/100) as u64 + 116444736000000000;
+            stamp.checked_sub(filetime).map(|ticks| ticks as f64 / 10000.0)
+        });
+        let sample = serde_json::json!({
+            "build":env!("CARGO_PKG_VERSION"), "processId":std::process::id(), "processStartFileTime":start,
+            "processToMainMs":before, "coreReadyMs":CORE.get(),
+            "webViewBeginMs":WEBVIEW_BEGIN.get(), "webViewCreatedMs":WEBVIEW.get(),
+            "uiReadyMs":UI.get(), "mainWindowVisibleMs":visible, "interactiveAckMs":ack,
+            "processToInteractiveMs":before.map(|ms| ms+ack as f64),
+            "navigationMs":{"localState":times[0],"controls":times[1],
+                "visibleFrameCallback":times[2],"nextTask":times[3]}
+        });
+        let path = dir.join("BlockHarbor-4/startup-interactive.json");
+        let _ = bh_core::atomic_write(&path, sample.to_string().as_bytes());
+    });
 }
 
 fn elapsed_ms() -> u64 {
@@ -284,6 +317,7 @@ fn process_start() -> Option<u64> {
 pub fn record(window: &tauri::WebviewWindow) {
     VISIBLE.get_or_init(elapsed_ms);
     WINDOW.shown();
+    let _ = window.eval("window.__BH_DISPLAYED=true;window.dispatchEvent(new Event('bh-displayed'))");
     use tauri::Manager as _;
     let service = Arc::clone(window.state::<Arc<Manager>>().inner());
     let ui = UI.get().copied();

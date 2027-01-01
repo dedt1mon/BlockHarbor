@@ -28,6 +28,21 @@
       progress:read("progress"),
       requestedAt:performance.now(),
     };
+    // Preload, never execute or activate, the saved first-party language.
+    // Use the native preference, not a possibly stale localStorage value.
+    window.__BH_OPENING.preferences.then(result=>{
+      const lang=result?.value?.language;
+      if (!["en","de","es","fr","pt-BR","pl","zh-Hans","ja","ar"].includes(lang)) return;
+      const preload=()=>{
+        for (const name of ["translation-base.js","locale-"+lang+".js"]) {
+          const link=document.createElement("link");
+          link.rel="preload"; link.as="script"; link.href=name;
+          document.head.append(link);
+        }
+      };
+      if (document.head) preload();
+      else document.addEventListener("DOMContentLoaded",preload,{once:true});
+    });
   }
   if (document.readyState==="loading") document.addEventListener("readystatechange",begin);
   begin();

@@ -199,6 +199,7 @@ pub(crate) fn attach(hwnd: HWND) {
             }
         }
     }
+    super::caption::exclude_buttons(hwnd.0);
     // WM_HOTKEY and registration teardown require the live subclass.
     super::tray::bind_hotkey(hwnd.0);
     // Install the real handles while still hidden. The first taskbar button
@@ -333,6 +334,35 @@ fn flush_pin(hwnd: HWND) {
     }
 }
 
+// The app draws all three buttons in WebView2. On a frameless HWND the
+// default frame can still report a caption button just above the client.
+// Reject only the duplicate native button codes. In particular HTTOP,
+// HTTOPRIGHT, HTCAPTION and native system menu actions remain untouched.
+fn single_caption_hit(raw: isize, maximized: bool) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    if raw == HTCLOSE as isize || raw == HTMINBUTTON as isize || raw == HTMAXBUTTON as isize {
+        if maximized { HTCLIENT as isize } else { HTTOP as isize }
+    } else {
+        raw
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn preserve_native_resizing_drag_and_system_menu() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    for zoom in [false, true] {
+        for code in [HTMINBUTTON, HTMAXBUTTON, HTCLOSE] {
+            assert_eq!(single_caption_hit(code as isize, zoom),
+                (if zoom { HTCLIENT } else { HTTOP }) as isize);
+        }
+        for code in [HTCAPTION, HTSYSMENU, HTTOPRIGHT, HTBOTTOM, HTRIGHT, HTTOP, HTCLIENT] {
+            assert_eq!(single_caption_hit(code as isize, zoom), code as isize);
+        }
+        assert_eq!(single_caption_hit(-1, zoom), -1);
+    }
+}
+
 unsafe extern "system" fn cleanup(
     hwnd: windows_sys::Win32::Foundation::HWND,
     msg: u32,
@@ -341,6 +371,20 @@ unsafe extern "system" fn cleanup(
     tag: usize,
     _: usize,
 ) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HTCLIENT, WM_NCHITTEST, WM_SIZE, WM_SHOWWINDOW};
+    if msg == WM_NCHITTEST {
+        // Do not ask DefWindowProc to track an invisible system button
+        // behind the WebView. The HTML click listener is the only sender.
+        if super::caption::owns_point(hwnd, l) { return HTCLIENT as isize; }
+        // SAFETY: the callback is synchronous on the subclassed window thread.
+        let hit = unsafe { DefSubclassProc(hwnd, msg, w, l) };
+        return single_caption_hit(hit, unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd) != 0
+        });
+    }
+    // Also discard already queued native caption hover/button messages.
+    // Leave WM_SYSCOMMAND, drag, real resize hits and system keys alone.
+    if super::caption::duplicate_message(msg, w) { return 0; }
     if super::tray::event(hwnd, msg, w, l) {
         return 0;
     }
@@ -380,12 +424,19 @@ unsafe extern "system" fn cleanup(
             }
         }
     }
+    if msg == WM_SIZE || (msg == WM_SHOWWINDOW && w != 0) {
+        // Tauri recomputes the transparent resize HWND inside its handler.
+        let result = unsafe { DefSubclassProc(hwnd, msg, w, l) };
+        if attached(HWND(hwnd)) { super::caption::exclude_buttons(hwnd); }
+        return result;
+    }
     if msg == WM_DPICHANGED || (msg != 0 && BUTTON.get() == Some(&msg)) {
         // Let Tao finish handling a monitor or Explorer restart first.
         // Replaying AppUserModelID here may itself recreate the button.
         // SAFETY: forward the exact callback arguments before revalidating.
         let result = unsafe { DefSubclassProc(hwnd, msg, w, l) };
         if attached(HWND(hwnd)) {
+            if msg == WM_DPICHANGED { super::caption::exclude_buttons(hwnd); }
             handles(HWND(hwnd));
         }
         return result;

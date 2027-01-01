@@ -60,6 +60,16 @@ fn yes() -> bool {
 pub enum Op {
     List {},
     InstalledWorlds {},
+    DatapackTarget {
+        world: String,
+    },
+    WorldBackups {
+        world: String,
+    },
+    RestoreWorld {
+        world: String,
+        backup: String,
+    },
     Maps {},
     MapCatalog {},
     MapIcons {
@@ -122,7 +132,9 @@ pub enum Op {
         world: String,
         token: String,
     },
+    ReturnBackup { world: String, backup: String },
     RemoveBackup {
+        world: String,
         backup: String,
     },
     Folder {
@@ -154,6 +166,7 @@ pub enum Op {
     },
     Remote {
         world: String,
+        save_id: Option<String>,
         project: String,
         version: String,
     },
@@ -252,7 +265,7 @@ enum Selection {
 }
 pub(crate) struct Pending {
     bundle: Option<bundle::Prepared>,
-    id: String,
+    profile: Profile,
     token: String,
     expires: Instant,
     path: PathBuf,
@@ -260,6 +273,16 @@ pub(crate) struct Pending {
     // Delete a staged download when confirmed, cancelled or superseded.
     staging: Option<tempfile::TempDir>,
 }
+// A save may disappear or be replaced while the file picker is open or
+// the download is in flight. Never issue a confirmation for the replacement.
+fn checked_selection(view: Value, selected: &str, slot: &mut Option<Pending>) -> Result<Value> {
+    if view["saveId"].as_str() != Some(selected) {
+        *slot = None;
+        return Err(CHANGED.into());
+    }
+    Ok(view)
+}
+
 const EXPIRED: &str = "Предпросмотр устарел. Выбери ZIP и проверь его ещё раз.";
 const CHANGED: &str = "Состав файлов изменился. Открой предпросмотр заново.";
 const PLAYING: &str =
@@ -287,6 +310,8 @@ impl Op {
             self,
             Self::List {}
                 | Self::InstalledWorlds {}
+                | Self::DatapackTarget { .. }
+                | Self::WorldBackups { .. }
                 | Self::Maps {}
                 | Self::MapCatalog {}
                 | Self::MapIcons { .. }
@@ -307,9 +332,8 @@ impl Op {
             && !self.read_only()
             && !matches!(
                 self,
-                Self::Backup { live: true, .. } | Self::BackupAll { live: true }
-                  // Import assigns a new, collision-free saves directory.
-                  | Self::ImportMap {..} | Self::DownloadMap { .. } | Self::DownloadCatalogMap { .. } | Self::InstallCurse { .. }
+                // Import assigns a new, collision-free saves directory.
+                Self::ImportMap {..} | Self::DownloadMap { .. } | Self::DownloadCatalogMap { .. } | Self::InstallCurse { .. }
             )
         {
             return Err(PLAYING.into());
@@ -355,7 +379,14 @@ impl Work<'_> {
             Op::Maps {} => scan::maps::library(self),
             Op::MapCatalog {} => Ok(scan::maps::shelf(self)),
             Op::MapIcons { worlds, edge } => Ok(json!({"icons":scan::map_icons(self, worlds, edge.unwrap_or(96) as usize)?})),
+            Op::DatapackTarget { world } => datapacks::availability(self, &world),
             Op::InstalledWorlds {} => Ok(json!({"worlds":scan::targets(self)?})),
+            Op::WorldBackups { world } => {
+                let path = scan::world(self.root, &world)?;
+                let copies = backup::for_world(self, &world)?;
+                let deleted = backup::trashed(self, &world)?;
+                Ok(json!({"backups":copies,"deleted":deleted,"locked":scan::check_idle(&path).is_err()}))
+            }
             Op::List {} => self.inventory(),
             Op::Datapacks { world } => Ok(json!(datapacks::list(self, world.as_deref())?)),
             _ => Err("Выбери список миров или датапаков.".into()),
@@ -377,9 +408,7 @@ impl Work<'_> {
     fn snapshot(&self, world: &str, kind: &str, keep: u32) -> Result<()> {
         self.check()?;
         let path = scan::world(self.root, world)?;
-        if kind != "live" {
-            scan::check_idle(&path)?;
-        }
+        let _idle = scan::hold_idle(&path)?;
         backup::create(self, world, kind, keep)?;
         Ok(())
     }
@@ -501,7 +530,7 @@ impl Work<'_> {
         value["token"] = json!(token);
         *slot = Some(Pending {
             bundle: None,
-            id: self.p.id.clone(),
+            profile: self.p.clone(),
             token,
             path,
             selection,
@@ -540,7 +569,11 @@ impl Work<'_> {
     ) -> Result<()> {
         let p = slot
             .as_mut()
-            .filter(|p| p.id == self.p.id && p.token == token && p.expires > Instant::now())
+            // A standalone ZIP can be byte-for-byte identical after a game
+            // or loader change. Reject it before rotating any world backups.
+            .filter(|p| {
+                p.profile.same_target(self.p) && p.token == token && p.expires > Instant::now()
+            })
             .ok_or(EXPIRED)?;
         self.check()?;
         ensure_real(&p.path)?;
@@ -594,12 +627,14 @@ impl Work<'_> {
             crate::mods::recover(self.root)?;
         }
         self.check()?;
-        let manual = if playing { "live" } else { "manual" };
+        let manual = "manual";
         match op {
             Op::Maps {}
             | Op::MapCatalog {}
             | Op::MapIcons { .. }
             | Op::InstalledWorlds {}
+            | Op::DatapackTarget { .. }
+            | Op::WorldBackups { .. }
             | Op::List {}
             | Op::Datapacks { .. } => return self.read_inventory(op),
             Op::ImportMap { path } => {
@@ -639,14 +674,50 @@ impl Work<'_> {
                 )?;
                 self.notice("");
             }
+            // The old flag is still accepted by the wire format, but a raw
+            // file copy while Minecraft is writing is never a safe save.
+            Op::Backup { live:true, .. } | Op::BackupAll { live:true } => return Err(PLAYING.into()),
             Op::Backup { world, .. } => self.snapshot(&world, manual, self.settings()?.keep)?,
             Op::BackupAll { .. } => self.batch(manual, self.settings()?.keep)?,
+            // A restore from the maps tab must never recreate a removed save
+            // or infer its destination from a stale or substituted archive ID.
+            Op::RestoreWorld { world, backup: id } => {
+                let path = scan::world(self.root, &world)?;
+                scan::check_idle(&path)?;
+                let (item, archive) = backup::path(self, &id)?;
+                if item.world != world {
+                    return Err("Копия принадлежит другому миру.".into());
+                }
+                restore::restore_existing(self, &archive, &item)?;
+            }
             Op::Restore { backup: id } => {
                 let (item, path) = backup::path(self, &id)?;
                 restore::restore(self, &path, &item.id, &item.world)?;
             }
             Op::Rollback { world, token } => restore::rollback(self, &world, &token)?,
-            Op::RemoveBackup { backup: id } => backup::remove(self, &id)?,
+            Op::ReturnBackup { world, backup: id } => {
+                scan::check_idle(&scan::world(self.root, &world)?)?;
+                backup::return_copy(self, &world, &id)?;
+            }
+            Op::RemoveBackup { world, backup: id } => {
+                // Never infer a target from a stale row or remove a foreign
+                // ZIP copied over a previously indexed filename.
+                let save = scan::world(self.root, &world)?;
+                scan::check_idle(&save)?;
+                let (item, archive) = backup::path(self, &id)?;
+                if item.world != world {
+                    return Err("Копия принадлежит другому миру.".into());
+                }
+                (self.stage)("Сверяем содержимое копии мира", 0, item.files as u64);
+                if !restore::matches_copy(self, &archive, &item, item.files, |i, _, _, _| {
+                    (self.stage)("Сверяем содержимое копии мира", i as u64, item.files as u64);
+                    Ok(true)
+                })? {
+                    return Err("Резервная копия повреждена или недоступна. Данные не заменены.".into());
+                }
+                scan::check_idle(&save)?;
+                backup::remove(self, &id)?;
+            }
             Op::Folder { world, backups } => {
                 let path = match (world, backups) {
                     (None, true) => backup::folder(self)?,
@@ -681,17 +752,30 @@ impl Work<'_> {
             }
             Op::Remote {
                 world,
+                save_id,
                 project,
                 version,
             } => {
                 *slot = None;
-                return self.remote(world, &project, &version, None, slot);
+                let selected = datapacks::available(self, &world)?;
+                if save_id.as_ref() != Some(&selected) {
+                    return Err(CHANGED.into());
+                }
+                let view = self.remote(world, &project, &version, None, slot)?;
+                return checked_selection(view, &selected, slot);
             }
             Op::Local { .. } | Op::OpenBackup {} => {
                 *slot = None;
                 let (destination, path) = match op {
                     Op::Local { world, path } => (Input::Datapack(world), path),
                     _ => (Input::Recovery, None),
+                };
+                // A missing target must never turn an ordinary import into a
+                // global Paxi install, even for a crafted IPC request.
+                let selected = match &destination {
+                    Input::Datapack(Some(world)) => Some(datapacks::available(self, world)?),
+                    Input::Datapack(None) => return Err("Выбери мир для установки датапака.".into()),
+                    Input::Recovery => None,
                 };
                 let kind = match destination {
                     Input::Recovery => native::Picker::WorldBackup,
@@ -703,8 +787,9 @@ impl Work<'_> {
                 }) else {
                     return Ok(Value::Null);
                 };
-                if let Input::Datapack(Some(world)) = &destination {
-                    return self.selected_pack(world.clone(), path, slot);
+                if let (Input::Datapack(Some(world)), Some(selected)) = (&destination, selected) {
+                    let view = self.selected_pack(world.clone(), path, slot)?;
+                    return checked_selection(view, &selected, slot);
                 }
                 return self.preview(path, destination, slot);
             }
@@ -713,7 +798,7 @@ impl Work<'_> {
             Op::Discard { token } => {
                 if slot
                     .as_ref()
-                    .is_some_and(|p| p.id == self.p.id && p.token == token)
+                    .is_some_and(|p| p.profile.same_target(self.p) && p.token == token)
                 {
                     *slot = None;
                 }

@@ -32,7 +32,7 @@ async fn desk(
     let worker = backend.inner().clone();
     // Both actions post to the window owner. Do not put showing the
     // window behind unrelated disk/network work in the blocking pool.
-    if matches!(&op, system::Op::Icon { .. } | system::Op::Ready {}) {
+    if matches!(&op, system::Op::Icon { .. } | system::Op::Ready {} | system::Op::Interactive { .. }) {
         return system::perform(op, window, worker);
     }
     tauri::async_runtime::spawn_blocking(move || system::perform(op, window, worker))
@@ -499,13 +499,15 @@ fn open(app: &AppHandle, setup_language: Option<&str>) -> tauri::Result<()> {
     };
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .window_classname(system::LAUNCHER_CLASS)
-        .title("BlockHarbor 4.0.8")
+        .title("BlockHarbor 4.1.0")
         .inner_size(w, h)
         .min_inner_size(w.min(680.), h.min(440.))
         .center()
         .visible(false)
         .decorations(false)
-        .shadow(true)
+        // The frameless shadow in Tao reserves a native top inset on
+        // Windows 11. The WebView owns the complete title bar.
+        .shadow(false)
         .transparent(false)
         .background_color(Color(16, 29, 24, 255))
         .data_directory(app.path().app_local_data_dir()?.join("WebView2"))
@@ -644,10 +646,10 @@ fn open(app: &AppHandle, setup_language: Option<&str>) -> tauri::Result<()> {
 }
 
 fn main() {
+    startup::start_clock();
     if !system::relocation::continue_launch() {
         return;
     }
-    startup::start_clock();
     if follow_game::reveal_existing() {
         return;
     }

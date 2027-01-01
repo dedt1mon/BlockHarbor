@@ -20,3 +20,8 @@
 #packHits > [data-project]:nth-child(n+7) {contain-intrinsic-block-size:auto 176px}
 
 :is(#modHits,#dataHits,#visualHits,#packHits) {contain:layout style;}
+
+.version-summary p[data-catalog-description] {
+  white-space: pre-line;
+  unicode-bidi: plaintext;
+}

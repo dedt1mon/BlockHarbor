@@ -166,7 +166,7 @@ pub(super) fn restore_file(work: &Work<'_>, archive: &Path, info: &External) -> 
     if pack.world != info.world || pack.digest(work)? != info.sha512 {
         return Err(CHANGED.into());
     }
-    history::apply(work, pack)
+    history::apply(work, pack, false)
 }
 
 pub(super) fn matches_copy(
@@ -188,7 +188,19 @@ pub(super) fn restore(work: &Work<'_>, archive: &Path, id: &str, world: &str) ->
     if pack.world != world || pack.pid != work.p.id || pack.id != id {
         return Err(MISMATCH.into());
     }
-    history::apply(work, pack)
+    history::apply(work, pack, false)
+}
+
+pub(super) fn restore_existing(
+    work: &Work<'_>,
+    archive: &Path,
+    item: &backup::Snapshot,
+) -> Result<()> {
+    let pack = archive::Pack::open(work, archive)?;
+    if pack.world != item.world || pack.pid != work.p.id || pack.id != item.id {
+        return Err(MISMATCH.into());
+    }
+    history::apply(work, pack, true)
 }
 
 pub(super) fn recover(root: &Path) -> Result<()> {

@@ -62,7 +62,7 @@ impl Pipe {
                 != "eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75"
             {
                 return Err(
-                    "Не совпадает версия steam_api64.dll. Распакуй комплект 4.0.8 в новую папку."
+                    concat!("Не совпадает версия steam_api64.dll. Распакуй комплект ", env!("CARGO_PKG_VERSION"), " в новую папку.")
                         .into(),
                 );
             }

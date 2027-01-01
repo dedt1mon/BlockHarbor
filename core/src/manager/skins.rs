@@ -1,6 +1,7 @@
 //! Local wardrobes. Holding the wardrobe lock
 //! serializes changes with session creation. The Steam child only receives
 //! compact textures and an isolated room cache, never wardrobe paths.
+mod defaults;
 mod hd;
 mod io;
 mod projection;
@@ -70,6 +71,11 @@ pub(super) fn widget_version(version: &str) -> bool {
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Op {
     Status {},
+    StandardSkins {},
+    DefaultModel {
+        account: String,
+        model: Model,
+    },
     WardrobePreview {
         account: String,
         id: String,
@@ -272,6 +278,9 @@ impl Manager {
             if !bh_skin::valid_nick(&w.key.name) {
                 return Ok(None);
             }
+            if w.is_default() {
+                defaults::installed(&self.data, &p.version);
+            }
             let active = w.active()?;
             if vanilla {
                 if main && projection::widget(p) {
@@ -352,6 +361,7 @@ impl Manager {
             Other(Op),
         }
         let action = match op {
+            Op::StandardSkins {} => return Ok(defaults::preview(&self.data)),
             Op::Pick {} => return io::pick(),
             Op::Input { png, name } => {
                 let image = bh_skin::with_preview_base64(&png).map_err(validation_error)?;
@@ -405,6 +415,7 @@ impl Manager {
             Prepared::Other(Op::Status {}) => None,
             Prepared::Other(
                 Op::ResetAppearance { account }
+                | Op::DefaultModel { account, .. }
                 | Op::WearModel { account, .. }
                 | Op::Keep { account, .. }
                 | Op::Unlist { account, .. }
@@ -437,7 +448,8 @@ impl Manager {
             Prepared::Skin(_, _, _, _, true)
                 | Prepared::Cape(..)
                 | Prepared::Other(
-                    Op::WearModel { .. }
+                    Op::DefaultModel { .. }
+                    | Op::WearModel { .. }
                     | Op::ResetAppearance { .. }
                     | Op::Unlist { .. }
                     | Op::Edit { .. }
@@ -450,6 +462,7 @@ impl Manager {
             Prepared::Skin(_, name, model, image, wear) => w.import(&name, &image, model, wear)?,
             Prepared::Cape(_, image) => warning = w.replace_cape(image.as_ref())?,
             Prepared::Other(Op::ResetAppearance { .. }) => warning = w.reset_appearance()?,
+            Prepared::Other(Op::DefaultModel { model, .. }) => w.set_default_model(model)?,
             Prepared::Other(Op::WearModel { id, model, .. }) => w.wear_model(&id, model)?,
             Prepared::Other(Op::Keep { id, name, .. }) => w.keep(&id, &name)?,
             Prepared::Other(Op::Unlist { id, .. }) => warning = w.unlist(&id)?,

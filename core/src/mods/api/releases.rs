@@ -219,14 +219,21 @@ impl Api {
             Ok((versions, stale)) => {
                 let rows = resolve::sorted(versions, game, loader)
                     .into_iter()
-                    .map(|v| Release::new(v, 0))
+                    .filter_map(|v| {
+                        let file = resolve::primary(&v)?;
+                        Some(json!({"id":v.id, "name":v.name, "number":v.version_number,
+                            "kind":v.version_type, "date":v.date_published,
+                            "size":file.size, "sha512":file.sha512}))
+                    })
                     .collect::<Vec<_>>();
                 (rows, stale)
             }
-            Err(err) if preview && err == MISS => (snapshot("mod", project, game, loader), true),
+            Err(err) if preview && err == MISS => (
+                snapshot("mod", project, game, loader).into_iter().map(Release::label).collect(), true,
+            ),
             Err(err) => return Err(err),
         };
-        let labels = Value::Array(rows.into_iter().map(Release::label).collect());
+        let labels = Value::Array(rows);
         if preview || stale {
             // A failed refresh must not promote expired SQL rows to the
             // WebView's fresh five-minute release cache.

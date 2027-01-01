@@ -537,6 +537,34 @@ impl Http {
     }
 }
 
+// Standalone read of a public catalog caption. Never use a Modrinth URL,
+// Modrinth headers, authenticated account client or search parameters here.
+pub(super) fn public_translation(mode: NetworkMode, caption: &str, pair: &str) -> ResultTranslation {
+    let api = Http::new(mode, Default::default()).map_err(|_| MINUTE)?;
+    let route = Route::pooled(mode == NetworkMode::Direct).map_err(|_| MINUTE)?;
+    api.runtime.block_on(async {
+        let mut url = Url::parse("https://api.mymemory.translated.net/get").map_err(|_| MINUTE)?;
+        url.query_pairs_mut().append_pair("q", caption).append_pair("langpair", pair);
+        let mut reply = route.client.get(url).timeout(Duration::from_secs(5))
+            .send().await.map_err(|_| MINUTE)?;
+        if reply.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(Duration::from_secs(86400));
+        }
+        if reply.status() != reqwest::StatusCode::OK {
+            return Err(MINUTE);
+        }
+        let mut body = vec![];
+        while let Some(part) = reply.chunk().await.map_err(|_| MINUTE)? {
+            if body.len() + part.len() > 32 * 1024 {
+                return Err(MINUTE);
+            }
+            body.extend_from_slice(&part);
+        }
+        serde_json::from_slice(&body).map_err(|_| MINUTE)
+    })
+}
+type ResultTranslation = std::result::Result<serde_json::Value, Duration>;
+
 #[cfg(test)]
 mod tests {
     use super::*;

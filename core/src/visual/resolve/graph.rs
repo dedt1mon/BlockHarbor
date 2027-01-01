@@ -161,7 +161,7 @@ pub(super) fn solve(
         description: clean(&root.description, 2048),
         ..Default::default()
     };
-    g.identify(&mut plan);
+    g.identify();
     let mut selected = Selection::new();
     let mut seen = BTreeSet::new();
     // Rebuild requirements from the reachable set each pass. A late pin
@@ -214,7 +214,7 @@ pub(super) fn solve(
 }
 
 impl<'a> Graph<'a> {
-    fn identify(&mut self, plan: &mut Plan) {
+    fn identify(&mut self) {
         let mut unknown = BTreeSet::new();
         for local in self.local {
             if let Some(v) = local
@@ -238,10 +238,9 @@ impl<'a> Graph<'a> {
         }
         let hashes = unknown.into_iter().collect::<Vec<_>>();
         let Ok(found) = self.source.identify(&hashes) else {
-            plan.warnings.push("Не удалось сверить локальные ZIP с Modrinth. Проверь, нет ли другой версии того же проекта в папке сборки.".into());
+            // A catalog outage has no bearing on the actual local ZIP.
             return;
         };
-        let mut unrecognized = false;
         for local in self.local {
             if local.dest == Destination::Data
                 || hashes.binary_search(&local.sha512).is_err()
@@ -260,12 +259,7 @@ impl<'a> Graph<'a> {
                     local,
                     origin: Rc::new(v.clone()),
                 });
-            } else if local.enabled {
-                unrecognized = true;
             }
-        }
-        if unrecognized {
-            plan.warnings.push("Часть локальных ZIP отсутствует в каталоге Modrinth. Их совместимость нужно проверить вручную.".into());
         }
     }
 
@@ -365,7 +359,9 @@ impl<'a> Graph<'a> {
         // being replaced. Do not retain constraints from superseded releases.
         for n in 0..self.existing.len() {
             let i = &self.existing[n];
-            if !i.local.enabled || needs.contains_key(&i.origin.project_id) {
+            if !i.local.enabled
+                || (i.origin.project_id != root && needs.contains_key(&i.origin.project_id))
+            {
                 continue;
             }
             let origin = i.origin.clone();
@@ -381,6 +377,13 @@ impl<'a> Graph<'a> {
                     Some(id) => id.clone(),
                     None => self.owner(pin)?,
                 };
+                // Existing dependents keep using their already satisfied
+                // pin. A user-selected root no longer supersedes that ZIP.
+                if id == root && self.existing.iter().any(|other| {
+                    other.local.enabled && other.origin.project_id == root && other.origin.id == pin
+                }) {
+                    continue;
+                }
                 if let Some(need) = needs.get_mut(&id).filter(|_| selected.contains_key(&id)) {
                     if !key(pin) {
                         return Err(BAD.into());
@@ -429,9 +432,23 @@ impl<'a> Graph<'a> {
         let mut current = self
             .existing
             .iter()
-            .filter(|i| i.local.enabled && i.origin.project_id == id);
+            .filter(|i| !root && i.local.enabled && i.origin.project_id == id);
         let active = current.next();
         if let (Some(a), Some(b)) = (active, current.next()) {
+            // Reuse identical active dependency copies, but never pick a
+            // victim for replacement among distinct user-installed ZIPs.
+            let same = |other: &Existing<'_>| {
+                other.origin.id == a.origin.id
+                    && other.local.sha512 == a.local.sha512
+                    && other.local.dest == dest
+            };
+            if (pin.is_empty() || pin == a.origin.id)
+                && same(a) && same(b) && current.all(same)
+                && archive(dest, self.game, id, &a.origin)
+                    .is_some_and(|f| f.sha512 == a.local.sha512)
+            {
+                return Ok(Some(a.origin.clone()));
+            }
             return Err(format!(
                 "Включены две версии одного проекта. Отключи один из файлов «{}» и «{}».",
                 a.local.file, b.local.file
@@ -517,7 +534,10 @@ impl<'a> Graph<'a> {
             let active = self
                 .existing
                 .iter()
-                .filter(|i| i.local.enabled && !selected.contains_key(&i.origin.project_id))
+                .filter(|i| {
+                    i.local.enabled
+                        && (i.origin.project_id == root || !selected.contains_key(&i.origin.project_id))
+                })
                 .map(|i| i.origin.as_ref())
                 .chain(selected.values().map(Rc::as_ref))
                 .collect::<Vec<_>>();
@@ -567,22 +587,16 @@ impl<'a> Graph<'a> {
                     "У нескольких проектов одинаковый ZIP. Проверь состав зависимостей.".into(),
                 );
             }
-            let current = self
-                .existing
-                .iter()
-                .find(|i| i.local.enabled && i.origin.project_id == *project);
-            let mut matching = self
-                .local
-                .iter()
-                .filter(|i| i.dest == dest && i.enabled && i.sha512 == file.sha512);
-            if let Some(item) = matching.next() {
-                if matching.next().is_some() || current.is_some_and(|i| i.local.file != item.file) {
-                    return Err(
-                        "Одновременно включены разные копии пакета. Отключи лишние ZIP.".into(),
-                    );
-                }
+            // Only dependencies are reused or updated. A manual root
+            // always gets a fresh path, with every prior version retained.
+            if project != root && self.local.iter().any(|i| {
+                i.dest == dest && i.enabled && i.sha512 == file.sha512
+            }) {
                 continue;
             }
+            let current = self.existing.iter().find(|i| {
+                project != root && i.local.enabled && i.origin.project_id == *project
+            });
             if let Some(i) = current {
                 plan.warnings.push(format!(
                     "«{}» заменит «{}». Версия {} → {}.",
@@ -607,9 +621,6 @@ impl<'a> Graph<'a> {
                 replace: current.map(|i| i.local.file.clone()),
             });
         }
-        // The root ZIP may already be active while a required JAR is
-        // missing. Let the linked solver handle that case before deciding
-        // whether this is a no-op.
         plan.picks
             .sort_by_key(|pick| pick.version.project_id != root);
         for (n, ((project, version), parent)) in optional.into_iter().enumerate() {

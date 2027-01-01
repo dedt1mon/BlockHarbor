@@ -20,7 +20,7 @@ impl Manager {
             op,
             Op::Featured {} | Op::Shelf { .. } | Op::Versions { preview: true, .. }
         );
-        if local || matches!(op, Op::Cover { .. } | Op::CoverDetail {..} | Op::Warm { .. }) {
+        if local || matches!(op, Op::Cover { .. } | Op::CoverDetail {..} | Op::Warm { .. } | Op::Translate { .. }) {
             let mode = if local {
                 crate::NetworkMode::System
             } else {

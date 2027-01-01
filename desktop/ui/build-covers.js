@@ -128,7 +128,7 @@ const BuildCovers = (() => {
       if (slot === hero) slot.hidden=false;
       upgrade(slot,id);
     }
-    image.decoding="sync";
+    image.decoding="async";
     image.src=src;
     if (image.complete && image.naturalWidth) commit();
     else image.decode().then(commit,()=>{
@@ -138,12 +138,17 @@ const BuildCovers = (() => {
 
   // The home slot is reused even for two builds with the same display name.
   // A subsequent selection or committed save invalidates an older read.
+  const coverReads = new Map();
   function load(slot, id) {
     if (recent.has(id)) {
       paint(slot,recent.get(id),id);
       return;
     }
-    const read = record(id);
+    let read = coverReads.get(id);
+    if (!read) {
+      read=record(id).finally(()=>{ if (coverReads.get(id)===read) coverReads.delete(id); });
+      coverReads.set(id,read);
+    }
     reads.set(slot,read);
     read.then(src => {
       if (reads.get(slot) === read && src && slot.isConnected) {
@@ -161,6 +166,7 @@ const BuildCovers = (() => {
   }
 
   function refresh(id, src) {
+    coverReads.delete(id);
     remember(id,src);
     if (id === heroId) paint(hero,src,id);
     for (const row of document.querySelectorAll("#builds .build-row")) {
@@ -231,7 +237,14 @@ const BuildCovers = (() => {
       clear.onclick = () => { pick.focus({preventScroll:true}); save(p.id,null); };
       slot.append(pick,clear);
     }
-    load(slot,p.id);
+    // Do not open a transaction for every profile as soon as the grid
+    // is created. Resize and scroll warm only the nearby square covers.
+    const stop=HarborImages.watch(slot,()=>{
+      stop();
+      watches.delete(slot);
+      load(slot,p.id);
+    },true);
+    watches.set(slot,stop);
   }
   function forget(id) {
     if (target === id) target = null;

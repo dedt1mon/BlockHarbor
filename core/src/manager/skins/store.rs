@@ -86,6 +86,7 @@ struct Index {
 }
 pub(in crate::manager) struct Wardrobe {
     pub key: ProfileKey,
+    data: PathBuf,
     dir: PathBuf,
     index: Index,
     // Transient. Loading a local profile never prepares a network payload.
@@ -126,6 +127,7 @@ impl Wardrobe {
         }
         Ok(Self {
             key,
+            data: data.to_owned(),
             dir,
             index,
             room_exchange: false,
@@ -161,7 +163,35 @@ impl Wardrobe {
         check_model(item.model, &bytes)?;
         Ok((bytes, item.model))
     }
+    pub(super) fn is_default(&self) -> bool {
+        self.index.active.is_none()
+    }
+    // Keep D1/D2's strict v1 index and the actual wardrobe unchanged. The
+    // preference belongs to the local player and never to a Microsoft account.
+    fn default_model(&self) -> Model {
+        if io::read(&self.dir.join("default-model-v1"), 16).is_ok_and(|v| v == b"slim") {
+            Model::Slim
+        } else {
+            Model::Classic
+        }
+    }
+    pub(super) fn set_default_model(&self, model: Model) -> Result<()> {
+        if !self.is_default() {
+            return Err(super::STALE.into());
+        }
+        let path = self.dir.join("default-model-v1");
+        if let Some(old) = super::render::files::read(&path, 16)? {
+            if old != b"classic" && old != b"slim" {
+                return Err(INDEX.into());
+            }
+        }
+        atomic_write(&path, if model == Model::Slim { b"slim" } else { b"classic" })
+    }
     pub fn active(&self) -> Result<Option<(Vec<u8>, Model)>> {
+        if self.is_default() {
+            let model = self.default_model();
+            return Ok(super::defaults::cached(&self.data, model).map(|bytes| (bytes, model)));
+        }
         self.index
             .active
             .as_deref()
@@ -384,6 +414,7 @@ impl Wardrobe {
             "account":self.key.account,"name":self.key.name,"active":self.index.active,
             "consent":self.index.consent,"send":self.index.send,"receive":self.index.receive});
         state["items"] = Value::Array(items);
+        state["defaultModel"] = json!(self.default_model());
         match self.cape() {
             Ok(Some(png)) => {
                 Self::show_detail(&self.dir.join("cape-v1.png"), &png, true, &mut state, true);

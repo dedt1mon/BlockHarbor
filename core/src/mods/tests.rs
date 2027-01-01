@@ -422,7 +422,7 @@ fn starter_off_still_installs_required_mod_dependencies() {
 }
 
 #[test]
-fn starter_fabric_companion_when_downloading_renderer_respects_manual_api() {
+fn manual_renderer_download_does_not_install_undeclared_fabric_api() {
     for existing in [None, Some("Мой API.jar"), Some("Мой API.jar.disabled")] {
         fixture("fabric", "1.21.1", |w, _| {
             use starter::{FABRIC_API, SODIUM};
@@ -450,8 +450,11 @@ fn starter_fabric_companion_when_downloading_renderer_respects_manual_api() {
             )
             .unwrap();
             let names = scan::snapshot(&w.root).unwrap();
-            assert_eq!(names.len(), 2);
-            assert!(names.contains_key(existing.unwrap_or("P7dR8mSH.jar")));
+            assert_eq!(names.len(), if existing.is_some() { 2 } else { 1 });
+            assert!(!names.contains_key("P7dR8mSH.jar"));
+            if let Some(file) = existing {
+                assert!(names.contains_key(file));
+            }
         });
     }
 }
@@ -840,8 +843,7 @@ fn live_dependency_matrix() {
             let balm = get("MBAkmtvl");
             let mods = work.root.join("mods");
             let data = fs::read(mods.join(&balm)).unwrap();
-            let repeated = apply(plan());
-            assert_eq!(repeated["changes"], json!([]), "{repeated}");
+            assert_eq!(work.execute(plan(), &mut None).unwrap_err(), CATALOG_INSTALLED);
             apply(Op::Edit {
                 files: vec![get("LOpKHB2A")],
                 mode: Edit::Remove,
@@ -860,7 +862,7 @@ fn live_dependency_matrix() {
                 rows.len()
             );
             assert_eq!(work.execute(Op::Check {}, &mut None).unwrap(), json!([]));
-            eprintln!("{loader}/{game} PASS install, idempotent repeat, reuse renamed disabled library, no duplicate, diagnostics clean");
+            eprintln!("{loader}/{game} PASS install, reject repeat, reuse renamed disabled library, no duplicate dependency, diagnostics clean");
         });
     }
 }
@@ -890,7 +892,7 @@ fn catalog_name_collision_and_dependency_collision_preserve_local_bytes() {
             &mut slot,
         )
         .unwrap();
-        for (prefix, expected) in [("Example-bh-", root), ("Library-bh-", library)] {
+        for (prefix, expected) in [("Example (1).jar", root), ("Library-bh-", library)] {
             let name = fs::read_dir(&mods)
                 .unwrap()
                 .flatten()
@@ -898,10 +900,8 @@ fn catalog_name_collision_and_dependency_collision_preserve_local_bytes() {
                 .unwrap();
             assert_eq!(fs::read(name.path()).unwrap(), expected);
         }
-        assert_eq!(
-            work.execute(plan(), &mut slot).unwrap()["changes"],
-            json!([])
-        );
+        assert_eq!(work.execute(plan(), &mut slot).unwrap_err(), CATALOG_INSTALLED);
+        assert!(slot.is_none());
         assert_eq!(scan::snapshot(&work.root).unwrap().len(), 4);
         work.execute(Op::Undo {}, &mut slot).unwrap();
         assert_eq!(scan::snapshot(&work.root).unwrap(), before);
@@ -1123,4 +1123,240 @@ fn forge_and_neoforge_reactivate_only_the_library_accepted_by_all_dependents() {
             }
         });
     }
+}
+
+#[test]
+fn offline_local_import_ignores_catalog_gaps_preserves_safety_and_content_identity() {
+    let _offline = api::fixture::offline();
+    fixture("fabric", "1.21.1", |w, tmp| {
+        let known = tmp.join("my mod.jar");
+        let body = api::fixture::seed_game(w.data, "KnownMod", "fabric", &[], "1.20.1");
+        fs::write(&known, &body).unwrap();
+        let custom = tmp.join("custom.jar");
+        jar(&custom, "custom", json!({}));
+        let mut slot = None;
+        for path in [&known, &custom] {
+            let preview = w.execute(Op::Local { path: Some(path.clone()) }, &mut slot).unwrap();
+            assert_eq!(preview["warnings"], json!([]), "{preview}");
+            assert_eq!(preview["blocked"], false);
+            w.execute(Op::Confirm {
+                token: preview["token"].as_str().unwrap().into(),
+            }, &mut slot).unwrap();
+            assert_eq!(fs::read(path).unwrap(),
+                       fs::read(w.root.join("mods").join(path.file_name().unwrap())).unwrap());
+        }
+        let mut change = || w.execute(Op::Local { path: Some(custom.clone()) }, &mut slot);
+        fs::write(&custom, &body).unwrap();
+        let again = change().unwrap();
+        assert_eq!(again["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(again["changes"][0]["file"], "custom (1).jar");
+        assert_eq!(again["blocked"], false);
+        assert_ne!(again["token"], "");
+        jar(&custom, "wrong", json!({"minecraft": "1.20.1"}));
+        let wrong = change().unwrap();
+        assert_eq!(wrong["blocked"], true);
+        assert_eq!(wrong["token"], "");
+        fs::write(&custom, b"broken").unwrap();
+        assert!(change().is_err());
+        assert_eq!(scan::snapshot(&w.root).unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn dependency_install_is_atomic_under_cancel_and_changed_target() {
+    let _offline = api::fixture::offline();
+    fixture("fabric", "1.21.1", |w, _| {
+        for (project, deps) in [("RootMod", vec!["FirstLib", "OtherLib"]),
+                                ("FirstLib", vec!["CommonLib"]),
+                                ("OtherLib", vec!["CommonLib"]),
+                                ("CommonLib", vec![])] {
+            api::fixture::seed(w.data, project, "fabric", &deps);
+        }
+        let mut slot = None;
+        let plan = || Op::Plan { project:"RootMod".into(), version:"RootMod1".into() };
+        let preview = w.execute(plan(), &mut slot).unwrap();
+        assert_eq!(preview["changes"].as_array().unwrap().len(), 4, "{preview}");
+        let token = preview["token"].as_str().unwrap().to_owned();
+        w.execute(Op::Discard { token: token.clone() }, &mut slot).unwrap();
+        assert!(w.execute(Op::Confirm { token }, &mut slot).is_err());
+        assert!(scan::snapshot(&w.root).unwrap().is_empty());
+        let preview = w.execute(plan(), &mut slot).unwrap();
+        let token = preview["token"].as_str().unwrap().to_owned();
+        let unrelated = w.root.join("mods/own.jar");
+        jar(&unrelated, "local", json!({}));
+        let keep = fs::read(&unrelated).unwrap();
+        assert!(w.execute(Op::Confirm { token }, &mut slot).is_err());
+        assert_eq!(fs::read(&unrelated).unwrap(), keep);
+        assert_eq!(scan::snapshot(&w.root).unwrap().len(), 1);
+        let preview = w.execute(plan(), &mut slot).unwrap();
+        let token = preview["token"].as_str().unwrap().to_owned();
+        w.execute(Op::Confirm { token }, &mut slot).unwrap();
+        assert_eq!(scan::snapshot(&w.root).unwrap().len(), 5);
+        assert_eq!(w.execute(Op::Check {}, &mut slot).unwrap(), json!([]));
+    });
+}
+
+#[test]
+fn d9_catalog_checks_disabled_and_active_jar_while_local_copies_reuse_one_library() {
+    let _offline = api::fixture::offline();
+    fixture("fabric", "1.21.1", |work, _| {
+        let library = api::fixture::seed(work.data, "HelperLib", "fabric", &[]);
+        let latest = api::fixture::seed(work.data, "Example", "fabric", &["HelperLib"]);
+        let mods = work.root.join("mods");
+        let old = mods.join("EXAMPLE.jar");
+        let disabled = mods.join("example (1).jar.disabled");
+        fs::write(&disabled, &latest).unwrap();
+        let mut archive = zip::ZipWriter::new(fs::File::create(&old).unwrap());
+        archive.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(br#"{"schemaVersion":1,"id":"example","version":"0.9"}"#).unwrap();
+        archive.finish().unwrap();
+        let previous = fs::read(&old).unwrap();
+        let mut version = work.api().unwrap().version("Example1").unwrap();
+        let cache = Cache::open(work.data).unwrap();
+        cache.remember(&version.files[0].sha512, &version).unwrap();
+        let sha = scan::digest(&old, &work.stop).unwrap();
+        version.id = "Example0".into();
+        version.version_number = "0.9".into();
+        version.dependencies.clear();
+        version.files[0].sha512 = sha.clone();
+        version.files[0].size = previous.len() as u64;
+        cache.remember(&sha, &version).unwrap();
+        let mut pending = None;
+        let plan = || Op::Plan { project: "Example".into(), version: "Example1".into() };
+        assert_eq!(work.execute(plan(), &mut pending).unwrap_err(), CATALOG_INSTALLED);
+        assert_eq!(fs::read(&disabled).unwrap(), latest);
+        assert!(!mods.join("HelperLib.jar").exists());
+        // A different version, even with the same name and project, does not block.
+        fs::write(&disabled, &previous).unwrap();
+        for n in 2..=3 {
+            let request = if n == 2 {
+                plan()
+            } else {
+                assert_eq!(work.execute(plan(), &mut pending).unwrap_err(), CATALOG_INSTALLED);
+                let path = work.data.join("Example.jar");
+                fs::write(&path, &latest).unwrap();
+                Op::Local { path: Some(path) }
+            };
+            let view = work.execute(request, &mut pending).unwrap();
+            assert_eq!(view["blocked"], false, "{view}");
+            assert_eq!(view["changes"].as_array().unwrap().len(), if n == 2 { 2 } else { 1 });
+            let installed = work.execute(Op::Confirm {
+                token: view["token"].as_str().unwrap().into(),
+            }, &mut pending).unwrap();
+            assert_eq!(fs::read(&old).unwrap(), previous);
+            assert_eq!(fs::read(&disabled).unwrap(), previous);
+            assert_eq!(fs::read(mods.join(format!("Example ({n}).jar"))).unwrap(), latest);
+            assert_eq!(fs::read(mods.join("HelperLib.jar")).unwrap(), library);
+            let rows = installed["items"].as_array().unwrap();
+            assert_eq!(rows.iter().filter(|item| item["versionId"] == "Example1").count(), n - 1);
+            assert_eq!(rows.iter().filter(|item| item["project"] == "HelperLib").count(), 1);
+            assert_eq!(rows.iter().filter(|item| item["project"] == "Example").count(), n + 1);
+            let (_, entries) = Cache::open(work.data).unwrap()
+                .scan(&work.root, work.p, &work.stop).unwrap();
+            let issues = diagnose::analyze(&entries, work);
+            let conflict = issues.iter().find(|f| f.detail.id == "duplicate").unwrap();
+            assert!(conflict.hard());
+            assert_eq!(conflict.detail.files.len(), n);
+            let records = crate::diagnostics::history::list(work.data,work.p).unwrap();
+            assert_eq!(records.len(),1);
+            assert_eq!(records[0].stage, "install");
+            assert_eq!(records[0].findings, vec![conflict.detail.clone()]);
+            let db = profiles::open(work.data).unwrap();
+            assert_eq!(crate::diagnostics::history::group_count(&db,&work.p.id),Some(1));
+            assert!(conflict.detail.files.iter().all(|file| !file.ends_with(".disabled")));
+        }
+        let disable = work.execute(Op::Edit {
+            files: vec!["Example (2).jar".into(), "Example (3).jar".into()],
+            mode: Edit::Disable,
+        }, &mut pending).unwrap();
+        work.execute(Op::Confirm {
+            token: disable["token"].as_str().unwrap().into(),
+        }, &mut pending).unwrap();
+        assert_eq!(work.execute(Op::Check {}, &mut pending).unwrap(), json!([]));
+        assert!(crate::diagnostics::history::list(work.data,work.p).unwrap().is_empty());
+        assert_eq!(fs::read(&old).unwrap(), previous);
+        assert_eq!(fs::read(&disabled).unwrap(), previous);
+    });
+}
+
+#[test]
+fn d8_explicit_local_jar_and_zip_repeat_preserves_every_copy_and_undo_boundary() {
+    let _offline = api::fixture::offline();
+    fixture("fabric", "1.21.1", |work, tmp| {
+        let mods = work.root.join("mods");
+        let local = tmp.join("Мод.jar");
+        jar(&local, "offline", json!({}));
+        let body = fs::read(&local).unwrap();
+        let original = mods.join("мод.JAR.disabled");
+        fs::write(&original, &body).unwrap();
+        let pack = tmp.join("copies.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&pack).unwrap());
+        for name in ["release/Мод.jar", "archive/Мод.jar"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(&body).unwrap();
+        }
+        zip.finish().unwrap();
+        let mut slot = None;
+        for (source, count) in [(&local, 1), (&local, 1), (&pack, 2)] {
+            let view = work.execute(Op::Local { path: Some(source.clone()) }, &mut slot).unwrap();
+            assert_eq!(view["blocked"], false, "{view}");
+            assert_eq!(view["changes"].as_array().unwrap().len(), count);
+            work.execute(Op::Confirm {
+                token: view["token"].as_str().unwrap().into(),
+            }, &mut slot).unwrap();
+            assert_eq!(fs::read(&original).unwrap(), body);
+        }
+        for n in 1..=4 {
+            assert_eq!(fs::read(mods.join(format!("Мод ({n}).jar"))).unwrap(), body);
+        }
+        assert_eq!(scan::snapshot(&work.root).unwrap().len(), 5);
+        work.execute(Op::Undo {}, &mut slot).unwrap();
+        assert_eq!(scan::snapshot(&work.root).unwrap().len(), 3);
+        assert!(!mods.join("Мод (3).jar").exists());
+        assert!(!mods.join("Мод (4).jar").exists());
+        assert_eq!(fs::read(&original).unwrap(), body);
+        assert_eq!(fs::read(&local).unwrap(), body);
+        jar(&local, "offline", json!({"minecraft": "1.18.2"}));
+        let incompatible = work.execute(Op::Local { path: Some(local) }, &mut slot).unwrap();
+        assert_eq!(incompatible["blocked"], true, "{incompatible}");
+        assert_eq!(incompatible["token"], "");
+        assert_eq!(scan::snapshot(&work.root).unwrap().len(), 3);
+    });
+}
+
+#[test]
+fn d8_duplicate_dependency_is_reused_without_touching_active_or_disabled_copies() {
+    let _offline = api::fixture::offline();
+    fixture("fabric", "1.21.1", |work, _| {
+        let bytes = api::fixture::seed(work.data, "Library", "fabric", &[]);
+        api::fixture::seed(work.data, "Unrelated", "fabric", &[]);
+        api::fixture::seed(work.data, "Consumer", "fabric", &["Library"]);
+        let mods = work.root.join("mods");
+        let names = ["first.jar", "second.jar", "third.jar.disabled"];
+        for name in names {
+            fs::write(mods.join(name), &bytes).unwrap();
+        }
+        let mut slot = None;
+        for project in ["Unrelated", "Consumer"] {
+            let view = work.execute(Op::Plan {
+                project: project.into(), version: format!("{project}1"),
+            }, &mut slot).unwrap();
+            assert_eq!(view["blocked"], false, "{view}");
+            assert_eq!(view["changes"].as_array().unwrap().len(), 1);
+            assert_eq!(view["changes"][0]["file"], format!("{project}.jar"));
+            work.execute(Op::Confirm {
+                token: view["token"].as_str().unwrap().into(),
+            }, &mut slot).unwrap();
+        }
+        let snapshot = scan::snapshot(&work.root).unwrap();
+        assert_eq!(snapshot.len(), 5);
+        for name in names {
+            assert_eq!(fs::read(mods.join(name)).unwrap(), bytes);
+        }
+        let (_, entries) = Cache::open(work.data).unwrap()
+            .scan(&work.root, work.p, &work.stop).unwrap();
+        let issues = diagnose::analyze(&entries, work);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues.first().unwrap().detail.id, "duplicate");
+    });
 }

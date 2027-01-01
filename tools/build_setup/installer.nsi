@@ -34,7 +34,7 @@ VIAddVersionKey "LegalCopyright" "DedTimon"
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
 
-; Development uses the same native 3.0.1 theme. File operations and trust
+; BlockHarbor uses the same native 3.0.1 theme. File operations and trust
 ; checks remain in the Rust worker, outside of the presentation DLL.
 !define THEME_DLL "BlockHarborTheme.dll"
 !define PRODUCT_DIRECTORY "${NAME}"
@@ -631,7 +631,7 @@ FunctionEnd
   File "/oname=$PLUGINSDIR\bh-setup.exe" "worker.exe"
 !macroend
 
-Section "Development"
+Section "BlockHarbor"
   AddSize 41000
   !insertmacro ExtractWorker
   ${If} ${Silent}
@@ -661,7 +661,7 @@ Section "Development"
   ${EndIf}
   File "LICENSE"
   File "THIRD_PARTY.txt"
-  File "development.bhupdate"
+  File "BlockHarbor.bhupdate"
   WriteUninstaller "$PLUGINSDIR\Uninstall.exe"
   StrCpy $0 "13"
   ExecWait '"$PLUGINSDIR\bh-setup.exe" install "$INSTDIR"' $0

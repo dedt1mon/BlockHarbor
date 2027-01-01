@@ -10,6 +10,40 @@ const DownloadDock = (() => {
   const location = document.createComment("task and notices");
   dock.before(location);
   let collapsed = false, current, previousMode;
+  // The running game can temporarily yield the dock to an add-on job or
+  // window preparation. Remember its own disclosure until the game exits.
+  let gameFolded = true;
+  // A transfer can own several native jobs (inspect, dependencies, commit).
+  // Persist the deadline and the user's choice until the writer queue is idle.
+  const transfers = new Set(["install","mods","visual","packs","worlds"]);
+  let batch, foldTimer;
+  function finishBatch() {
+    clearTimeout(foldTimer);
+    foldTimer = batch = undefined;
+  }
+  function isTransfer() {
+    return current && !current.playing && transfers.has(current.kind);
+  }
+  function armFold() {
+    if (!batch || batch.manual || batch.folded || foldTimer !== undefined ||
+        !isTransfer() || current.cancelling) return;
+    // Choosing a local file can take much longer than the transfer itself.
+    if (!batch.until && /^(Выбери|Выбираем) /.test(current.stage)) return;
+    batch.until ??= Date.now()+3000;
+    const owner = batch;
+    foldTimer = setTimeout(() => {
+      foldTimer = undefined;
+      if (batch !== owner || owner.manual || !isTransfer() || current.cancelling) return;
+      // Never take the keyboard away from an actionable control.
+      if (body.contains(document.activeElement) || id("cancel").matches(":hover")) {
+        owner.manual = true;
+        return;
+      }
+      owner.folded = true;
+      dock.setAttribute("data-drawer-motion", "");
+      collapse(true);
+    }, Math.max(0, batch.until-Date.now()));
+  }
   function collapse(value) {
     collapsed = value;
     dock.dataset.collapsed = String(value);
@@ -20,6 +54,13 @@ const DownloadDock = (() => {
     body.inert = value;
   }
   grip.onclick = () => {
+    if (previousMode === "playing") gameFolded = !collapsed;
+    if (batch && isTransfer()) {
+      clearTimeout(foldTimer);
+      foldTimer = undefined;
+      batch.manual = true;
+      batch.folded = !collapsed;
+    }
     dock.setAttribute("data-drawer-motion", "");
     collapse(!collapsed);
   };
@@ -53,9 +94,13 @@ const DownloadDock = (() => {
     dock.toggleAttribute("data-dock", true);
     grip.hidden = false;
     if (previousMode !== mode) {
+      clearTimeout(foldTimer);
+      foldTimer = undefined;
+      if (isTransfer()) batch ??= {folded:false,manual:false};
       dock.removeAttribute("data-drawer-motion");
-      collapse(false);
+      collapse(mode === "playing" ? gameFolded : isTransfer() && batch.folded);
     }
+    armFold();
     previousMode = mode;
     title.hidden = playing;
     const label = kind === "install" || kind === "launch" ? "Подготовка сборки"
@@ -83,7 +128,10 @@ const DownloadDock = (() => {
     paint();
   }
   function reset() {
+    clearTimeout(foldTimer);
+    foldTimer = undefined;
     current = previousMode = null;
+    gameFolded = true;
     dock.removeAttribute("data-drawer-motion");
     dock.removeAttribute("data-dock");
     collapse(false);
@@ -185,7 +233,7 @@ const DownloadDock = (() => {
   };
   new MutationObserver(() => { if (!dock.hidden) relocate(); attachAlert(); })
     .observe(document.body, {subtree:true, attributes:true, attributeFilter:["open"]});
-  return {render,reset,arrive,failed,syncRetry,warn,clearAlert};
+  return {render,reset,finishBatch,arrive,failed,syncRetry,warn,clearAlert};
 })();
 
 /* A local save receipt: decorative movement to Downloads, never a notification. */

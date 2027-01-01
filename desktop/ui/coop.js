@@ -1228,6 +1228,8 @@ const Coop = (() => {
   }
 
   const blocks=new Map(),guestRows=new Map(),forms=el("div","","coop-forms");
+  // The same scroll owner survives every Steam status snapshot.
+  const details=el("div","","coop-details","Details");
   let lastIssue = "";
   function draw() {
     const focus = panel.contains(document.activeElement) ? document.activeElement.id : "";
@@ -1270,7 +1272,7 @@ const Coop = (() => {
       }
       return heading;
     });
-    const sections=[heading,banner];
+    const sections=[];
     const reason=issue ? message(issue) : "";
     if (reason!==lastIssue) {
       lastIssue=reason;
@@ -1293,7 +1295,7 @@ const Coop = (() => {
       guest?guestPanel:guestForm);
     right.syncLobbies?.();
     reconcile(forms,[left,right]);
-    sections.push(team.note,forms);
+    sections.push(banner,team.note);
     if (guest) {
       const differences=retain(blocks,"plan",[...identity,state.phase,plan,readyDifferences,pending,busy(),playing()],guestPlan);
       if (differences) sections.push(differences);
@@ -1320,7 +1322,8 @@ const Coop = (() => {
       blocks.delete("peers");
     }
     sections.push(team.surface,visits);
-    reconcile(panel,sections);
+    reconcile(details,sections);
+    reconcile(panel,[heading,forms,details]);
     const restored = focus && document.getElementById(focus);
     if (restored && document.activeElement!==restored) {
       restored.focus({preventScroll: true});
@@ -1333,7 +1336,8 @@ const Coop = (() => {
     viewingCoop = page === "coop";
     if (!entered && model && (window.__BH_DESK || page === "coop")) {
       entered = true;
-      setTimeout(refreshSteam, 0);
+      if (page==="coop" || window.__BH_DISPLAYED) setTimeout(refreshSteam,0);
+      else window.addEventListener("bh-home-painted",refreshSteam,{once:true});
     }
     if (!window.__BH_DESK && page !== "coop") entered = false;
     const selected=workingProfile()?.id;

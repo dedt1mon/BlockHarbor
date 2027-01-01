@@ -1,5 +1,5 @@
-//! BlockHarborRecovery v1. A manual backup can run while the game holds
-//! session.lock. Never request exclusive access or read that file.
+//! BlockHarborRecovery v1. Never store session.lock in a snapshot.
+//! Only idle saves are eligible for new manual backups.
 mod index;
 #[cfg(test)]
 mod tests;
@@ -35,7 +35,7 @@ pub(super) struct Snapshot {
     pub files: usize,
 }
 
-pub(super) use index::{folder, list, path, remove};
+pub(super) use index::{folder, for_world, list, path, remove, return_copy, trashed};
 
 #[cfg(windows)]
 struct Priority(bool);
@@ -381,6 +381,7 @@ pub(super) fn create(work: &Work<'_>, world: &str, kind: &str, keep: u32) -> Res
     work.check()?;
     let label = match kind {
         "manual" => "Ручная копия мира",
+        "restore" => "Перед восстановлением",
         "live" => "Ручная копия во время игры",
         "before" => "Перед запуском игры",
         "after" => "После выхода из игры",

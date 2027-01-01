@@ -89,7 +89,7 @@ function observePickerLayout(field, align) {
   }
   function prepare(e) {
     const field = e.target.closest?.("select:not([multiple])");
-    if (field && !field.disabled && !field.matches(":open")) {
+    if (field && !field.closest("#editor.classic-create") && !field.disabled && !field.matches(":open")) {
       groupOptions(field);
       size(field);
     }
@@ -102,7 +102,7 @@ function observePickerLayout(field, align) {
   });
   document.addEventListener("focusin",event=>{
     const field=event.target.closest?.("select:not([multiple])");
-    if (!field || field===anchor) return;
+    if (!field || field===anchor || field.closest("#editor.classic-create")) return;
     stop?.();
     choices.disconnect();
     anchor=field;

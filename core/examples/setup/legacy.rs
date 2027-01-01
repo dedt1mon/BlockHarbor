@@ -58,7 +58,12 @@ pub fn prepare(old: &Path, dest: &Path, local: &Path, expected: (u64, &str)) -> 
     let exe = old.join(APP);
     checked(&exe, expected)?;
     let resolved = fs::canonicalize(old).map_err(|_| PATH)?;
-    for folder in [dest, &local.join("BlockHarbor-4"), &local.join("BlockHarbor")] {
+    for folder in [
+        dest, &local.join("BlockHarbor-4"), &local.join("BlockHarbor"),
+        &local.join("BlockHarbor-4-Backups"), &local.join("BlockHarbor-Development-D1"),
+        &local.join("BlockHarbor-Development-D1-Backups"), &local.join("Programs/BlockHarbor"),
+        &local.join("Programs/BlockHarbor 4"), &local.join("Programs/BlockHarbor Development"),
+    ] {
         ensure_real(folder).map_err(|_| PATH)?;
         if folder.try_exists().map_err(|_| PATH)?
             && resolved.starts_with(fs::canonicalize(folder).map_err(|_| PATH)?)

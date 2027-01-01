@@ -204,7 +204,7 @@ fn worlds(db: Db<'_>, id: String, op: Value, reference: Option<bool>) -> Result<
 }
 
 fn run(result: Shared) -> std::result::Result<i32, Box<dyn std::error::Error>> {
-    let dir = tempfile::Builder::new().prefix("BlockHarbor-v4.0.8-").tempdir()?;
+    let dir = tempfile::Builder::new().prefix("BlockHarbor-v4.1.0-").tempdir()?;
     bh_core::catalog_data::EMBEDDED.install();
     let db = Manager::open(dir.path().join("BlockHarbor-4"))?;
     db.preferences("HarborQA".into(), 4096)?;
@@ -219,7 +219,7 @@ fn run(result: Shared) -> std::result::Result<i32, Box<dyn std::error::Error>> {
             let window = tauri::WebviewWindowBuilder::new(
                 app, "main", tauri::WebviewUrl::App("index.html".into()),
             )
-            .title("BlockHarbor v4.0.8 WebView2 - automatic test")
+            .title("BlockHarbor v4.1.0 WebView2 - automatic test")
             .inner_size(1190., 730.)
             .center()
             .data_directory(web)
@@ -275,7 +275,7 @@ fn write_report(base: &Path, name: &str, body: &[u8]) -> std::io::Result<()> {
 }
 
 fn main() {
-    println!("BlockHarbor v4.0.8 - keep the WebView2 test visible until it closes.");
+    println!("BlockHarbor v4.1.0 - keep the WebView2 test visible until it closes.");
     let result = Shared::default();
     let code = run(result.clone());
     let check = result.lock().unwrap().take();
@@ -289,9 +289,9 @@ fn main() {
     println!("{status}");
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
     let body = serde_json::to_vec_pretty(&json!({
-        "build": "4.0.8", "test": "WebView2", "status": status, "result": check
+        "build": "4.1.0", "test": "WebView2", "status": status, "result": check
     })).unwrap();
-    let name = format!("BlockHarbor-v4.0.8-WebView2-{stamp}.json");
+    let name = format!("BlockHarbor-v4.1.0-WebView2-{stamp}.json");
     let saved = std::env::current_exe()
         .and_then(|exe| write_report(exe.parent().unwrap(), &name, &body))
         .or_else(|_| write_report(&std::env::temp_dir(), &name, &body));

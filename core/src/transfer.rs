@@ -374,7 +374,7 @@ impl Route {
             let builder = if direct { builder.no_proxy() } else { builder };
             builder
                 .user_agent(concat!(
-                    "BlockHarbor-Development/",
+                    "BlockHarbor/",
                     env!("CARGO_PKG_VERSION")
                 ))
                 .https_only(true)

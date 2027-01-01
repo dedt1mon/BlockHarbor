@@ -154,8 +154,11 @@ fn import_does_not_steal_a_new_selection_at_commit() {
     let (_dir, m, id) = paused("packs");
     m.job().id.clear();
     let stage = profiles::importing::Import::begin(&m.data).unwrap();
-    let other = m.library(Some(create("Вторая"))).unwrap().active;
-    let imported = stage.finish("Импорт", "1.20.1", "fabric", None).unwrap();
+    let added = m.library(Some(create("Вторая"))).unwrap();
+    let other = added.active;
+    assert_eq!(added.created_id.as_ref(), Some(&other));
+    let (imported, name) = stage.finish("вТОРАЯ", "1.20.1", "fabric", None).unwrap();
+    assert_eq!(name, "вТОРАЯ (1)");
     assert_ne!(other, id);
     assert_ne!(other, imported);
     assert_eq!(m.library(None).unwrap().active, other);

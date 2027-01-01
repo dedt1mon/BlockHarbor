@@ -2,7 +2,7 @@
 
 // The online source shares the map list, search, download queue and selected
 // instance. All remote inputs are data. Only Rust can resolve files and URLs.
-function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScroll,onSourceChange=()=>{}}) {
+function CurseMaps({call,node,action,size,symbol,installed,hasMap,render,here,resetScroll,onSourceChange=()=>{}}) {
   const by = id => document.getElementById(id);
   const tr = value => window.BlockHarborLanguage?.text(value) || value;
   const issues = {
@@ -30,13 +30,13 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
   let artSize=0;
   // Keep only the active list in the document. The weak caches share the
   // lifetime of an individual result, never key an image by its row number.
-  const thumbnails=new WeakMap(), descriptions=new WeakMap(), loading=new WeakMap();
+  const thumbnails=new WeakMap(), descriptions=new WeakMap();
   const slots=[], spare=[];
   let numberFormat, numberLocale;
   const lifetime=60_000, maxPages=12, maxArt=8*1024*1024;
   let version="", loader="", categorySet="";
   const activeView = (id,stamp) => remote && owner===id && here(id) && stamp===ticket
-    && active()?.version===version && active()?.loader===loader;
+    && active()?.version===version && active()?.loader===loader && lang===document.documentElement.lang;
   const raster=src=>typeof src==="string" && /^data:image\/(?:png|jpeg|webp|gif);base64,/.test(src);
   // Maintain the bounded cache incrementally. Counting every thumbnail on
   // every icon reply repeatedly walks up to twelve complete pages.
@@ -78,7 +78,11 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     root.inert=false;
   }
   function reset() {
+    InlineVersions.close(false,by("mapRows"));
     ++ticket;
+    stopWarm();
+    shown=null;
+    currentScope="";
     clearTimeout(timer);
     slots.length=spare.length=0;
     by("cfPager").hidden=true;
@@ -143,10 +147,79 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     if (ready) source(true,true);
     else fallback();
   }
+  // The native service has one search token. Starting another search also
+  // cancels its icon and file requests. Promote a requested warm page in
+  // place, and never start a speculative turn while a file list is reading.
+  const hidden=()=>window.LauncherActivity?.hidden ?? document.hidden;
+  let shown=null, lane=null, warmTimer=0, fileReads=0, retryAt=0, blockedUntil=0;
+  let currentScope="", lang="", network=0, queued=null;
+  const keyOf=(scope,start)=>JSON.stringify([scope,start]);
+  const selected=task=>task===lane && task.scope===currentScope &&
+    activeView(task.id,ticket);
+  function lookup(key) {
+    const entry=pages.get(key);
+    if (entry && performance.now()-entry.time>=lifetime) forget(key);
+    else return entry;
+  }
+  function limited(error) {
+    if ((error?.message || error)==="CURSE_LIMIT") {
+      blockedUntil=performance.now()+60000;
+      clearTimeout(warmTimer);
+    }
+  }
+  function stopWarm() {
+    clearTimeout(warmTimer);
+    // A superseding native search expires all outstanding thumbnail handles.
+    // Keep the displayed object alive but don't pin it as a prepared page
+    // for the return trip if navigation interrupted the cover batch.
+    if (lane?.entry && pages.get(lane.key)===lane.entry) forget(lane.key);
+    lane=null;
+    queue.length=0;
+    queued?.();
+  }
+  function activity() {
+    clearTimeout(warmTimer);
+    if (!shown || hidden() || fileReads || lane || !activeView(shown.id,shown.stamp) ||
+        performance.now()<blockedUntil) return;
+    const view=shown;
+    warmTimer=setTimeout(()=>{
+      if (view!==shown || hidden() || fileReads || lane || !activeView(view.id,view.stamp)) return;
+      const {id,scope,args,entry}=view;
+      const total=Math.min(10000,entry.page.total);
+      for (const delta of [20,-20,40]) {
+        const start=args.offset+delta;
+        if (start<0 || start>=total || (delta>0 && !entry.page.more)) continue;
+        const key=keyOf(scope,start);
+        if (view.attempts.has(key)) continue;
+        view.attempts.add(key);
+        const ready=lookup(key);
+        if (ready) {
+          warmCopy(ready,scope);
+          continue;
+        }
+        // One page per turn with an idle gap. A failure stops speculation
+        // until a later visit. The visible page remains fully usable.
+        request(id,{...args,offset:start},scope,key).catch(()=>{});
+        return;
+      }
+    },120);
+  }
+  function language() {
+    if (remote && lang!==document.documentElement.lang) search(offset,true);
+  }
+  function warmCopy(entry,scope) {
+    if (entry.warmed===ticket) return;
+    entry.warmed=ticket;
+    CatalogCopy.warm?.(entry.page.items,{kind:"map"},()=>scope===currentScope &&
+      pages.get(entry.key)===entry && remote && here(owner) && !hidden() &&
+      lang===document.documentElement.lang && Math.abs(entry.page.offset-offset)<=40);
+  }
   function search(start=0,now=false,initial=false,retry=false) {
     if (!remote || !here(owner)) return;
     const root=by("mapRows");
     clearTimeout(timer);
+    clearTimeout(warmTimer);
+    InlineVersions.close(false,root);
     const id=owner, stamp=++ticket;
     const profile=active();
     if (version!==profile.version || loader!==profile.loader) {
@@ -156,26 +229,23 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
       start=0;
       by("cfVersion").options[0].textContent="Minecraft "+version;
     }
-    offset=start;
-    const args={...options(),offset};
-    const key=JSON.stringify([id,version,loader,args]);
-    let entry=pages.get(key);
-    if (entry && (retry || performance.now()-entry.time>=lifetime)) {
-      forget(key);
-      entry=null;
+    offset=retryAt=start;
+    lang=document.documentElement.lang;
+    const filters=options();
+    const scope=JSON.stringify([id,version,loader,lang,filters]);
+    if (currentScope!==scope) {
+      stopWarm();
+      currentScope=scope;
+      shown=null;
     }
-    // The native service consumes thumbnail addresses once and revokes
-    // them on the next search. Only complete pages can skip that search.
-    if (entry && entry.page.items.every(item=>!item.hasIcon || item.icon)) {
+    const args={...filters,offset}, key=keyOf(scope,start);
+    const entry=lookup(key);
+    if (entry && !retry) {
       pages.delete(key);
       pages.set(key,entry);
       display(id,stamp,args,entry);
       return;
     }
-    // Keep the last committed page at its normal height while waiting for
-    // an uncached response. The ticket already invalidates old operations.
-    // Inert also prevents a pointer-down in this window from reaching the
-    // next generation. Do not push the scrollport down with a loading row.
     if (!root.hasAttribute("aria-busy")) {
       root.setAttribute("aria-busy","true");
       root.inert=true;
@@ -183,10 +253,128 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     }
     if (!root.firstElementChild) feedback("Загрузка…");
     else if (!by("cfFeedback").hidden) feedback();
-    const load=()=>list(id,stamp,initial,args,key,entry);
+    const load=async()=>{
+      if (!activeView(id,stamp)) return;
+      try {
+        const result=await request(id,args,scope,key);
+        if (activeView(id,stamp)) display(id,stamp,args,result);
+      } catch(error) {
+        if (!activeView(id,stamp)) return;
+        if (initial && explain(error)===issues.CURSE_UNAVAILABLE) {
+          source(false);
+          fallback();
+        } else {
+          // A failed turn restores the last confirmed page. Never reuse a
+          // result for different filters or a different instance.
+          if (shown?.scope===scope) {
+            offset=shown.args.offset;
+            display(id,stamp,shown.args,shown.entry);
+            clearTimeout(warmTimer);
+          } else {
+            slots.length=spare.length=0;
+            root.replaceChildren();
+            by("cfPager").hidden=true;
+          }
+          feedback(explain(error),true);
+        }
+      } finally {
+        if (activeView(id,stamp)) finishRead(root);
+      }
+    };
     if (now) load();
     else timer=setTimeout(load,220);
   }
+  function request(id,args,scope,key) {
+    if (lane?.key===key) return lane.promise;
+    if (performance.now()<blockedUntil) return Promise.reject("CURSE_LIMIT");
+    if (lane) stopWarm();
+    const task=lane={id,key,scope};
+    task.promise=readPage(task,args);
+    return task.promise;
+  }
+  async function readPage(task,args) {
+    const {id,key,scope}=task;
+    let entry;
+    try {
+      // At most two outstanding IPC calls during rapid edits. New native
+      // searches supersede the old one. Keep just the latest queued intent.
+      if (network>=2) await new Promise(resolve=>{queued?.();queued=resolve;});
+      if (!selected(task)) throw "CURSE_UNAVAILABLE";
+      if (performance.now()<blockedUntil) throw "CURSE_LIMIT";
+      let result;
+      network++;
+      try { result=await call(id,"curseSearch",args); }
+      finally {
+        network--;
+        const resume=queued;
+        queued=null;
+        resume?.();
+      }
+      if (!selected(task) || (result.offset!=null && result.offset!==args.offset))
+        throw "CURSE_UNAVAILABLE";
+      const page={...result,offset:args.offset,items:result.items.map(item=>({
+        ...item,installKey:id+"|cf:"+item.id,icon:raster(item.icon)?item.icon:null
+      }))};
+      forget(key);
+      const chars=page.items.reduce((sum,item)=>sum+(item.icon?.length || 0),0);
+      entry={key,page,chars,time:performance.now(),signature:JSON.stringify(page.categories || [])};
+      pages.set(key,entry);
+      artSize+=chars;
+      trim();
+      if (args.offset!==offset) warmCopy(entry,scope);
+      return entry;
+    } catch(error) {
+      if (selected(task)) {
+        limited(error);
+        lane=null;
+      }
+      throw error;
+    } finally {
+      // The full set of records is available now. Cover downloads do not
+      // gate the text, page number, controls or explicit installation.
+      if (entry) prepareArt(task,entry);
+    }
+  }
+  let images=0;
+  const queue=[];
+  function prepareArt(task,entry) {
+    task.entry=entry;
+    const art=entry.page.items.filter(item=>item.hasIcon || item.icon);
+    let left=art.length;
+    const finish=()=>{
+      if (task!==lane) return;
+      lane=null;
+      activity();
+    };
+    if (!left) { finish();return; }
+    for (const item of art) queue.push({task,entry,item,done(){if (!--left) finish();}});
+    drainArt();
+  }
+  function drainArt() {
+    while (images<4 && queue.length) {
+      const job=queue.shift();
+      if (!selected(job.task)) { job.done();continue; }
+      images++;
+      loadArt(job).catch(error=>{if (selected(job.task)) limited(error);})
+        .finally(()=>{images--;job.done();drainArt();});
+    }
+  }
+  async function loadArt({task,entry,item}) {
+    if (!item.icon && performance.now()<blockedUntil) return;
+    const src=item.icon || await call(task.id,"curseIcon",{project:item.id});
+    if (!selected(task) || !raster(src)) return;
+    const img=node("img");
+    img.alt="";
+    img.src=src;
+    await img.decode();
+    if (!selected(task)) return;
+    if (!item.icon) setIcon(entry,item,src);
+    thumbnails.set(item,img);
+    if (shown?.entry!==entry || !activeView(shown.id,shown.stamp)) return;
+    const slot=slots[entry.page.items.indexOf(item)];
+    if (slot?.project===item.id) image(slot,item);
+  }
+
   function categories(rows,signature) {
     if (!rows?.length) return;
     if (signature===categorySet) return;
@@ -200,38 +388,6 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     }));
     field.value=[...field.options].some(o=>o.value===selected)?selected:"0";
   }
-  async function list(id,stamp,initial,args,key,previous) {
-    if (!activeView(id,stamp)) return;
-    try {
-      const result=await call(id,"curseSearch",args);
-      if (!activeView(id,stamp)) return;
-      const page={...result,items:result.items.map(item=>{
-        const old=item.hasIcon && previous?.page.items.find(p=>p.id===item.id && p.slug===item.slug);
-        return {...item,installKey:id+"|cf:"+item.id,icon:raster(item.icon)?item.icon:old?.icon || null};
-      })};
-      forget(key);
-      const chars=page.items.reduce((sum,item)=>sum+(item.icon?.length || 0),0);
-      const entry={key,page,chars,time:performance.now(),signature:JSON.stringify(page.categories || [])};
-      pages.set(key,entry);
-      artSize+=chars;
-      trim();
-      display(id,stamp,args,entry);
-    } catch (error) {
-      if (!activeView(id,stamp)) return;
-      forget(key);
-      if (initial && explain(error)===issues.CURSE_UNAVAILABLE) {
-        source(false);
-        fallback();
-      } else {
-        slots.length=spare.length=0;
-        by("mapRows").replaceChildren();
-        by("cfPager").hidden=true;
-        feedback(explain(error),true);
-      }
-    } finally {
-      if (activeView(id,stamp)) finishRead(by("mapRows"));
-    }
-  }
   function display(id,stamp,args,entry) {
     const root=by("mapRows"), {page}=entry;
     // Returning to the top while the old page is still visible would
@@ -243,7 +399,7 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     // Replace it in the same task that binds the first remote page.
     if (!slots.length && root.firstChild) root.replaceChildren();
     categories(page.categories,entry.signature);
-    const art=[];
+    shown={id,stamp,args,entry,scope:currentScope,attempts:new Set()};
     // Consecutive cache hits do not touch the scroll container, toggle
     // the pager or rebuild the entire tree. A short last page has no
     // hidden, focusable or stale surplus controls.
@@ -255,10 +411,10 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
       const slot=slots.pop();
       slot.root.remove();
       slot.controls.replaceChildren();
-      slot.detail.replaceChildren();
+      InlineVersions.reset(slot.root);
       slot.badge.replaceChildren();
       delete slot.badge.dataset.terrain;
-      slot.install=slot.versions=slot.ops=slot.picture=null;
+      slot.install=slot.versions=slot.ops=null;
       spare.push(slot);
     }
     page.items.forEach((item,i)=>{
@@ -268,9 +424,10 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
         slots.push(slot);
         (added ||= document.createDocumentFragment()).append(slot.root);
       }
-      card(slot,id,stamp,item,args.compatible,art,entry);
+      card(slot,id,stamp,item,args.compatible);
     });
     if (added) root.append(added);
+    refreshTracked();
     if (!page.items.length || (page.limited && !page.more) || !by("cfFeedback").hidden)
       feedback(!page.items.length?"Ничего не найдено.":page.limited&&!page.more?
         "Для остальных карт уточни запрос или категорию.":"");
@@ -282,17 +439,7 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     else label.textContent=range;
     if (back.disabled!==(offset===0)) back.disabled=offset===0;
     if (next.disabled!==!page.more) next.disabled=!page.more;
-    // Four in flight at most. Drop the rest as soon as a filter changes.
-    async function fetchThumbnail(){
-      while (art.length && activeView(id,stamp)) {
-        const [project,apply]=art.shift();
-        try {
-          const value=await call(id,"curseIcon",{project});
-          if (activeView(id,stamp)) apply(value);
-        } catch { /* Keep the local terrain icon for missing artwork. */ }
-      }
-    }
-    for (let n=0;n<4 && art.length;n++) fetchThumbnail();
+    activity();
   }
   // The containing badge belongs to the visible slot. Keep its layout
   // box mounted. Only the decoded image belongs to the cached project.
@@ -301,60 +448,14 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     if (badge.hasAttribute("data-terrain")) delete badge.dataset.terrain;
     badge.replaceChildren(img);
   }
-  function image(slot,item,art,entry) {
+  function image(slot,item) {
     const {badge}=slot;
     const ready=thumbnails.get(item);
-    if (ready && item.icon) {
-      slot.picture=item.icon;
-      return paint(badge,ready);
-    }
-    // Two pages can refer to the very same raster in the same slot.
-    // Keep the already decoded image there instead of flashing the
-    // terrain fallback while a duplicate element loads.
-    if (item.icon && slot.picture===item.icon && badge.firstChild?.tagName==="IMG") {
-      thumbnails.set(item,badge.firstChild);
-      return;
-    }
-    slot.picture=null;
-    if (!badge.hasAttribute("data-terrain")) {
+    if (ready) paint(badge,ready);
+    else if (!badge.hasAttribute("data-terrain")) {
       badge.dataset.terrain="hill";
       badge.replaceChildren(node("span"));
     }
-    const generation=ticket;
-    const apply = src=>{
-      if (!raster(src)) return;
-      if (!item.icon) setIcon(entry,item,src);
-      // Clicking forward/back while a raster is being decoded only
-      // updates its destination. Obsolete completions can populate the
-      // original page cache but must never paint into a later visit.
-      const work=loading.get(item);
-      if (work) {
-        work.slot=slot;
-        work.generation=generation;
-        return;
-      }
-      const current={slot,generation};
-      loading.set(item,current);
-      const img=node("img");
-      img.alt="";
-      img.onload=()=>{
-        img.onload=img.onerror=null;
-        loading.delete(item);
-        if (src!==item.icon) return;
-        thumbnails.set(item,img);
-        if (current.generation!==ticket) return;
-        current.slot.picture=src;
-        paint(current.slot.badge,img);
-      };
-      img.onerror=()=>{
-        img.onload=img.onerror=null;
-        loading.delete(item);
-        if (item.icon===src) setIcon(entry,item,null);
-      };
-      img.src=src;
-    };
-    if (item.icon) apply(item.icon);
-    else if (item.hasIcon) art.push([item.id,apply]);
   }
   function downloadCount(item) {
     if (!Number.isFinite(item.downloads)) return "";
@@ -365,7 +466,7 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
       numberFormat=new Intl.NumberFormat(lang || undefined);
       numberLocale=lang;
     }
-    const value=" · ↓ "+numberFormat.format(item.downloads);
+    const value=numberFormat.format(item.downloads);
     descriptions.set(item,{lang,value});
     return value;
   }
@@ -374,13 +475,14 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
   }
   function createSlot() {
     const root=node("article","map-entry cf-project");
-    const header=node("div","cf-header"), controls=node("div","map-controls");
-    const detail=node("div","cf-files"), notice=node("p","cf-notice");
-    detail.hidden=notice.hidden=true;
+    const header=node("div","cf-header"), controls=node("div","map-controls mod-options");
+    const rail=node("div","version-slot"), body=node("div","version-summary");
+    const notice=node("p","cf-notice");
+    notice.hidden=true;
     notice.setAttribute("role","status");
     // Keep stable text nodes so the language and tooltip observers need
     // not traverse a newly inserted tree on every turn.
-    const copy=node("div","map-copy"), meta=node("p");
+    const copy=node("div","map-copy"), downloads=node("span");
     // The block labels use unicode-bidi:plaintext. Only the inline author
     // needs dir=auto to isolate it from the download count.
     const title=node("strong"), author=text("span","","");
@@ -388,20 +490,22 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     title.dataset.userText=summary.dataset.userText="";
     const count=document.createTextNode("");
     for (const label of [title,author,summary]) label.append(document.createTextNode(""));
-    meta.append(author,count);
-    copy.append(title,meta,summary);
+    downloads.append(Authors.glyph("download"),count);
+    body.append(summary);
+    rail.append(body);
+    copy.append(Authors.addonHeading(title,author,downloads),rail);
     const badge=symbol({});
     header.append(badge,copy,controls);
-    root.append(header,notice,detail);
-    const slot={root,badge,controls,detail,notice,title,author,summary,count};
+    root.append(header,notice);
+    const slot={root,badge,controls,rail,notice,title,author,summary,count,downloads};
     // One listener per slot. Installation still has a fresh target for
     // every visit, so a detached target or an old gesture cannot submit.
     controls.onclick=event=>{
-      const button=event.target;
-      if (slot.stamp!==ticket || !root.isConnected || button.disabled ||
+      const button=event.target.closest("button");
+      if (slot.stamp!==ticket || !root.isConnected || !button || button.disabled ||
           (button!==slot.install && button!==slot.versions)) return;
       const ops=slot.ops ||= operations(slot,slot.id,slot.stamp,slot.project,slot.key,slot.compatible);
-      if (button===slot.install) ops.download(null);
+      if (button===slot.install) ops.download();
       else {
         slot.engaged=true;
         ops.toggle(button);
@@ -415,12 +519,22 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
   // map's versions, even after a back/forward round trip.
   function disclosure(slot) {
     if (!slot.versions || slot.engaged) {
-      const button=action("Версии",null);
+      const button=node("button","linkbtn");
+      button.type="button";
+      button.dataset.versions="";
+      button.append(Authors.glyph("down"));
       button.setAttribute("aria-expanded","false");
       const capture=()=>{
         if (slot.versions===button) slot.engaged=true;
       };
-      button.onpointerdown=button.onfocus=button.onkeydown=capture;
+      button.onpointerdown=button.onfocus=capture;
+      button.onkeydown=event=>{
+        capture();
+        if (event.key==="ArrowDown" || event.key==="ArrowUp") {
+          event.preventDefault();
+          button.click();
+        }
+      };
       if (slot.versions) slot.versions.replaceWith(button);
       else slot.controls.append(button);
       slot.versions=button;
@@ -429,61 +543,86 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
   }
   // Delay the file-list state, async operations and validation closures
   // until a control is used. These still capture the exact visit and card.
+  // Resolve only maps with previous receipts. Never queue a file-list read
+  // for every search result or use a project ID as an installed file ID.
+  const checks=new Set();
+  let checking=0;
+  function advance() {
+    while (checking<2 && checks.size) {
+      const job=checks.values().next().value;
+      checks.delete(job);
+      checking++;
+      job().finally(()=>{checking--;advance();});
+    }
+  }
+  function refreshTracked() {
+    for (const slot of slots) {
+      if (!slot.install || !(slot.ops || hasMap(slot.project) || writes.has(slot.key))) continue;
+      const ops=slot.ops ||= operations(slot,slot.id,slot.stamp,slot.project,slot.key,slot.compatible);
+      ops.refresh();
+    }
+  }
   function operations(slot,id,stamp,project,key,compatible) {
-    const {root,notice,detail}=slot;
+    const {root,notice}=slot;
     function show(message) {notice.textContent=message;notice.hidden=!message;}
-    const valid=()=>activeView(id,stamp) && root.isConnected;
-    let filesTicket=0;
-    async function files(index) {
-      if (!valid() || detail.hidden) return;
-      const request=++filesTicket;
-      detail.replaceChildren(node("p","","Загрузка…"));
+    const valid=()=>activeView(id,stamp) && root.isConnected && slot.stamp===stamp;
+    let selected=null, recommended=null, resolving=false, attempted=false, offset=0;
+    async function read(index) {
+      fileReads++;
+      clearTimeout(warmTimer);
       try {
+        if (performance.now()<blockedUntil) throw "CURSE_LIMIT";
         const page=await call(id,"curseFiles",{project,offset:index,compatible});
-        if (!valid() || request!==filesTicket) return;
-        detail.replaceChildren();
+        if (!valid()) return [];
+        const rows=[], seen=new Set();
+        if (index) rows.push({id:"prev",name:tr("Назад"),page:index-20});
         for (const file of page.items) {
-          if (!file.compatible) continue;
-          const line=node("div","cf-file");
-          const info=node("div","map-copy");
-          const type=["","Release","Beta","Alpha"][file.release] || "";
-          info.append(text("strong","",file.name),text("p","",[type,(file.versions||[]).join(", "),size(file.size)].filter(Boolean).join(" · ")));
-          line.append(info);
-          if (file.allowed && file.compatible) {
-            const install=action("Установить",()=>download(file),"main");
-            install.disabled=writes.has(key);
-            line.append(install);
-          } else {
-            line.append(node("small","",file.reason?explain(file.reason):"Другая версия Minecraft"));
-          }
-          detail.append(line);
+          if (!file.allowed || !file.compatible || !file.versions?.includes(version) ||
+              !Number.isSafeInteger(file.id) || file.id<=0 || seen.has(file.id)) continue;
+          seen.add(file.id);
+          const name=file.name || String(file.id);
+          const channel=["","release","beta","alpha"][file.release];
+          if (!channel) continue;
+          const tag=tr(["","Релиз","Бета","Альфа"][file.release]);
+          rows.push({id:String(file.id),name,tag,file,channel,
+            note:[name,version,size(file.size)].join(" · ")});
         }
-        if (!page.items.length) detail.append(node("p","",issues.CURSE_INCOMPATIBLE));
-        if (index || page.more) {
-          const nav=node("div","cf-navigation");
-          if (index) nav.append(action("Назад",()=>files(index-20)));
-          if (page.more) nav.append(action("Далее",()=>files(index+20)));
-          detail.append(nav);
+        if (!index) {
+          recommended=[1,2,3].map(type=>rows.find(row=>row.file?.release===type)).find(Boolean)?.file;
+          attempted=true;
+          refresh();
         }
+        if (page.more) rows.push({id:"next",name:tr("Далее"),page:index+20});
+        return rows;
       } catch(error) {
-        if (valid() && request===filesTicket) detail.replaceChildren(node("p","",explain(error)),action("Повторить",()=>files(index)));
-      }
+        limited(error);
+        return [{id:"retry",name:tr("Повторить"),tag:tr(explain(error)),note:tr(explain(error)),page:index}];
+      } finally { fileReads--;activity(); }
     }
     function refresh() {
+      if (!valid() || !slot.install || slot.project!==project) return;
       const pending=writes.has(key);
-      const row=[...by("mapRows").children].find(n=>n.dataset.project===String(project));
-      if (!row || !here(id) || !remote) return;
-      for (const control of row.querySelectorAll(".btn.main")) control.disabled=pending;
-      const install=row.querySelector(".cf-header .btn.main");
-      if (install) install.textContent=pending?"Загрузка…":"Установить";
+      if (!pending && !selected && !attempted && !resolving && hasMap(project)) {
+        resolving=true;
+        checks.add(async()=>{
+          try { if (valid() && !selected && !attempted) await read(0); }
+          finally { resolving=false; attempted=true; refresh(); }
+        });
+        advance();
+      }
+      const file=selected?.file || recommended;
+      Authors.installLabel(slot.install,file && hasMap(project,file.id),pending || (!selected && resolving),
+        pending ? "Загрузка…" : "Установить");
     }
-    async function download(file) {
-      if (!valid() || writes.has(key)) return;
+    async function download() {
+      if (!valid() || writes.has(key) || !slot.install || slot.install.disabled) return;
+      const file=selected?.file || recommended;
+      if (file && hasMap(project,file.id)) return refresh();
       writes.add(key);
       show("");
       refresh();
       try {
-        const result=await queueAddon(id,["worldMap","curse",project],async()=>{
+        await queueAddon(id,["worldMap","curse",project],async()=>{
           // The explicit install captures the original build. A subsequent
           // search cannot retarget it. Native code revalidates the pair.
           const response=await foreground("worlds",id,"Скачиваем карту",async()=>{
@@ -496,23 +635,32 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
               throw tr(message);
             }
           });
-          if (response?.folder) await installed(id,response);
+          if (response?.folder) {
+            const fileId=response.curseFile || file?.id;
+            if (fileId && !file) { recommended={id:fileId}; attempted=true; }
+            await installed(id,fileId ? {...response,curseFile:fileId,curseProject:project} : response);
+          }
           return response;
         });
-        if (valid() && result?.folder) show("Карта установлена");
       } catch(error) {
         if (valid()) show(explain(error));
       } finally {
         writes.delete(key);
-        refresh();
+        refreshTracked();
       }
     }
-    return {download,toggle(versions) {
-      if (!valid()) return;
-      detail.hidden=!detail.hidden;
-      versions.setAttribute("aria-expanded",String(!detail.hidden));
-      if (!detail.hidden) files(0);
-      else ++filesTicket;
+    return {download,refresh,toggle(versions) {
+      if (!slot.install || !valid()) return;
+      InlineVersions.files(versions,slot.controls,{
+        read,valid,selected,offset,
+        choose(item,at) {
+          selected=item;
+          offset=at;
+          refresh();
+          root.dataset.picked=item.id;
+          versions.setAttribute("aria-label",tr("Версии")+" · "+item.name+" · "+item.tag);
+        }
+      });
     }};
   }
   // Avoid constructing a class list, text node and several closures per
@@ -526,22 +674,26 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     slot.compatible=compatible;
     slot.ops=null;
     disclosure(slot);
+    slot.versions.disabled=!item.allowed;
+    slot.versions.setAttribute("aria-label",tr("Версии")+" · "+item.project);
     if (item.allowed) {
       const pending=writes.size && writes.has(slot.key);
       const install=pending ? action("Загрузка…",null,"main") : prototype.cloneNode(true);
       if (pending) install.disabled=true;
       if (slot.install) slot.install.replaceWith(install);
-      else slot.controls.append(install);
+      else slot.controls.insertBefore(install,slot.versions);
       slot.install=install;
     } else {
       slot.install?.remove();
       slot.install=null;
     }
   }
-  function card(slot,id,stamp,item,compatible,art,entry) {
-    const {root,badge,detail,notice}=slot;
-    if (detail.firstChild) detail.replaceChildren();
-    if (!detail.hidden) detail.hidden=true;
+  function card(slot,id,stamp,item,compatible) {
+    const {root,badge,notice}=slot;
+    if (root.hasAttribute("data-picked")) {
+      InlineVersions.reset(root);
+      delete root.dataset.picked;
+    }
     if (item.allowed) {
       if (!notice.hidden) notice.hidden=true;
       if (notice.firstChild) notice.replaceChildren();
@@ -556,9 +708,9 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     setText(slot.title.firstChild,item.project || "");
     setText(slot.author.firstChild,item.author || "CurseForge");
     setText(slot.count,downloadCount(item));
-    setText(slot.summary.firstChild,item.summary || "");
-    if (slot.summary.hidden===!!item.summary) slot.summary.hidden=!item.summary;
-    image(slot,item,art,entry);
+    if (slot.downloads.hidden===!!slot.count.data) slot.downloads.hidden=!slot.count.data;
+    CatalogCopy.bind(slot.summary,item,{kind:"map"});
+    image(slot,item);
   }
   function connect() {
     by("mapCurse").onclick=()=>{
@@ -568,7 +720,7 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
     };
     by("cfRetry").onclick=()=>{
       if (!here(owner)) return;
-      if (remote) search(offset,true,false,true);
+      if (remote) search(retryAt,true,false,true);
       else enter(owner);
     };
     for(const id of ["cfCategory","cfVersion","cfOrder"]) by(id).onchange=()=>search(0,true);
@@ -577,5 +729,5 @@ function CurseMaps({call,node,action,size,symbol,installed,render,here,resetScro
       search(Math.max(0,offset+delta),true);
     };
   }
-  return {enter,close,connect,search,interact,visible:()=>remote};
+  return {enter,close,connect,search,interact,activity,language,refresh:refreshTracked,visible:()=>remote};
 }

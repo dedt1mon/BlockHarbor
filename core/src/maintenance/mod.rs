@@ -24,7 +24,7 @@ fn running_version() -> &'static str {
 }
 const BAD: &str = "Неверный формат обновления BlockHarbor для Windows x64.";
 const SIGNATURE: &str = "Подпись Tauri не подтверждена. Не устанавливай этот файл.";
-const STATE: &str = "Не удалось проверить журнал обновлений. Открой исходный комплект BlockHarbor 4.";
+const STATE: &str = "Не удалось проверить журнал обновлений. Открой исходный комплект BlockHarbor.";
 const STALE: &str = "Пакет изменился или больше недоступен. Проверь обновления заново.";
 const BUSY: &str = "Уже запланирована смена версии. Сначала отмени её или перезапусти лаунчер.";
 const NO_NEW: &str = "Версия пакета не новее установленной.";
@@ -32,6 +32,8 @@ const NO_NEW: &str = "Версия пакета не новее установл
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
+    // Historical wire name for the default 4.x channel. Public updates
+    // additionally require a stable semver and the permanent signing key.
     #[default]
     Development,
     Beta,

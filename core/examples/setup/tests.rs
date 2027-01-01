@@ -16,6 +16,11 @@ fn no_takeover_of_foreign_folders() {
         t.path().join("Other"),
         t.path().join("BlockHarbor").join(DIR),
         t.path().join("BlockHarbor-4").join(DIR),
+        t.path().join("Programs/BlockHarbor 4").join(DIR),
+        t.path().join("Programs/BlockHarbor Development").join(DIR),
+        t.path().join("BlockHarbor-4-Backups").join(DIR),
+        t.path().join("BlockHarbor-Development-D1").join(DIR),
+        t.path().join("BlockHarbor-Development-D1-Backups").join(DIR),
         t.path().join("child").join("..").join(DIR),
         PathBuf::from(DIR),
     ] {
@@ -43,6 +48,10 @@ fn new_name_keeps_old_repairs_and_never_uses_legacy_data() {
     mock(&legacy);
     assert_eq!(remove(&legacy, local, true), Err(PATH));
     assert!(legacy.join(ID).exists());
+    let separate = local.join("Programs/BlockHarbor Development");
+    mock(&separate);
+    assert_eq!(remove(&separate, local, true), Err(PATH));
+    assert!(separate.join(ID).exists());
     let old = local.join("Programs/BlockHarbor 4");
     mock(&old);
     assert!(inspect(&old, true).unwrap());
@@ -58,9 +67,10 @@ fn application_only_keeps_worlds_full_removal_excludes_stable() {
         let dest = base.join("Programs").join(DIR);
         let data = base.join("BlockHarbor-4");
         let stable = base.join("BlockHarbor");
+        let development = base.join("BlockHarbor-Development-D1");
         let browser = base.join("dev.dedtimon.blockharbor.v4/WebView2");
         mock(&dest);
-        for root in [&data, &stable, &browser] {
+        for root in [&data, &stable, &browser, &development] {
             fs::create_dir_all(root).unwrap();
             fs::write(root.join("example"), b"keep").unwrap();
         }
@@ -73,6 +83,7 @@ fn application_only_keeps_worlds_full_removal_excludes_stable() {
         assert_eq!(data.join("example").exists(), !purge);
         assert_eq!(browser.join("example").exists(), !purge);
         assert_eq!(fs::read(stable.join("example")).unwrap(), b"keep");
+        assert_eq!(fs::read(development.join("example")).unwrap(), b"keep");
     }
 }
 
@@ -81,7 +92,7 @@ fn invalid_bundle_does_not_replace_program() {
     let t = tempdir().unwrap();
     let dest = t.path().join("Programs").join(DIR);
     mock(&dest);
-    fs::write(t.path().join("development.bhupdate"), b"BHUPD1\r\nbad").unwrap();
+    fs::write(t.path().join("BlockHarbor.bhupdate"), b"BHUPD1\r\nbad").unwrap();
     assert_eq!(
         install(t.path(), &dest, &t.path().join("BlockHarbor-4")),
         Err(INVALID)
@@ -146,7 +157,7 @@ fn signed_setup_roundtrip() {
     let base = t.path();
     let dest = base.join("Тест с пробелами").join(DIR);
     let data = base.join("BlockHarbor-4");
-    fs::copy(src, base.join("development.bhupdate")).unwrap();
+    fs::copy(src, base.join("BlockHarbor.bhupdate")).unwrap();
     for x in EXTRAS {
         fs::write(base.join(x), b"test").unwrap();
     }
@@ -179,7 +190,7 @@ fn signed_setup_roundtrip() {
     assert_eq!(fs::read(&settings).unwrap(), previous);
     assert_eq!(preferred_season(&data).as_deref(), Some("spring"));
     run();
-    let package = base.join("development.bhupdate");
+    let package = base.join("BlockHarbor.bhupdate");
     maintenance::verify_distribution(&dest, &package).unwrap();
     fs::write(dest.join("WebView2Loader.dll"), b"damage").unwrap();
     assert!(maintenance::verify_distribution(&dest, &package).is_err());
@@ -221,7 +232,7 @@ fn installer_season_is_read_only_scoped_and_handles_old_installations() {
 }
 
 #[test]
-#[ignore = "set BH_SETUP_FIXTURE, optional BH_PREVIOUS_SETUP_FIXTURE is a package or a verified previous tree"]
+#[ignore = "set BH_SETUP_FIXTURE, optional BH_PREVIOUS_SETUP_FIXTURE is the official v4.0.8 .bhupdate"]
 fn upgrade_keeps_summer_and_worlds() {
     use bh_core::seasonal::{check_link_icon, installed_icon};
     use std::io::{Read, Seek, SeekFrom, Write};
@@ -249,6 +260,23 @@ fn upgrade_keeps_summer_and_worlds() {
     for (file, bytes) in user_files {
         fs::write(instance.join(file), bytes).unwrap();
     }
+    let folder = data.join("skins/0123456789abcdef0123456789abcdef");
+    fs::create_dir_all(&folder).unwrap();
+    let mut skin = Vec::new();
+    let mut encoder = png::Encoder::new(&mut skin, 64, 64);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().unwrap().write_image_data(&[27, 157, 191, 255].repeat(64 * 64)).unwrap();
+    let skin = bh_skin::normalize(&skin).unwrap();
+    let id = "fedcba9876543210fedcba9876543210";
+    let skin_file = folder.join(format!("{id}.png"));
+    let skin_index = folder.join("index-v1.json");
+    let index = serde_json::to_vec(&serde_json::json!({
+        "active":id,"consent":false,"send":false,"receive":false,
+        "items":[{"id":id,"name":"Тест","hash":bh_skin::digest(&skin),"model":"slim","created":1000}]
+    })).unwrap();
+    fs::write(&skin_file, &skin).unwrap();
+    fs::write(&skin_index, &index).unwrap();
     let settings = data.join("settings.sqlite3");
     let db = rusqlite::Connection::open(&settings).unwrap();
     db.execute_batch(
@@ -257,18 +285,50 @@ fn upgrade_keeps_summer_and_worlds() {
     )
     .unwrap();
     drop(db);
-    let package = base.join("development.bhupdate");
+    let package = base.join("BlockHarbor.bhupdate");
     for x in EXTRAS {
         fs::write(base.join(x), b"test").unwrap();
     }
-    // A development build may have its own installation-only signing key.
-    // Model its installed tree without teaching production code to trust it.
-    if let Some(dir) = previous.as_ref().filter(|p| p.is_dir()) {
+    // The production installer accepts only its own release. Recreate an
+    // earlier installation from the exact published, signed v4.0.8 bundle.
+    if let Some(path) = previous.as_ref() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use minisign_verify::{PublicKey, Signature};
+        use sha2::{Digest, Sha256};
+        let raw = fs::read(path).unwrap();
+        assert_eq!(hex::encode(Sha256::digest(&raw)),
+            "5f7787dcdd49b96212317c347a7c727082abec2839256ab9fafbd2a73929d19e");
+        assert_eq!(&raw[..8], b"BHUPD1\r\n");
+        let size = u32::from_be_bytes(raw[8..12].try_into().unwrap()) as usize;
+        let (proof, payload) = raw[12..].split_at(size);
+        let decode = |bytes: &[u8]| {
+            String::from_utf8(STANDARD.decode(std::str::from_utf8(bytes).unwrap().trim()).unwrap()).unwrap()
+        };
+        let key = PublicKey::decode(&decode(include_bytes!("../../src/maintenance/public.key"))).unwrap();
+        let verify = |data: &[u8], sig: &[u8], name: &str| {
+            let signature = Signature::decode(&decode(sig)).unwrap();
+            key.verify(data, &signature, false).unwrap();
+            assert!(signature.trusted_comment().ends_with(&format!("\tfile:{name}\tversion:4.0.8")));
+        };
+        verify(payload, proof, "payload.zip");
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(payload)).unwrap();
+        assert_eq!(archive.len(), 7);
         mock(&dest);
         for &name in FILES {
             if name != ID && name != bh_core::seasonal::ICON_NAME {
-                fs::copy(dir.join(name), dest.join(name)).unwrap();
+                let mut file = archive.by_name(name).unwrap();
+                let mut target = fs::File::create(dest.join(name)).unwrap();
+                std::io::copy(&mut file, &mut target).unwrap();
             }
+        }
+        let manifest = fs::read(dest.join("release.json")).unwrap();
+        verify(&manifest, &fs::read(dest.join("release.json.sig")).unwrap(), "release.json");
+        let meta: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+        assert_eq!(meta["version"], "4.0.8");
+        for entry in meta["files"].as_array().unwrap() {
+            let bytes = fs::read(dest.join(entry["name"].as_str().unwrap())).unwrap();
+            assert_eq!(entry["size"].as_u64().unwrap(), bytes.len() as u64);
+            assert_eq!(entry["sha256"], hex::encode(Sha256::digest(&bytes)));
         }
         for name in EXTRAS {
             fs::copy(base.join(name), dest.join(name)).unwrap();
@@ -277,7 +337,7 @@ fn upgrade_keeps_summer_and_worlds() {
         bh_core::seasonal::install_link_icons(&dest).unwrap();
         assert!(inspect(&dest, false).is_ok());
     } else {
-        fs::copy(previous.as_ref().unwrap_or(&current), &package).unwrap();
+        fs::copy(&current, &package).unwrap();
         install(base, &dest, &data).unwrap();
     }
     assert_eq!(installed_icon(&dest).unwrap(), Some(0));
@@ -295,6 +355,8 @@ fn upgrade_keeps_summer_and_worlds() {
         assert_eq!(fs::read(&settings).unwrap(), saved);
         assert_eq!(fs::read(&journal).unwrap(), disabled);
         assert_eq!(fs::read(&world).unwrap(), b"world fixture");
+        assert_eq!(fs::read(&skin_file).unwrap(), skin);
+        assert_eq!(fs::read(&skin_index).unwrap(), index);
         for (file, bytes) in user_files {
             assert_eq!(fs::read(instance.join(file)).unwrap(), bytes);
         }
@@ -400,7 +462,11 @@ fn legacy_never_overwrites_a_program_within_either_data_tree() {
     let local = temp.path();
     let new = local.join("Programs").join(DIR);
     let digest = hex::encode(Sha256::digest(b"test"));
-    for sub in ["BlockHarbor", "BlockHarbor-4", "Programs/BlockHarbor"] {
+    for sub in [
+        "BlockHarbor", "BlockHarbor-4", "Programs/BlockHarbor", "Programs/BlockHarbor 4",
+        "BlockHarbor-4-Backups", "BlockHarbor-Development-D1", "BlockHarbor-Development-D1-Backups",
+        "Programs/BlockHarbor Development",
+    ] {
         let old = local.join(sub).join("nested program");
         fs::create_dir_all(&old).unwrap();
         let exe = old.join(legacy::APP);

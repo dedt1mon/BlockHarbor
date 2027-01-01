@@ -116,13 +116,35 @@ pub(super) fn latest_mod(work: &Work<'_>, world: &str) -> Option<(Snapshot, Path
 }
 
 pub(in crate::worlds) fn list(work: &Work<'_>) -> Result<Vec<Snapshot>> {
-    let dir = folder(work)?;
+    snapshots(work, None, false)
+}
+
+pub(in crate::worlds) fn for_world(work: &Work<'_>, world: &str) -> Result<Vec<Snapshot>> {
+    snapshots(work, Some(world), false)
+}
+
+pub(in crate::worlds) fn trashed(work: &Work<'_>, world: &str) -> Result<Vec<Snapshot>> {
+    snapshots(work, Some(world), true)
+}
+
+fn snapshots(work: &Work<'_>, world: Option<&str>, deleted: bool) -> Result<Vec<Snapshot>> {
+    let mut dir = folder(work)?;
+    if deleted {
+        dir.push(".trash");
+        ensure_real(&dir)?;
+        if !dir.try_exists().map_err(disk)? {
+            return Ok(Vec::new());
+        }
+    }
     let db = db(work)?;
     let mut query = db
-        .prepare(&format!("{SELECT} ORDER BY s.created DESC,s.rowid DESC"))
+        .prepare(&format!(
+            "{SELECT} AND (?2 IS NULL OR s.world=?2) ORDER BY s.created DESC,s.rowid DESC"
+        ))
         .map_err(|_| DB)?;
     let mut out = Vec::new();
-    for item in query.query_map([&work.p.id], row).map_err(|_| DB)? {
+    let rows = query.query_map(params![work.p.id, world], row).map_err(|_| DB)?;
+    for item in rows {
         work.check()?;
         let item = item.map_err(|_| DB)?;
         if archive(&dir, &item).is_ok() {
@@ -150,11 +172,35 @@ fn forget(db: &Connection, pid: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
+// Explicit removal preserves the scoped metadata. Only the ZIP changes
+// location, atomically, so a crash cannot split an index transaction from
+// a file rename. Automated retention still uses its own transaction below.
 pub(in crate::worlds) fn remove(work: &Work<'_>, id: &str) -> Result<()> {
     let (_, source) = path(work, id)?;
-    let mut db = db(work)?;
-    move_to_trash(work, &mut db, &source, id)?;
-    Ok(())
+    let trash = folder(work)?.join(".trash");
+    directory(&trash)?;
+    let dest = trash.join(format!("{id}.zip"));
+    ensure_real(&dest)?;
+    work.check()?;
+    crate::mods::journal::move_new(&source, &dest).map_err(disk)
+}
+
+pub(in crate::worlds) fn return_copy(work: &Work<'_>, world: &str, id: &str) -> Result<()> {
+    if !valid(id) { return Err(MISSING.into()); }
+    let dir = folder(work)?;
+    let snapshot = db(work)?
+        .query_row(&format!("{SELECT} AND s.id=?2 AND s.world=?3"),
+                   params![work.p.id, id, world], row)
+        .optional().map_err(|_| DB)?.ok_or(MISSING)?;
+    let src = archive(&dir.join(".trash"), &snapshot)?;
+    let dest = dir.join(format!("{id}.zip"));
+    ensure_real(&dest)?;
+    if !restore::matches_copy(work, &src, &snapshot, snapshot.files, |_, _, _, _| Ok(true))? {
+        return Err("Не удалось проверить копию в корзине.".into());
+    }
+    let _idle = scan::hold_idle(&scan::world(work.root, world)?)?;
+    work.check()?;
+    crate::mods::journal::move_new(&src, &dest).map_err(disk)
 }
 
 // Keep a recoverable ZIP until the deletion is durably committed. If a

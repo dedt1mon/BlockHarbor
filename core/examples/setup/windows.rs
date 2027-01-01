@@ -157,7 +157,7 @@ pub fn run() -> Result<()> {
             if installed != Path::new(dest) {
                 return Err(PATH);
             }
-            bh_core::maintenance::verify_distribution(&installed, &dir.join("development.bhupdate")).map_err(|_| INVALID)?;
+            bh_core::maintenance::verify_distribution(&installed, &dir.join("BlockHarbor.bhupdate")).map_err(|_| INVALID)?;
             legacy::activate(Path::new(old), &installed, &local()?, &own, legacy::V301)
         }
         [cmd] if cmd == "webview" => bootstrap(dir),

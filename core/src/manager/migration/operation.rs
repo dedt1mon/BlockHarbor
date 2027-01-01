@@ -62,7 +62,7 @@ fn enough(data: &Path, p: &Preview) -> Result<()> {
     if let Some(free) = crate::space::available_on(data) {
         if free < needed {
             return Err(format!(
-                "Недостаточно места. Освободи ещё {} МиБ на диске BlockHarbor 4.",
+                "Недостаточно места. Освободи ещё {} МиБ на диске BlockHarbor.",
                 (needed - free).div_ceil(1024 * 1024)
             ));
         }

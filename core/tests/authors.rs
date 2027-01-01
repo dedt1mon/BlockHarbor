@@ -23,7 +23,7 @@ fn query(kind: Option<&str>) -> Value {
 #[test]
 fn three_sections_accept_only_reviewed_catalog_ids() {
     let dir = tempfile::tempdir().unwrap();
-    let m = Manager::open(dir.path().join("BlockHarbor-Dev4")).unwrap();
+    let m = Manager::open(dir.path().join("BlockHarbor-4")).unwrap();
     let id = profile(&m, "forge", "1.20.1");
     let page = m
         .mods(&id, serde_json::from_value(query(None)).unwrap())
@@ -66,7 +66,7 @@ fn three_sections_accept_only_reviewed_catalog_ids() {
 #[ignore = "fetches three reviewed GitHub release assets, requires network"]
 fn live_author_downloads_validate_stage_and_confirm() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("BlockHarbor-Dev4");
+    let root = dir.path().join("BlockHarbor-4");
     let m = Manager::open(root.clone()).unwrap();
     let id = profile(&m, "fabric", "1.20.1");
     let instance = root.join("instances").join(&id);

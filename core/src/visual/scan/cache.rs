@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-const CACHE: &str = "Не удалось обновить индекс графики в папке BlockHarbor 4.";
+const CACHE: &str = "Не удалось обновить индекс графики в папке BlockHarbor.";
 const UNSAFE: &str = "Допускаются только обычные файлы без ссылок.";
 const CHANGED: &str = "Файл изменился во время проверки. Обнови список.";
 

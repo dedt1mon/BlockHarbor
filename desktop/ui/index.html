@@ -46,7 +46,9 @@
     <script defer src="coop-team.js"></script>
     <script defer src="field-warning.js"></script>
     <script defer src="coop.js"></script>
+    <script defer src="catalog-copy.js"></script>
     <script defer src="authors.js"></script>
+    <script defer src="dev-inline.js"></script>
     <script defer src="mods.js"></script>
     <script defer src="packs.js"></script>
     <script defer src="curse.js"></script>
@@ -82,6 +84,8 @@
     <script defer src="motion.js"></script>
     <link rel="stylesheet" href="sidebar.css">
     <script defer src="sidebar.js"></script>
+    <link rel="stylesheet" href="dev-layout.css">
+    <link rel="stylesheet" href="dev-inline.css">
   </head>
   <body>
     <div id="windowBar" data-tauri-drag-region aria-label="Окно BlockHarbor">
@@ -110,7 +114,7 @@
       </nav>
       <div class="aside-bottom">
         <button data-view="settings" class="nav" aria-label="Настройки"><i data-icon="settings"></i><span class="tab-label">Настройки</span></button>
-        <div class="appversion" dir="ltr">4.0.8</div>
+        <div class="appversion" dir="ltr">4.1.0</div>
       </div>
     </aside>
     <div id="sidebarResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar"
@@ -246,7 +250,7 @@
             <button class="linkbtn" id="packReset" hidden><i data-icon="close"></i>Сбросить фильтры</button>
           </div>
           <div id="packHits"></div>
-          <div id="packPages" hidden>
+          <div id="packPages" class="catalog-pages" hidden>
             <button class="btn" id="packPrev"><i data-icon="back"></i>Назад</button>
             <span id="packPage"></span>
             <button class="btn" id="packNext">Далее<i data-icon="arrow"></i></button>
@@ -420,15 +424,11 @@
               <button class="linkbtn" id="modTryAgain" hidden><i data-icon="refresh"></i>Повторить</button>
             </div>
             <div id="modHits"></div>
-            <div id="modPages" class="mod-pages" hidden>
+            <div id="modPages" class="mod-pages catalog-pages" hidden>
               <button class="btn" id="modPrev"><i data-icon="back"></i>Назад</button>
               <span id="modPage"></span>
               <button class="btn" id="modNext">Далее<i data-icon="arrow"></i></button>
             </div>
-            <section id="modVersions" class="addon-versions" hidden>
-              <label id="modVersionLabel">Версия мода<select class="field" id="modVersion"></select></label>
-              <p id="modChannelHint" role="status"></p>
-            </section>
           </section>
         </div>
       </section>
@@ -436,7 +436,7 @@
         <div class="actions addon-actions" id="visualTools" hidden>
           <div class="search"><i data-icon="search"></i><input id="visualFilter" type="search" class="field" placeholder="Найти среди установленных" aria-label="Найти среди установленных"></div>
           <button class="btn" id="visualAdd" aria-haspopup="dialog"><i data-icon="upload"></i>Загрузить ресурс-пак</button>
-          <button type="button" id="visualBrowse" aria-controls="visualCatalog" aria-pressed="false"><i data-icon="search"></i>Скачать ресурс-пак</button>
+          <button type="button" id="visualBrowse" aria-controls="visualCatalog" aria-pressed="false"><i data-icon="download"></i>Скачать ресурс-пак</button>
         </div>
         <div id="visualIntro" class="empty" hidden>
           <p role="status"></p>
@@ -467,7 +467,7 @@
           <section id="visualCatalog" class="addon-catalog" aria-labelledby="visualCatalogTitle" hidden>
             <div class="addon-heading">
               <h2 id="visualCatalogTitle">Каталог ресурс-паков</h2>
-              <button type="button" class="btn" id="visualMine" aria-controls="visualInstalled"><i data-icon="back"></i>К установленным</button>
+              <button type="button" class="btn" id="visualMine" aria-controls="visualInstalled"><i data-icon="back"></i>К установленным <span id="visualCount"></span></button>
             </div>
             <div id="visualCatalogFilters" class="mod-fields">
               <div class="search"><i data-icon="search"></i><input id="visualQuery" type="search" class="field" maxlength="100" placeholder="Найти ресурс-пак" aria-label="Найти ресурс-пак"></div>
@@ -485,15 +485,11 @@
               <button class="linkbtn" id="visualClear" hidden><i data-icon="close"></i>Сбросить фильтры</button>
             </div>
             <div id="visualHits"></div>
-            <div id="visualPages" class="mod-pages" hidden>
+            <div id="visualPages" class="mod-pages catalog-pages" hidden>
               <button class="btn" id="visualPrev"><i data-icon="back"></i>Назад</button>
               <span id="visualPage"></span>
               <button class="btn" id="visualNext">Далее<i data-icon="arrow"></i></button>
             </div>
-            <section id="visualVersions" class="addon-versions" hidden>
-              <label id="visualVersionLabel">Версия для установки<select class="field" id="visualVersion"></select></label>
-              <p id="visualChannel" role="status"></p>
-            </section>
           </section>
         </div>
       </section>
@@ -548,12 +544,12 @@
       <section id="maps" aria-label="Карты" hidden>
         <div class="addon-heading" id="mapCatalogHeading" hidden>
           <h2 id="mapCatalogTitle">Каталог карт</h2>
-          <button type="button" class="btn" id="mapManage" aria-controls="mapRows"><i data-icon="back"></i>К установленным</button>
+          <button type="button" class="btn" id="mapManage" aria-controls="mapRows"><i data-icon="back"></i>К установленным <span id="mapCount"></span></button>
         </div>
         <div class="actions addon-actions" id="mapTools">
           <div class="search"><i data-icon="search"></i><input id="mapSearch" type="search" class="field" maxlength="100" placeholder="Найти мир" aria-label="Найти мир"></div>
           <button type="button" class="btn" id="mapAdd"><i data-icon="plus"></i>Загрузить карту</button>
-          <button type="button" class="btn main" id="mapBrowse" aria-controls="mapRows"><i data-icon="search"></i>Скачать карту</button>
+          <button type="button" class="btn main" id="mapBrowse" aria-controls="mapRows"><i data-icon="download"></i>Скачать карту</button>
           <button type="button" class="btn" id="mapCurse" aria-controls="mapRows" hidden>CurseForge</button>
           <select class="field" id="mapFilter" aria-label="Категория" hidden>
             <option value="">Все категории</option>
@@ -581,10 +577,10 @@
           </div>
         </div>
         <div id="mapRows" class="inventory-scroll"></div>
-        <div id="cfPager" hidden>
-          <button class="btn" type="button" id="cfBack" aria-label="Предыдущая страница"><i data-icon="back"></i></button>
+        <div id="cfPager" class="catalog-pages" hidden>
+          <button class="btn" type="button" id="cfBack"><i data-icon="back"></i>Назад</button>
           <span id="cfPage"></span>
-          <button class="btn" type="button" id="cfNext" aria-label="Следующая страница"><i data-icon="arrow"></i></button>
+          <button class="btn" type="button" id="cfNext">Далее<i data-icon="arrow"></i></button>
         </div>
         <div id="mapUndo" role="status" hidden></div>
         <div id="mapStatus" class="empty" role="status" hidden><p></p></div>
@@ -594,8 +590,8 @@
           <div id="dataTarget" hidden>
             <label for="dataWorld"><select aria-label="Миры" class="field" id="dataWorld"></select></label>
             <div class="actions addon-actions" id="dataTools">
-              <button type="button" class="btn" id="dataAdd" disabled><i data-icon="upload"></i>Загрузить датапак</button>
-              <button type="button" class="btn main" id="dataBrowse" aria-controls="dataCatalog"><i data-icon="search"></i>Скачать датапак</button>
+              <button type="button" class="btn" id="dataAdd" disabled><i data-icon="plus"></i>Загрузить датапак</button>
+              <button type="button" class="btn main" id="dataBrowse" disabled aria-controls="dataCatalog"><i data-icon="download"></i>Скачать датапак</button>
             </div>
             <small id="dataWorldInfo" hidden></small>
           </div>
@@ -614,8 +610,9 @@
           <section id="dataCatalog" class="addon-catalog" aria-labelledby="dataCatalogTitle" hidden>
             <div class="addon-heading">
               <h2 id="dataCatalogTitle">Каталог датапаков</h2>
-              <button type="button" class="btn" id="dataManage" aria-controls="dataInstalled"><i data-icon="back"></i>К установленным</button>
+              <button type="button" class="btn" id="dataManage" aria-controls="dataInstalled"><i data-icon="back"></i>К установленным <span id="dataCount"></span></button>
             </div>
+            <p id="dataRequirement" role="status" hidden></p>
             <div id="dataCatalogFilters" class="mod-fields">
               <div class="search"><i data-icon="search"></i><input id="dataQuery" class="field" type="search" maxlength="100" placeholder="Найти датапак" aria-label="Найти датапак в каталоге"></div>
               <select id="dataCategory" class="field" aria-label="Категория">
@@ -644,15 +641,11 @@
               <button class="linkbtn" id="dataTryAgain" hidden><i data-icon="refresh"></i>Повторить</button>
             </div>
             <div id="dataHits"></div>
-            <div id="dataPages" class="mod-pages" hidden>
+            <div id="dataPages" class="mod-pages catalog-pages" hidden>
               <button class="btn" id="dataPrev"><i data-icon="back"></i>Назад</button>
               <span id="dataPage"></span>
               <button class="btn" id="dataNext">Далее<i data-icon="arrow"></i></button>
             </div>
-            <section id="dataVersions" class="addon-versions" hidden>
-              <label id="dataVersionLabel">Версия датапака<select class="field" id="dataVersion"></select></label>
-              <p id="dataChannelHint" role="status"></p>
-            </section>
           </section>
         </div>
       </section>
@@ -750,21 +743,21 @@
               <section class="panel install-dir" aria-labelledby="installDirLabel">
                 <label id="installDirLabel" for="installationDirectory">Директория</label>
                 <input class="field" id="installationDirectory" type="text" readonly spellcheck="false" dir="ltr" value="—">
-                <button type="button" class="btn" id="changeDirectory">Поменять директорию</button>
+                <button type="button" class="btn" id="changeDirectory"><i data-icon="folder"></i>Поменять директорию</button>
                 <p id="directoryStatus" role="status" hidden></p>
               </section>
               <section id="transferPanel" class="panel transfer-panel" aria-labelledby="transfersHeading">
                 <div class="transfer-heading">
                   <h2 id="transfersHeading">Загрузки</h2>
-                  <button type="button" class="btn" id="clearTransfers" aria-controls="transferList" disabled>Очистить</button>
+                  <button type="button" class="btn" id="clearTransfers" aria-controls="transferList" disabled><i data-icon="trash"></i>Очистить</button>
                 </div>
                 <div id="transferList"></div>
               </section>
             </div>
             <div data-pref-panel="support" hidden>
               <div class="support-grid">
-                <section class="panel support-card"><h3><i data-icon="share"></i>Предложить улучшение</h3><p>Есть идея для BlockHarbor? Напиши мне в Telegram.</p><button class="btn" id="openTelegram">Написать DedTimon <i data-icon="link"></i></button></section>
-                <section class="panel support-card"><h3><i data-icon="layers"></i>Мои работы</h3><p>Другие проекты, дизайн и разработки — на моём сайте.</p><button class="btn" id="openWebsite">Открыть сайт <i data-icon="link"></i></button></section>
+                <section class="panel support-card"><h3><i data-icon="share"></i>Предложить улучшение</h3><p>Есть идея для BlockHarbor? Напиши мне в Telegram.</p><button class="btn" id="openTelegram"><span>Написать DedTimon</span><i data-icon="external"></i></button></section>
+                <section class="panel support-card"><h3><i data-icon="layers"></i>Мои работы</h3><p>Другие проекты, дизайн и разработки — на моём сайте.</p><button class="btn" id="openWebsite"><span>Открыть сайт</span><i data-icon="external"></i></button></section>
               </div>
               <section class="panel" id="communityBoard" aria-labelledby="communityHeading">
                 <h3 id="communityHeading">Лидеры сообщества</h3>
@@ -801,17 +794,17 @@
                   <div class="storage-row">
                     <span id="storageCacheLabel"><i data-icon="archive"></i>Кэш загрузок и значков</span>
                     <strong id="storageCacheSize">—</strong>
-                    <button class="btn" id="storageCache" aria-describedby="storageCacheLabel storageCacheSize" disabled>Очистить</button>
+                    <button class="btn" id="storageCache" aria-describedby="storageCacheLabel storageCacheSize" disabled><i data-icon="trash"></i>Очистить</button>
                   </div>
                   <div class="storage-row">
                     <span id="storageRuntimesLabel"><i data-icon="coffee"></i>Неиспользуемые версии Java и библиотеки</span>
                     <strong id="storageRuntimesSize">—</strong>
-                    <button class="btn" id="storageRuntimes" aria-describedby="storageRuntimesLabel storageRuntimesSize" disabled>Очистить</button>
+                    <button class="btn" id="storageRuntimes" aria-describedby="storageRuntimesLabel storageRuntimesSize" disabled><i data-icon="trash"></i>Очистить</button>
                   </div>
                   <div class="storage-row">
                     <span id="storageLogsLabel"><i data-icon="history"></i>Журналы сбоев</span>
                     <strong id="storageLogsSize">—</strong>
-                    <button class="btn" id="storageLogs" aria-describedby="storageLogsLabel storageLogsSize" disabled>Очистить</button>
+                    <button class="btn" id="storageLogs" aria-describedby="storageLogsLabel storageLogsSize" disabled><i data-icon="trash"></i>Очистить</button>
                   </div>
                 </div>
               </section>
@@ -853,9 +846,14 @@
     </section>
     <span id="message" class="silent-status" role="status"></span>
     <dialog id="inbox" class="bh-dialog" aria-labelledby="alertsTitle">
-      <div class="dialog-top"><h2 id="alertsTitle">История уведомлений</h2><button class="tool" data-close-box type="button" aria-label="Закрыть"><i data-icon="close"></i></button></div>
-      <div id="notices"></div>
-      <button type="button" id="clearAlerts" class="btn">Очистить</button>
+      <div class="dialog-top">
+        <h2 id="alertsTitle">История уведомлений</h2>
+        <div class="inbox-actions">
+          <button type="button" id="clearAlerts" class="tool trash" aria-label="Очистить историю" aria-controls="notices" hidden><i data-icon="trash"></i></button>
+          <button class="tool" data-close-box type="button" aria-label="Закрыть" autofocus><i data-icon="close"></i></button>
+        </div>
+      </div>
+      <div id="notices" role="region" aria-labelledby="alertsTitle" tabindex="0"></div>
     </dialog>
 
     <dialog id="packPlan" class="pack-dialog" aria-labelledby="packPlanTitle">

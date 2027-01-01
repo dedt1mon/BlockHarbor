@@ -453,6 +453,8 @@ fn mod_previews_preserve_staleness_and_reject_removed_loader() {
     assert_eq!(page["offline"], false);
     assert_eq!(page["versions"].as_array().unwrap().len(), 1);
     assert_eq!(page["versions"][0]["id"], good.id);
+    assert_eq!(page["versions"][0]["sha512"], good.files[0].sha512);
+    assert_eq!(page["versions"][0]["size"], good.files[0].size);
     assert!(!page.to_string().contains("https:"));
     assert_eq!(
         api().mod_choices(project, game, "fabric", false).unwrap(),

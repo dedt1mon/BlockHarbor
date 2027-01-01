@@ -214,27 +214,27 @@ fn preserve_installed_release_reenable_disabled_and_identify_renamed_by_hash() {
     assert_eq!(ids(&plan), ["a"]);
 }
 #[test]
-fn exact_file_is_not_reinstalled_and_missing_dependencies_can_be_repaired() {
+fn explicit_root_is_copied_and_only_missing_dependencies_are_installed() {
     let root = release("Pack", "a", vec![need("Base", "")]);
     let base = release("Base", "base", vec![]);
     let files = [local(&root, true), local(&base, true)];
     let plan = pack(vec![root.clone(), base.clone()], &files[..1]).unwrap();
-    assert_eq!(ids(&plan), ["base"]);
-    assert!(pack(vec![root, base], &files).unwrap().picks.is_empty());
+    assert_eq!(ids(&plan), ["a", "base"]);
+    assert_eq!(ids(&pack(vec![root, base], &files).unwrap()), ["a"]);
     let mod_dependent = release("Pack", "a", vec![need("Iris", "")]);
     let result = pack(vec![mod_dependent.clone()], &[local(&mod_dependent, true)]).unwrap();
-    assert!(result.picks.is_empty());
+    assert_eq!(ids(&result), ["a"]);
     assert!(result.mods.contains_key("Iris"));
 }
 #[test]
-fn automatic_downgrade_blocked_explicit_selection_lists_replacement() {
+fn older_release_can_be_added_without_downgrading_the_original() {
     let root = release("Pack", "a", vec![]);
     let mut newer = release("Pack", "b", vec![]);
     newer.date_published = "2026-10-01".into();
     let installed = local(&newer, true);
-    assert!(pack(vec![root.clone()], std::slice::from_ref(&installed))
-        .unwrap_err()
-        .contains("старше"));
+    let latest = pack(vec![root.clone()], std::slice::from_ref(&installed)).unwrap();
+    assert_eq!(ids(&latest), ["a"]);
+    assert!(latest.picks[0].replace.is_none());
     let plan = solve(
         &Mock(vec![root]),
         Kind::Resource,
@@ -244,7 +244,7 @@ fn automatic_downgrade_blocked_explicit_selection_lists_replacement() {
         std::slice::from_ref(&installed),
     )
     .unwrap();
-    assert_eq!(plan.picks[0].replace.as_ref(), Some(&installed.file));
+    assert!(plan.picks[0].replace.is_none());
 }
 #[test]
 fn alpha_needs_explicit_consent_even_when_pinned() {
@@ -276,7 +276,7 @@ fn pin_owner_and_resource_type_are_both_checked() {
     assert!(solve(&Mock(vec![shader]), Kind::Shader, GAME, "Shaders", "", &[]).is_ok());
 }
 #[test]
-fn failed_hash_lookup_is_a_warning_and_optional_metadata_does_not_block() {
+fn unknown_local_zip_and_optional_project_are_not_errors() {
     let root = release("Pack", "a", vec![edge("optional", "Missing", "")]);
     let unknown = Installed {
         dest: Destination::Visual(Kind::Resource),
@@ -286,18 +286,18 @@ fn failed_hash_lookup_is_a_warning_and_optional_metadata_does_not_block() {
         sha512: "0".repeat(128),
     };
     let plan = pack(vec![root], &[unknown]).unwrap();
-    assert!(plan.warnings.iter().any(|w| w.contains("сверить")));
+    assert!(plan.warnings.is_empty());
     assert!(plan.optional[0].contains("Missing"));
 }
 
 #[test]
-fn explicit_disabled_release_still_replaces_the_active_file() {
+fn explicit_disabled_release_keeps_active_and_disabled_files() {
     let a = release("Pack", "a", vec![]);
     let b = release("Pack", "b", vec![]);
     let files = [local(&a, true), local(&b, false)];
     let plan = solve(&Mock(vec![a, b]), Kind::Resource, GAME, "Pack", "b", &files).unwrap();
     assert_eq!(ids(&plan), ["b"]);
-    assert_eq!(plan.picks[0].replace.as_ref(), Some(&files[0].file));
+    assert!(plan.picks[0].replace.is_none());
     assert_eq!(plan.picks[0].file.sha512, files[1].sha512);
 }
 
@@ -382,5 +382,51 @@ fn world_graph_rejects_missing_incompatible_and_automatic_alpha_dependencies() {
             .is_err(),
             "{case}"
         );
+    }
+}
+
+#[test]
+fn multiple_user_copies_keep_dependency_pins_and_declared_conflicts() {
+    let a = release("Pack", "a", vec![need("Base", "b1")]);
+    let base = release("Base", "b1", vec![]);
+    let mut copy = local(&a, true);
+    copy.file = "another.zip".into();
+    let mut dep = local(&base, true);
+    dep.file = "another-base.zip".into();
+    let dependent = release("Other", "c", vec![need("Pack", "a")]);
+    let files = [
+        local(&a, true), copy, local(&base, true), dep, local(&dependent, true)
+    ];
+    let newer = release("Pack", "a2", vec![need("Base", "b1")]);
+    let plan = solve(
+        &Mock(vec![newer, base]), Kind::Resource, GAME, "Pack", "a2", &files,
+    ).unwrap();
+    assert_eq!(ids(&plan), ["a2"]);
+    assert!(plan.picks[0].replace.is_none());
+
+    let conflicting = release("Pack", "a3", vec![edge("incompatible", "Pack", "a")]);
+    let err = solve(
+        &Mock(vec![conflicting]), Kind::Resource, GAME, "Pack", "a3", &files,
+    ).unwrap_err();
+    assert!(err.contains("несовместимы"), "{err}");
+    let repinned = release("Pack", "a4", vec![need("Base", "b2")]);
+    let err = solve(
+        &Mock(vec![repinned, release("Base", "b2", vec![])]),
+        Kind::Resource, GAME, "Pack", "a4", &files[..3],
+    ).unwrap_err();
+    assert!(err.contains("разные версии"), "{err}");
+}
+
+#[test]
+fn pinned_disabled_dependency_never_replaces_one_of_two_active_user_versions() {
+    let root = release("Pack", "a", vec![need("Base", "b3")]);
+    let old = release("Base", "b1", vec![]);
+    let newer = release("Base", "b2", vec![]);
+    let pinned = release("Base", "b3", vec![]);
+    let mut files = [local(&old, true), local(&newer, true), local(&pinned, false)];
+    for _ in 0..2 {
+        let err = pack(vec![root.clone(), pinned.clone()], &files).unwrap_err();
+        assert!(err.contains("Включены две версии"), "{err}");
+        files.swap(0, 1);
     }
 }

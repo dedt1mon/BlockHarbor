@@ -169,7 +169,7 @@ const Skins = (() => {
       presentCharacter();
       return;
     }
-    if (running || !item || item.legacy || !library.name) return;
+    if (running || !item || item.legacy || (!item.standard && !library.name)) return;
     const fit = {desired:model, token:revision, account:library.account};
     fitting = fit;
     running = "fit";
@@ -185,7 +185,8 @@ const Skins = (() => {
         const model = fit.desired;
         // An HD model edit never sends the 64px fallback back to Rust.
         // Fitting a saved skin may allocate a different active row.
-        const result = await invoke("skins", {op:direct ?
+        const result = await invoke("skins", {op:item.standard ?
+          {action:"defaultModel", account:fit.account, model} : direct ?
           {action:"wearModel", account:fit.account, id, model} :
           {action:"wear", account:fit.account, name:item.name, png:item.detail || item.png, model}});
         id=result.active;
@@ -274,21 +275,41 @@ const Skins = (() => {
     }
     return record;
   }
+  // Presets are read-only and identical across profiles. Never pass them to
+  // wardrobe actions. Render immediately, retry unavailable assets on re-entry.
+  let presetTextures, presetRequest, presetAttempt = -1;
+  function requestPresets() {
+    if (presetRequest || presetAttempt === revision || (presetTextures?.classic && presetTextures.slim)) return;
+    presetAttempt = revision;
+    presetRequest = invoke("skins", {op:{action:"standardSkins"}})
+      .then(data => {
+        presetTextures = data;
+        if (page === "skins" && library?.defaultModel && !library.active) presentCharacter();
+      })
+      .catch(() => {}) // Offline, without a client JAR. Keep the model selectable.
+      .finally(() => { presetRequest = null; });
+  }
   function presentCharacter() {
     // Match the two 3.x panels. The main preview is the texture worn by
     // the player, never the first saved item or a previous viewer selection.
     const active = library?.items.find(i => i.id === library.active);
     const editing = running === "fit";
+    const preset = library?.defaultModel && !library.active;
+    if (preset) requestPresets();
+    const model = editing ? fitting.desired : library?.defaultModel;
+    const item = preset
+      ? {standard:true, model, name:model === "slim" ? "Alex" : "Steve", png:presetTextures?.[model]}
+      : editing ? {...active, model} : active;
     ProfileClassic.present({
-      library, item:editing ? {...active, model:fitting.desired} : active,
+      library, item,
       running:!!running, fitting:editing, room,
-      readers:detailReaders(active,library),
+      readers:detailReaders(item,library),
       pick: () => library.wearModel
         ? send("pickWear",{model:ProfileClassic.model})
         : send("pick", {}, null, true),
       chooseCape: () => send("pickCape"),
       clearAppearance: () => send("resetAppearance"),
-      edit: model => fitArms(active, model)
+      edit: model => fitArms(preset ? item : active, model)
     });
   }
   function character() {
@@ -333,7 +354,7 @@ const Skins = (() => {
         send("select", {id:skin.id});
       }, "check", "btn", !library.name || !!skin.invalid);
       wear.dataset.skin = skin.id;
-      const remove = button("", "Удалить", () => exclude(cell,skin), "trash");
+      const remove = button("", "Удалить", () => exclude(cell,skin), "trash", "btn danger");
       remove.dataset.remove = skin.id;
       cell.append(preview, title, el("small", type), block("wardrobe-actions", wear, remove));
       gallery.append(cell);

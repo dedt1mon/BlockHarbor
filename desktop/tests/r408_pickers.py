@@ -11,6 +11,8 @@ MEASURE = """field=>{
     const thumb=part("-thumb"), rect=list.getBoundingClientRect();
     const row=field.options[0].getBoundingClientRect().height;
     return {
+        icon:getComputedStyle(field,"::picker-icon").transform,
+        rotation:getComputedStyle(field,"::picker-icon").rotate,
         open:field.matches(":open"),
         sameWidth:Math.abs(parseFloat(popup.width)-field.getBoundingClientRect().width)<1,
         singleScroll:Math.abs(parseFloat(popup.height)-rect.height-12)<1,
@@ -36,6 +38,7 @@ def check(browser):
         p.mouse.move(10, 10)
         ev(SETTLE)
         style = field.evaluate(MEASURE)
+        assert style["icon"]=="matrix(-1, 0, 0, -1, 0, 0)" and style["rotation"]=="none", (name,style)
         assert style["open"] and style["sameWidth"] and style["singleScroll"], (name, style)
         assert abs(style["rows"] - min(style["count"], 5)) < 0.01, (name, style)
         assert style["gutter"] == (9 if style["count"] > 5 else 0), (name, style)
@@ -60,21 +63,29 @@ def check(browser):
                 : invoke(cmd,args,...rest);
         }""")
         open_create(p)
-        game = show("game")
-        assert game.evaluate("s=>s.length===testCatalog.length && s.length>100")
-        p.keyboard.press("End")
-        assert game.evaluate("s=>document.activeElement===s.options[s.length-1]")
-        p.keyboard.press("Home")
-        assert game.evaluate("s=>document.activeElement===s.options[0]")
-        p.keyboard.press("Escape")
-        dismiss("loader")
-        q("#loader").select_option("fabric")
-        expect(q("#loaderVersion option")).to_have_count(60)
-        versions = show("loaderVersion")
-        p.keyboard.press("End")
-        p.keyboard.press("Enter")
-        expect(versions).to_have_value("0.17.59")
-        dismiss("loaderVersion")
+        # Creation now has its own inline panel. Keep checking native
+        # scrollbars on all ordinary filters and settings below.
+        for name in ("game", "loader", "loaderVersion"):
+            if name == "loaderVersion":
+                q("#loader").select_option("fabric")
+                expect(q("#loaderVersion option")).to_have_count(60)
+            field=q("#" + name)
+            field.click()
+            box=q("#editorChoices")
+            expect(box).to_be_focused()
+            if name=="game":
+                assert field.evaluate("s=>s.length===testCatalog.length && s.length>100")
+                p.keyboard.press("End")
+                assert box.evaluate("s=>s.scrollTop>0")
+                p.keyboard.press("Home")
+                assert box.evaluate("s=>s.scrollTop<6")
+            if name=="loaderVersion":
+                p.keyboard.press("End")
+                p.keyboard.press("Enter")
+                expect(field).to_have_value("0.17.59")
+            else:
+                p.keyboard.press("Escape")
+            expect(box).to_have_count(0)
         p.keyboard.press("Escape")
         expect(q("#editor")).to_be_hidden()
 

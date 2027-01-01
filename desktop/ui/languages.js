@@ -20,7 +20,7 @@
     ".mod-info strong", ".mod-info p", ".mod-file", ".mod-hit .mod-info",
     ".pack-head", ".pack-hit p", ".world-info h3", "#worldObject", "#worldFilter option[value]:not([value=''])",
     "#dataTarget option[value]:not([value=''])", "#skinCape option", "#skins h1",
-    "#packVersionTitle", "#modVersionTitle", "#visualVersionTitle", "#packSource", "#packFilename",
+    "#packSource", "#packFilename",
     "#packDescription", "#maintNotes", "#modSyncView", "#syncDialog", "#modSync", "#coopBanner",
     "#coopDialog", "#coop [lang]", "#syncLanguage", "#coopLanguage",
     "#compatRows th", "#compatRows td:nth-child(2)", "option:not([value])"
@@ -197,9 +197,11 @@
     labels = BlockHarborLocales.labels(lang);
     // Size the home action for its longest caption even when restoring
     // a saved language silently. Font and text scale stay under CSS control.
-    document.getElementById("play").dataset.captions = [
+    const captions = [
       "Играть", "Запустить ещё", "Подготовка…", "Запуск…", "В очереди", "Подождите…"
     ].map(label => translate(label)).join("\n");
+    document.getElementById("play").dataset.captions = captions;
+    for (const play of document.querySelectorAll("#library .play")) play.dataset.captions=captions;
     selector.value = lang;
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";

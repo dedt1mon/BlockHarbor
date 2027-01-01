@@ -51,7 +51,7 @@ fn silent_handshake_does_not_lock_rooms() {
     }
     assert_eq!(exe.file_name().unwrap(), "startup-check");
     let base = exe.parent().unwrap();
-    let m = Manager::open(base.join("BlockHarbor-Dev4")).unwrap();
+    let m = Manager::open(base.join("BlockHarbor-4")).unwrap();
     let status = || m.coop("", Op::Status {}).unwrap()["connected"].as_bool().unwrap();
     assert!(!status());
     assert!(!base.join("starts").exists());

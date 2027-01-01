@@ -16,6 +16,77 @@ fn create_fabric(data: &Path) -> State {
     apply(data, op).unwrap()
 }
 
+fn new_named_profile(name: &str) -> Op {
+    Op::Create {
+        name: name.to_owned(),
+        version: "1.20.1".into(),
+        loader: "vanilla".into(),
+        loader_version: None,
+        optimize: false,
+    }
+}
+
+#[test]
+fn d8_profile_names_fill_gaps_and_keep_originals_restorable() {
+    let (_owner, data) = root();
+    let add = |name: &str| {
+        let created = apply(&data, new_named_profile(name)).unwrap();
+        get(&data, &created.active).unwrap()
+    };
+    let first = add("Зима");
+    let reserved = add("зима (1)");
+    add("ЗИМА (3)");
+    apply(&data, Op::Delete { id: reserved.id.clone() }).unwrap();
+    assert_eq!(add("  зИма  ").name, "зИма (2)");
+    assert_eq!(add("Зима").name, "Зима (4)");
+    apply(&data, Op::Restore { id: reserved.id.clone() }).unwrap();
+    assert_eq!(get(&data, &reserved.id).unwrap(), reserved);
+    assert_eq!(get(&data, &first.id).unwrap(), first);
+    add("Cafe\u{301}");
+    assert_eq!(add("CAFÉ").name, "CAFÉ (1)");
+
+    let long = "🐝".repeat(24);
+    assert_eq!(add(&long).name, long);
+    for n in 1..=10 {
+        let suffix = format!(" ({n})");
+        let copy = add(&long);
+        assert_eq!(copy.name, format!("{}{suffix}", "🐝".repeat(24 - suffix.len())));
+    }
+}
+
+#[test]
+fn d8_concurrent_creation_allocates_one_uuid_and_folder_per_request() {
+    let (_owner, data) = root();
+    let original = create_fabric(&data).active;
+    let world = data.join(ACTIVE).join(&original).join("saves/fixture");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), b"unchanged").unwrap();
+    let start = std::sync::Barrier::new(6);
+    let results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..6)
+            .map(|_| scope.spawn(|| {
+                start.wait();
+                let op = new_named_profile("Второй 🐝");
+                let (state, _, id) = operate(&data, Some(op), Some(&original)).unwrap();
+                assert_eq!(state.active, original);
+                id.unwrap()
+            }))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect::<Vec<_>>()
+    });
+    let mut names = Vec::new();
+    for id in results {
+        let dir = data.join(ACTIVE).join(&id);
+        assert!(dir.join("mods").is_dir());
+        assert!(!dir.join("saves/fixture").exists());
+        names.push(get(&data, &id).unwrap().name);
+    }
+    names.sort();
+    assert_eq!(names, (1..=6).map(|n| format!("Второй 🐝 ({n})")).collect::<Vec<_>>());
+    assert_eq!(fs::read(world.join("level.dat")).unwrap(), b"unchanged");
+    assert_eq!(get(&data, &original).unwrap().loader_version.as_deref(), Some("0.16.9"));
+}
+
 #[test]
 fn existing_root_and_first_run() {
     let (_owner, data) = root();

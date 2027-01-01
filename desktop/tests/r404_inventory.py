@@ -69,7 +69,7 @@ def check_inventory(browser):
         for style,label in [('pencil','Переименовать'),('trash','Удалить')]:
             button=row.locator('button.tool.'+style)
             button.hover()
-            assert label in button.evaluate("el=>getComputedStyle(el,'::after').content")
+            assert button.evaluate("el=>getComputedStyle(el,'::after').content") in ("none","normal")
             expect(button).to_have_attribute('aria-label',label)
             expect(button).to_have_text('')
             expect(button.locator('svg')).to_be_visible()
@@ -93,6 +93,7 @@ def check_inventory(browser):
         assert not ev('flashes'),ev('flashes')
         print('PASS map actions and fast reads',flush=True)
         ev("""()=>{
+            window.dispatchEvent(new Event("blur")); // External change invalidates the prepared read.
             const read=mock.visual;
             mock.visual=async(id,op)=>{
                 if(op.action==='list' && op.kind==='shader')

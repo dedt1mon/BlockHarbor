@@ -75,12 +75,11 @@
 
 #modPlan, #modCheck { width: min(620px, 94vw); }
 #modPlan[open], #modCheck[open] { display: flex; flex-direction: column; }
-#modVersions label { margin-top: 20px; }
-:is(#modVersions, #modPlan, #modCheck) p { color: var(--panel-muted); }
+:is(#modPlan, #modCheck) p { color: var(--panel-muted); }
 .mod-destination { margin: 6px 0 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 #modReview, #modCheck ul { overflow: auto; overscroll-behavior: contain; user-select: text; font-size: .92rem; }
 #modReview { border-block: 1px solid var(--line); padding-right: 5px; }
-#modReview p, #modVersions p { user-select: text; }
+#modReview p { user-select: text; }
 .mod-change { display: flex; gap: 15px; padding: 12px 0; align-items: baseline; }
 .mod-change + .mod-change { border-top: 1px solid var(--line); }
 .mod-change > span { flex: none; width: 22%; color: var(--panel-lime); font-weight: 600; }
@@ -121,7 +120,7 @@
   .mod-batch .linkbtn { font-size: .83rem; }
 }
 @media (max-height: 510px) {
-  #modPlan, #modCheck, #modVersions { padding: 16px; }
+  #modPlan, #modCheck { padding: 16px; }
   #modPlan h2, #modCheck h2 { font-size: 20px; }
   .mod-destination { margin-block: 2px 8px; }
   :is(#modPlan, #modCheck) .dialog-actions { margin-top: 12px; }

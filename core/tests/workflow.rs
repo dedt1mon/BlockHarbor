@@ -32,7 +32,7 @@ fn wait(m: &Manager, timeout: u64) -> Progress {
 #[test]
 fn exclusivity_and_offline_ipc() {
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("BlockHarbor-Dev4");
+    let data = dir.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     assert!(Manager::open(data.clone()).is_err());
     let games = serde_json::to_value(versions().unwrap()).unwrap();
@@ -64,7 +64,7 @@ fn exclusivity_and_offline_ipc() {
 #[test]
 fn failed_job_is_not_installed() {
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("BlockHarbor-Dev4");
+    let data = dir.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = m.library(Some(create("vanilla", "1.20.1"))).unwrap().active;
     fs::write(data.join("game"), b"occupied").unwrap();
@@ -102,7 +102,7 @@ fn copy_dir(src: &Path, dest: &Path) {
 #[ignore = "network and several hundred megabytes of disk space"]
 fn live_install() {
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("тест с пробелами").join("BlockHarbor-Dev4");
+    let data = dir.path().join("тест с пробелами").join("BlockHarbor-4");
     if let Some(cache) = std::env::var_os("BH_FIXTURE_GAME") {
         copy_dir(Path::new(&cache), &data.join("game"));
         // Ensure that the verification pass must obtain fresh copies over HTTPS.
@@ -183,7 +183,7 @@ fn live_install() {
 fn live_modpack_then_install() {
     use bh_core::packs::Op as Pack;
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("Новый порт").join("BlockHarbor-Dev4");
+    let data = dir.path().join("Новый порт").join("BlockHarbor-4");
     if let Some(cache) = std::env::var_os("BH_FIXTURE_GAME") {
         copy_dir(Path::new(&cache), &data.join("game"));
     }

@@ -114,10 +114,10 @@ const REDIRECT: &str =
 const MISSING: &str = "Сборка не найдена. Обнови список сборок.";
 const MOVE_ERROR: &str =
     "Не удалось переместить сборку. Закрой приложения, использующие её файлы, и повтори.";
-const FILE_ERROR: &str = "Не удалось открыть папку сборок BlockHarbor 4. Проверь доступ к диску.";
+const FILE_ERROR: &str = "Не удалось открыть папку сборок BlockHarbor. Проверь доступ к диску.";
 
 fn db_error(_: rusqlite::Error) -> String {
-    "Не удалось открыть или изменить базу сборок BlockHarbor 4. Проверь свободное место и доступ к файлам.".into()
+    "Не удалось открыть или изменить базу сборок BlockHarbor. Проверь свободное место и доступ к файлам.".into()
 }
 fn valid_id(id: &str) -> bool {
     id.len() == 32
@@ -239,7 +239,7 @@ pub(crate) fn open(data: &Path) -> Result<Connection> {
                     return Err(REDIRECT.into());
                 }
                 if matches!(lower.as_str(), "blockharbor" | "blockharbor-dev") {
-                    return Err("Папка старого лаунчера недоступна для записи из BlockHarbor 4.".into());
+                    return Err("Папка старого лаунчера недоступна для записи из BlockHarbor.".into());
                 }
                 if current != data && !present(&current, true)? {
                     return Err(FILE_ERROR.into());
@@ -311,31 +311,62 @@ fn require_active(db: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+// Both direct creation and imports allocate only inside the final write
+// transaction. A name proposed before downloading may already be taken.
+fn available_title(tx: &rusqlite::Transaction<'_>, requested: &str) -> Result<String> {
+    let requested = new_title(requested)?;
+    let mut query = tx
+        .prepare("SELECT name FROM profiles UNION ALL SELECT name FROM deleted_profiles")
+        .map_err(db_error)?;
+    let rows = query
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(db_error)?;
+    // Retain the names of restorable instances. SQLite NOCASE handles only
+    // ASCII, so compare with the same Unicode keys as archive entries.
+    let mut used = std::collections::HashSet::new();
+    for row in rows {
+        used.insert(crate::archives::key(row.map_err(db_error)?.trim()));
+    }
+    if !used.contains(&crate::archives::key(requested)) {
+        return Ok(requested.to_owned());
+    }
+    for number in 1..=used.len() + 1 {
+        let suffix = format!(" ({number})");
+        let prefix: String = requested.chars().take(24 - suffix.len()).collect();
+        let candidate = format!("{}{suffix}", prefix.trim_end());
+        if !used.contains(&crate::archives::key(&candidate)) {
+            return Ok(candidate);
+        }
+    }
+    Err("Не удалось подобрать свободное название сборки.".into())
+}
+
 fn create(
-    db: &Connection,
+    db: &rusqlite::Transaction<'_>,
     data: &Path,
     name: &str,
     version: &str,
     loader: &str,
     pin: Option<&str>,
-) -> Result<()> {
+) -> Result<String> {
     let id = Uuid::new_v4().simple().to_string();
-    insert_profile(db, data, &id, new_title(name)?, version, loader, pin)?;
+    insert_profile(db, data, &id, name, version, loader, pin)?;
     // Publish the folder creation intent in the same commit as the profile.
     // The caller clears it only when every required folder exists.
-    set(db, NEW, &id)
+    set(db, NEW, &id)?;
+    Ok(id)
 }
 
 fn insert_profile(
-    db: &Connection,
+    db: &rusqlite::Transaction<'_>,
     data: &Path,
     id: &str,
     name: &str,
     version: &str,
     loader: &str,
     pin: Option<&str>,
-) -> Result<()> {
-    let name = title(name)?;
+) -> Result<String> {
+    let name = available_title(db, name)?;
     check_settings(version, loader, pin)?;
     if !valid_id(id) {
         return Err(MISSING.into());
@@ -345,13 +376,14 @@ fn insert_profile(
     }
     db.execute(
         "INSERT INTO profiles(id,name,version,loader) VALUES (?1,?2,?3,?4)",
-        [id, name, version, loader],
+        [id, name.as_str(), version, loader],
     )
     .map_err(db_error)?;
     if let Some(v) = pin {
         set(db, &format!("bh4:loaderVersion:{id}"), v)?;
     }
-    set(db, "active", id)
+    set(db, "active", id)?;
+    Ok(name)
 }
 
 fn finish_create(db: &Connection, data: &Path) -> Result<()> {
@@ -390,7 +422,7 @@ fn recover_moves(db: &Connection, data: &Path) -> Result<()> {
     for row in rows {
         let (id, deleted) = row.map_err(db_error)?;
         if !valid_id(&id) || !seen.insert(id.clone()) {
-            return Err("Проверь идентификаторы сборок в базе BlockHarbor 4.".into());
+            return Err("Проверь идентификаторы сборок в базе BlockHarbor.".into());
         }
         let (expected, other) = if deleted {
             (TRASH, ACTIVE)
@@ -569,7 +601,7 @@ pub(crate) fn operate(
     data: &Path,
     op: Option<Op>,
     playing: Option<&str>,
-) -> Result<(State, Connection)> {
+) -> Result<(State, Connection, Option<String>)> {
     if playing.is_some() && !matches!(op, Some(Op::Create { .. })) {
         return Err("Сначала выйди из игры.".into());
     }
@@ -598,6 +630,7 @@ pub(crate) fn operate(
             finish_create(&tx, data)?;
         }
     }
+    let mut created_id = None;
     if let Some(op) = op {
         // Also migrate before a write that arrives before the first read.
         if matches!(op, Op::SelectContext { .. } | Op::Create { .. }) && setting(&tx, HOME)?.is_none() {
@@ -621,7 +654,7 @@ pub(crate) fn operate(
                 } else {
                     None
                 };
-                create(
+                let id = create(
                     &tx,
                     data,
                     &name,
@@ -632,11 +665,11 @@ pub(crate) fn operate(
                 // Only an explicitly created build opts into the one-shot starter set.
                 // Imports, migrations, repairs and already installed builds have no such row.
                 if matches!(loader.as_str(), "fabric" | "forge" | "neoforge") {
-                    let id = setting(&tx, NEW)?.ok_or(MISSING)?;
                     // A clean profile must also stay out of legacy Fabric starter repair.
                     let marker = if optimize { "pending" } else { "off" };
                     set(&tx, &format!("bh4:starter:{id}"), marker)?;
                 }
+                created_id = Some(id);
                 // Keep selection atomic even across recovery of the NEW marker.
                 if let Some(id) = selected.as_deref() {
                     require_active(&tx, id)?;
@@ -741,7 +774,7 @@ pub(crate) fn operate(
     }
     let state = snapshot(&tx)?;
     tx.commit().map_err(db_error)?;
-    Ok((state, db))
+    Ok((state, db, created_id))
 }
 
 /// Skip the demo instance only on a fresh migration, never remove a 4.x profile.
@@ -754,10 +787,10 @@ pub(crate) fn prepare_upgrade(data: &Path) -> Result<()> {
 }
 
 pub fn state(data: &Path) -> Result<State> {
-    operate(data, None, None).map(|(state, _)| state)
+    operate(data, None, None).map(|(state, _, _)| state)
 }
 pub fn apply(data: &Path, op: Op) -> Result<State> {
-    operate(data, Some(op), None).map(|(state, _)| state)
+    operate(data, Some(op), None).map(|(state, _, _)| state)
 }
 pub fn get(data: &Path, id: &str) -> Result<Profile> {
     let p = record(data, id)?;

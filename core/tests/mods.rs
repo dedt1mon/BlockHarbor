@@ -58,7 +58,7 @@ fn jar(path: &Path, id: &str, depends: Value) {
 #[test]
 fn offline_batch_preview_and_undo_survive_restart() {
     let tmp = tempfile::tempdir().unwrap();
-    let data = tmp.path().join("Новая сборка").join("BlockHarbor-Dev4");
+    let data = tmp.path().join("Новая сборка").join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     m.preferences("Player_5".into(), 2048).unwrap();
     let id = create(&m, "fabric", "1.20.1");
@@ -122,7 +122,7 @@ fn offline_batch_preview_and_undo_survive_restart() {
 #[test]
 fn offline_wrong_instance_paths_tokens_and_external_edits() {
     let tmp = tempfile::tempdir().unwrap();
-    let data = tmp.path().join("BlockHarbor-Dev4");
+    let data = tmp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "fabric", "1.20.1");
     let other = create(&m, "fabric", "1.20.1");
@@ -159,7 +159,7 @@ fn offline_wrong_instance_paths_tokens_and_external_edits() {
 #[test]
 fn offline_three_hundred_descriptors_and_cache_invalidation() {
     let tmp = tempfile::tempdir().unwrap();
-    let data = tmp.path().join("BlockHarbor-Dev4");
+    let data = tmp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "fabric", "1.20.1");
     let folder = data.join("instances").join(&id).join("mods");
@@ -193,7 +193,7 @@ fn offline_three_hundred_descriptors_and_cache_invalidation() {
 #[test]
 fn offline_diagnostics_use_only_active_mods_in_this_instance() {
     let tmp = tempfile::tempdir().unwrap();
-    let data = tmp.path().join("BlockHarbor-Dev4");
+    let data = tmp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "fabric", "1.20.1");
     let forge = create(&m, "forge", "1.20.1");
@@ -257,7 +257,7 @@ struct Case {
 
 fn live(c: Case) {
     let tmp = tempfile::tempdir().unwrap();
-    let data = tmp.path().join("BlockHarbor-Dev4");
+    let data = tmp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, c.loader, c.game);
     let folder = data.join("instances").join(&id).join("mods");
@@ -402,7 +402,7 @@ fn live_neoforge() {
 #[ignore = "live SHA-512 lookup and Modrinth CDN for a synthetic local mod"]
 fn live_repair_a_manually_copied_mod() {
     let tmp = tempfile::tempdir().unwrap();
-    let data = tmp.path().join("BlockHarbor-Dev4");
+    let data = tmp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "fabric", "1.20.1");
     let folder = data.join("instances").join(&id).join("mods");

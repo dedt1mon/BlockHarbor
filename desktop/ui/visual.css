@@ -51,15 +51,11 @@
 #visualHits .pack-foot { flex-wrap: wrap; }
 #visualHits .pack-foot span { flex-wrap: wrap; gap: 5px 12px; }
 #visualHits .pack-foot span i { margin-right: -6px; }
-#visualHits .pack-foot span b { color: var(--panel-lime); font-weight: 560; }
+#visualHits .addon-byline b:empty {display:none}
+#visualHits .addon-byline b { color: var(--panel-lime); font-weight: 560; }
 #visualHits .pack-foot .btn { flex: none; margin-left: auto; }
 #visualHits .pack-hit:nth-child(3n+2) .visual-icon { color: var(--panel-purple-text); }
 #visualHits .pack-hit:nth-child(3n) .visual-icon { color: var(--panel-lime); }
-#visualVersionTitle { max-height: 18vh; overflow-y: auto; }
-#visualVersion { width: 100%; margin-top: 7px; }
-#visualVersionLabel { padding-block: 4px; }
-#visualAdvice { font-size: .89rem; }
-#visualVersions .dialog-actions { flex-wrap: wrap; }
 @container (max-width: 670px) {
   .visual-nav .profile-picker { width: 100%; }
   #visualViews { width: 100%; justify-content: space-around; gap: 4px; }
@@ -90,7 +86,6 @@
 @media (max-height: 500px) {
   aside { padding-block: 14px; }
   aside .nav { margin-block: 2px; padding-block: 8px; }
-  #visualVersions { padding: 14px; }
 }
 @media (max-height: 395px) {
   .appversion { display: none; }

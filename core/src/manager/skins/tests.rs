@@ -1107,3 +1107,127 @@ fn r725_vanilla_hd_private_snapshot_upgrades_visible_peer_and_drops_stale_cape()
     assert_eq!(fs::read(&file).unwrap(),b"BHS1\x00");
     assert!(!dir.exists());
 }
+
+#[test]
+fn d3_default_model_is_local_persistent_and_cannot_replace_custom_or_cape() {
+    let (_temp, m) = game();
+    let initial = status(&m);
+    assert_eq!(initial["defaultModel"], "classic");
+    let account = initial["account"].clone();
+    let switch = json!({"action":"defaultModel","account":account,"model":"slim"});
+    let selected = call(&m, switch.clone()).unwrap();
+    assert_eq!(selected["defaultModel"], "slim");
+    assert_eq!(selected["items"], json!([]));
+    assert!(selected["active"].is_null());
+    assert_eq!(status(&m)["defaultModel"], "slim");
+    let cape = STANDARD.encode(image(32, 24));
+    call(&m, json!({"action":"setCape","account":account,"png":cape})).unwrap();
+    let (_, id) = add(&m);
+    let custom = m.wardrobe(None).unwrap().active().unwrap().unwrap().0;
+    assert!(call(&m, switch.clone()).is_err());
+    assert_eq!(status(&m)["active"], id);
+    let changed = call(&m, json!({
+        "action":"wearModel","account":account,"id":id,"model":"classic"
+    })).unwrap();
+    assert_eq!(changed["cape"], cape);
+    assert_eq!(changed["defaultModel"], "slim");
+    assert_eq!(m.wardrobe(None).unwrap().active().unwrap().unwrap(), (custom, Model::Classic));
+    assert!(changed["items"].as_array().unwrap().iter().any(|i| i["id"] == id));
+    let cleared = call(&m, json!({"action":"select","account":account,"id":null})).unwrap();
+    assert_eq!(cleared["defaultModel"], "slim");
+    assert_eq!(cleared["cape"], cape);
+    m.preferences("AnotherFox".into(), 2048).unwrap();
+    assert_eq!(status(&m)["defaultModel"], "classic");
+    assert!(call(&m, switch).is_err());
+    m.preferences("HarborFox".into(), 2048).unwrap();
+    assert_eq!(status(&m)["defaultModel"], "slim");
+    assert_eq!(status(&m)["cape"], cape);
+}
+
+#[test]
+fn d3_unverified_standard_png_never_becomes_a_profile_or_game_texture() {
+    let (_temp, m) = game();
+    let cache = m.data.join("skins/standard-v1");
+    fs::create_dir_all(&cache).unwrap();
+    let fake = image(64, 55);
+    fs::write(cache.join("classic.png"), &fake).unwrap();
+    assert!(m.wardrobe(None).unwrap().active().unwrap().is_none());
+    assert_eq!(fs::read(cache.join("classic.png")).unwrap(), fake);
+    assert!(m.room_skins(&room_profile()).0["skin"].is_null());
+}
+
+// Opt-in external fixture. Never download game assets as part of a cargo test.
+#[test]
+fn d3_offline_client_presets_drive_profile_room_and_vanilla_lease() {
+    use std::io::Write;
+    let Some(dir) = std::env::var_os("BH_DEFAULT_SKIN_FIXTURE") else { return };
+    let dir = std::path::Path::new(&dir);
+    let (_temp, m) = game();
+    let client = m.data.join("game/versions/1.19.2");
+    fs::create_dir_all(&client).unwrap();
+    let mut jar = zip::ZipWriter::new(fs::File::create(client.join("1.19.2.jar")).unwrap());
+    let mut expected = Vec::new();
+    for (name, hash) in [
+        ("steve", "4c7b0468044bfecacc43d00a3a69335a834b73937688292c20d3988cae58248d"),
+        ("alex", "83cee5ca6afcdb171285aa00e8049c297b2dbeba0efb8ff970a5677a1b644032"),
+    ] {
+        let raw = fs::read(dir.join(format!("{hash}.png"))).unwrap();
+        assert_eq!(digest(&raw), hash);
+        expected.push(bh_skin::normalize(&raw).unwrap());
+        jar.start_file(format!("assets/minecraft/textures/entity/{name}.png"),
+                       zip::write::SimpleFileOptions::default()).unwrap();
+        jar.write_all(&raw).unwrap();
+    }
+    drop(jar.finish().unwrap());
+    defaults::installed(&m.data, "1.19.2");
+    assert_eq!(defaults::cached(&m.data, Model::Classic).unwrap(), expected[0]);
+    assert_eq!(defaults::cached(&m.data, Model::Slim).unwrap(), expected[1]);
+    let view = call(&m, json!({"action":"standardSkins"})).unwrap();
+    let account = status(&m)["account"].clone();
+    let ctx = crate::Ctx::new(m.data.join("game")).unwrap();
+    let p = Profile { version:"1.13.2".into(), ..room_profile() };
+    let root = m.data.join("instances").join(&p.id);
+    fs::create_dir_all(&root).unwrap();
+    for (i, text, model) in [(0, "classic", Model::Classic), (1, "slim", Model::Slim), (0, "classic", Model::Classic)] {
+        let state = call(&m, json!({"action":"defaultModel","account":account,"model":text})).unwrap();
+        assert_eq!(state["items"], json!([]));
+        assert_eq!(STANDARD.encode(&expected[i]), view[text]);
+        assert_eq!(m.wardrobe(None).unwrap().active().unwrap().unwrap(), (expected[i].clone(), model));
+        let room = m.room_skins(&room_profile()).0;
+        assert_eq!(room["skin"]["model"], text);
+        assert_eq!(room["skin"]["png"], view[text]);
+        let (lease, error) = m.prepare_skins(&ctx, &p, &root, true).unwrap();
+        assert!(lease.is_some() && error.is_none(), "{error:?}");
+        drop(lease);
+        assert!(!root.join("options.txt").exists());
+
+        // Inspect the actual session-private BHS1 data supplied to the
+        // client bridge, without starting a Java process or using a save.
+        let mut rgba = vec![0; 64 * 64 * 4];
+        png::Decoder::new(std::io::Cursor::new(&expected[i])).read_info().unwrap()
+            .next_frame(&mut rgba).unwrap();
+        for (j, version) in ["1.8.9", "1.20.1", "26.1.2"].into_iter().enumerate() {
+            let widget = Profile {
+                version: version.into(),
+                id: format!("{:032x}", j + 1),
+                ..room_profile()
+            };
+            let folder = m.data.join("instances").join(&widget.id);
+            fs::create_dir_all(&folder).unwrap();
+            let mut args = vec!["-cp".into(), "libs".into(), "net.minecraft.client.main.Main".into()];
+            let _lease = crate::manager::coop::chat::attach(&m, &widget, &folder, &mut args).unwrap();
+            let (pack, warning) = m.prepare_skins(&ctx, &widget, &folder, true).unwrap();
+            assert!(pack.is_none() && warning.is_none(), "{warning:?}");
+            let wire = fs::read(m.chat_for(&widget.id).unwrap().dir().join("skins")).unwrap();
+            assert!(wire.starts_with(b"BHS1\x01\x09HarborFox"));
+            assert_eq!(wire[15], u8::from(model == Model::Slim));
+            for y in 8..16 {
+                for x in 8..16 {
+                    let off = 4 * (y * 64 + x);
+                    let pixel = &rgba[off..off+4];
+                    assert_eq!(&wire[16+off..20+off], &[255, pixel[0], pixel[1], pixel[2]]);
+                }
+            }
+        }
+    }
+}

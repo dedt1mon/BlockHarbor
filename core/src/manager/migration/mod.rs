@@ -30,7 +30,7 @@ const ROOTS: &[&str] = &[
 const UNDO: &str = "bh4:data:rollback:1";
 const BUSY: &str = "Закрой Minecraft, выйди из лобби и дождись завершения других операций.";
 const STALE: &str = "Данные изменились. Повтори предварительную проверку.";
-const CANCEL: &str = "Операция отменена. Данные BlockHarbor 4 не изменены.";
+const CANCEL: &str = "Операция отменена. Данные BlockHarbor не изменены.";
 const BLOCKED: &str = "Не удалось завершить восстановление. Закрой лаунчер и запусти его снова.";
 const INVALID: &str = "Повтори предварительную проверку и подтверди действие.";
 const SOURCE: &str = "Выбери папку 3.x с файлом settings.sqlite3.";
@@ -182,7 +182,7 @@ fn valid_source(data: &Path, src: &Path) -> Result<()> {
         .any(|p| src.starts_with(p) || p.starts_with(&src))
     {
         return Err(
-            "Исходная папка должна находиться отдельно от BlockHarbor 4 и его резервных копий."
+            "Исходная папка должна находиться отдельно от BlockHarbor и его резервных копий."
                 .into(),
         );
     }

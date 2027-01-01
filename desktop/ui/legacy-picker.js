@@ -106,7 +106,7 @@
     for (const type of ["input","change"]) select.dispatchEvent(new Event(type,{bubbles:true}));
   }
 
-  const control=event=>event.target.closest("select:not([multiple])");
+  const control=event=>event.target.closest("select:not([multiple]):not(#editor.classic-create select)");
   document.addEventListener("pointerdown",event=>{
     if (menu.contains(event.target)) {
       if (event.target!==menu) event.preventDefault();

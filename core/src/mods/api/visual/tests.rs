@@ -371,3 +371,16 @@ fn cancellation_stops_cached_queries_and_never_touches_existing_files() {
     assert!(api.visual_download(file, &target).is_err());
     assert_eq!(fs::read(target).unwrap(), b"keep");
 }
+
+#[test]
+fn project_facets_cannot_publish_hidden_or_server_only_zip_files() {
+    let mut v = sample();
+    assert!(archive(Kind::Shader, GAME, PROJECT, &v).is_some());
+    for state in ["draft", "scheduled", "private", "deleted"] {
+        v.status = Some(state.into());
+        assert!(archive(Kind::Shader, GAME, PROJECT, &v).is_none());
+    }
+    v.status = None;
+    v.environment = Some("server_only".into());
+    assert!(archive(Kind::Shader, GAME, PROJECT, &v).is_none());
+}

@@ -4,7 +4,6 @@
 // File paths and download URLs stay in Rust.
 const Visual = (() => {
   const {count, short} = Authors;
-  const channels = {release: "Релиз", beta: "Бета", alpha: "Альфа"};
   const labels = {resource: "Ресурс-паки", shader: "Шейдеры"};
   const modes = {enable: "Включить", disable: "Выключить", remove: "Удалить"};
   const categories = {
@@ -134,6 +133,7 @@ const Visual = (() => {
     $("#visualWarning").textContent = "";
     shaderButton.hidden = true;
     inventory = null;
+    $("#visualCount").textContent="";
     visible = [];
     picked.clear();
     // Close the previous catalogue before waiting for this category's files.
@@ -158,7 +158,16 @@ const Visual = (() => {
       else renderLocal();
     }
   }
-  const local = request;
+  function scan(id,type,prefetch=false) {
+    return AddonInventory.read(id,type,prefetch);
+  }
+  function prime(event) {
+    const profile=active();
+    if (!profile || interfaceLocked() || document.hidden || event.currentTarget.disabled) return;
+    const type=event.currentTarget.dataset.kind==="resourcepacks" ? "resource" : "shader";
+    if (here(profile.id) && type===kind || type==="shader" && profile.loader==="vanilla") return;
+    scan(profile.id,type,true).catch(()=>{});
+  }
   function empty(message, control = "") {
     $("#visualEmpty").hidden = !message;
     $("#visualEmpty p").textContent = message;
@@ -176,7 +185,9 @@ const Visual = (() => {
     }
     const when = ticket;
     try {
-      const read = snapshot || local(id, kind, "list");
+      const rows=$("#visualRows");
+      if (!preserveHits) rows.setAttribute("aria-busy","true");
+      const read = snapshot || (preserveHits ? request(id,kind,"list") : scan(id,kind));
       if (!catalog) {
         const type = kind, args = {query:"",sort:"relevance",category:"",offset:0};
         Authors.preload(["visual",type,id,active().version],args,()=>request(id,type,"search",args));
@@ -188,6 +199,7 @@ const Visual = (() => {
       });
       if (!list || seq !== inventorySeq || !here(id)) return;
       inventory = list;
+      $("#visualCount").textContent=count.format(list.items.length);
       const shader = kind === "shader";
       window.Classic?.inventoryCount(id, shader ? "shaderpacks" : "resourcepacks", list.items.length);
       if (shader) shaderHint(id);
@@ -207,6 +219,8 @@ const Visual = (() => {
       catalog = false;
       $("#visualRows").replaceChildren();
       empty(error?.message || String(error), "visualRetry");
+    } finally {
+      if (seq===inventorySeq) $("#visualRows").removeAttribute("aria-busy");
     }
   }
   function renderLocal() {
@@ -267,23 +281,25 @@ const Visual = (() => {
     return row;
   }
 
+  let retryOffset=0;
   function search(next, wait = 0) {
     Authors.leave("visual");
     picker.collapse();
     const seq = invalidate(), id = owner;
-    offset = next;
+    retryOffset = offset = next;
     const args = {query: $("#visualQuery").value.trim(), sort: $("#visualOrder").value,
       category: $("#visualCategory").value, offset};
     $("#visualTryAgain").hidden = true;
     $("#visualClear").hidden = !args.query && !args.category && args.sort === "relevance";
-    const transition = Authors.beginPage("visual",JSON.stringify([id,kind]));
+    const game=active().version;
+    const transition = Authors.beginPage("visual",JSON.stringify([id,kind,game]),args);
     if (!transition.keep) $("#visualResult").textContent = "Ищем проекты для Minecraft " + active().version + "…";
     const run = async () => {
       try {
         const type = kind;
         const paint = pageResult => {
           const {hits, total, more} = pageResult;
-          if (seq !== ticket || !here(id)) return;
+          if (seq !== ticket || !here(id) || !catalog || type!==kind || active().version!==game) return;
           $("#visualResult").textContent = Authors.summary(pageResult,
             "Для этой версии игры и выбранных фильтров ничего не найдено.");
           transition.commit();
@@ -295,10 +311,10 @@ const Visual = (() => {
           $("#visualPage").textContent = "Страница " + (offset / 20 + 1);
         };
         paint(await Authors.page(["visual",type,id,active().version],args,
-          () => request(id, type, "search", args),paint));
+          () => request(id, type, "search", args)));
       } catch (e) {
         if (seq !== ticket || !here(id)) return;
-        transition.fail();
+        offset = transition.fail() ?? next;
         $("#visualResult").textContent = e?.message || String(e);
         $("#visualTryAgain").hidden = false;
       }
@@ -318,7 +334,7 @@ const Visual = (() => {
     const type = kind, id = owner;
     const load = Authors.bind(row, index, hit, ["visual",type,id,active().version],
       () => request(id, type, "versions", {project:hit.id}),null,()=>{
-        if (row.contains($("#visualVersions"))) picker.collapse();
+        InlineVersions.close(false,row);
         if (hit.publisher?.versions?.length && here(id) && type===kind)
           row.replaceWith(hitRow({...hit,githubOnly:true},index));
         else {
@@ -328,73 +344,29 @@ const Visual = (() => {
         }
       });
     const {group,choose,install}=picker.actions(hit.title);
-    choose.onclick=()=>versions(hit,choose,load);
-    if (hit.githubOnly) row.dataset.authorVersion=hit.publisher.versions.find(v=>v.kind==="release")?.id
-      || hit.publisher.versions.find(v=>v.kind==="beta")?.id || "";
     row.append(head, group);
+    const game=active().version;
+    const target={kind:type==="shader"?"shader":"resourcepack",game,
+      get loader() {
+        if (type!=="shader") return "";
+        const engine=inventory?.shaderMod;
+        return engine==="Iris" || engine==="Oculus" ? "iris" : engine==="OptiFine" ? "optifine" : "";
+      }
+    };
+    InlineVersions.bind(row,choose,load,target,{
+      valid:()=>catalog && here(id) && type===kind && active().version===game,
+      installed:v=>Authors.installedFile(inventory?.items,v,row.dataset.project),
+      onPick:()=>markInstalled(row)
+    });
     markInstalled(row,install);
     return row;
   }
   function markInstalled(row,control=picker.base(row)) {
-    const installed = Authors.installedProject(inventory?.items, row.dataset.project);
-    const inactive=installed && !installed.enabled;
-    control.disabled = !!installed && (!inactive || !editable(installed));
-    control.classList.toggle("mod-present", !!installed?.enabled);
-    control.textContent = inactive ? "Включить" : installed ? "Установлен" : "Установить";
-    control.onclick=()=>{
-      if (installed) return picker.review(()=>edit("enable",[installed]));
-      if (row.dataset.authorVersion==="") return row.querySelector("[data-versions]").click();
-      return picker.review(()=>prepare("plan",{project:row.dataset.project,version:row.dataset.authorVersion || ""}));
-    };
+    const installed=InlineVersions.status(row,control,inventory?.items);
+    control.onclick=()=>InlineVersions.install(row,control,v=>
+      picker.review(()=>prepare("plan",{project:row.dataset.project,version:v.id})),markInstalled);
     row.querySelector("b").textContent = installed && !installed.enabled ? "Выключен" : "";
   }
-  async function versions(hit, button, load) {
-    if (!picker.expand(button)) return;
-    const seq = invalidate(), id = owner;
-    const modal = $("#visualVersions"), select = $("#visualVersion"), hint = $("#visualChannel");
-    const apply = picker.install();
-    apply.disabled = $("#visualVersionLabel").hidden = true;
-    hint.classList.remove("pack-warning");
-    hint.textContent = "Получаем совместимые версии…";
-    try {
-      const result = await load();
-      if (seq !== ticket || !here(id) || modal.hidden) return;
-      if (!result.versions.length) {
-        hint.textContent = "Для этой версии Minecraft нет подходящих файлов.";
-        return;
-      }
-      const installed = new Set((inventory?.items || []).filter(item => item.project === hit.id).map(item => item.version));
-      const options = result.versions.map(v => {
-        const label = [v.number || v.name, channels[v.kind], Authors.date(v.date),
-          installed.has(v.number) && "Установлен"];
-        return new Option(label.filter(Boolean).join(" · "), v.id);
-      });
-      const auto = result.versions.some(v => v.kind === "release" || v.kind === "beta");
-      Authors.options(select, options, result.direct, auto ? "Подобрать автоматически" : "Выбери альфа-версию");
-      $("#visualVersionLabel").hidden = false;
-      select.onchange = () => {
-        const choice = result.versions.find(v => v.id === select.value);
-        const alpha = choice?.kind === "alpha" || !auto;
-        const note = alpha ? "Ранняя альфа-версия. Возможны сбои и ошибки отображения."
-          : !choice ? ""
-          : choice.kind === "beta" ? "В бета-версии возможны ошибки." : "";
-        const loaders = kind === "shader" && choice?.loaders.length ? choice.loaders.join(", ") : "";
-        const details = choice && [choice.name, loaders, bytes(choice.size)].filter(Boolean).join(" · ");
-        hint.classList.toggle("pack-warning", alpha || choice?.kind === "beta");
-        hint.textContent = [(result.partial || result.offline) && "Сохранённые результаты", details, note].filter(Boolean).join(" · ");
-        apply.disabled = !auto && !choice;
-      };
-      select.onchange();
-      select.focus();
-      apply.onclick = () => {
-        if (apply.disabled || seq !== ticket || !here(id)) return;
-        picker.review(() => prepare("plan", {project: hit.id, version: select.value}));
-      };
-    } catch (e) {
-      if (seq === ticket && !modal.hidden) hint.textContent = e?.message || String(e);
-    }
-  }
-
   function needsShaderMod(id, list) {
     return !list?.shaderMod && list?.items.some(item => item.enabled && (editable(item) || item.folder)) &&
       model.profiles.some(p => p.id === id && ["fabric", "forge", "neoforge"].includes(p.loader));
@@ -466,6 +438,7 @@ const Visual = (() => {
         token => run("confirm", {token}, "Применяем изменения", id, type),
         token => request(id, type, "discard", {token}));
       if (!result) return;
+      AddonInventory.reset();
       if (here(id) && type === kind && action === "local" && !fields.upload) $("#visualFilter").value = "";
       const checkShader = type === "shader" && (action !== "edit" || fields.mode === "enable");
       if (checkShader && !await prepareShaders(id, false, previousProvider)) return;
@@ -479,13 +452,17 @@ const Visual = (() => {
     },fields.upload);
   }
   function connect() {
+    for (const tab of document.querySelectorAll(":is(.addition-grid,#addonTabs) :is([data-kind=shaderpacks],[data-kind=resourcepacks])")) {
+      tab.addEventListener("pointerenter",prime);
+      tab.addEventListener("focus",prime);
+    }
     shaderButton = button("Подготовить шейдеры", "btn", retryShaders);
     shaderButton.hidden = true;
     $("#visualInfo").append(shaderButton);
     picker = createAddonCatalog("visual", search, () => tab(false), () => catalog && here(owner));
     $("#visualMine").onclick = () => tab(false);
     $("#visualBrowse").onclick = () => tab(true);
-    $("#visualRetry").onclick = () => refresh();
+    $("#visualRetry").onclick = () => {AddonInventory.reset();refresh();};
     $("#visualAdd").onclick = () => prepare("local");
     $("#visualFilter").oninput = () => { $("#visualRows").scrollTop = 0; renderLocal(); };
     $("#visualReset").onclick = () => {
@@ -498,7 +475,7 @@ const Visual = (() => {
     $("#visualQuery").oninput = () => search(0);
     $("#visualQuery").onkeydown = event => { if (event.key === "Enter") search(0); };
     $("#visualOrder").onchange = $("#visualCategory").onchange = () => search(0);
-    $("#visualTryAgain").onclick = () => search(offset);
+    $("#visualTryAgain").onclick = () => search(retryOffset);
     $("#visualClear").onclick = () => {
       $("#visualQuery").value = $("#visualCategory").value = "";
       $("#visualOrder").value = "relevance";

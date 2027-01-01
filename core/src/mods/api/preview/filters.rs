@@ -345,6 +345,30 @@ fn directory() -> Option<&'static Directory> {
         .as_ref()
 }
 
+// D1 deliberately leaves the public description blank in the artwork index.
+// Recover the matching search excerpt only when both ID and author agree.
+// The search index stores lower-case text and caps it at 220 characters.
+pub(super) fn excerpt(id: &str, author: &str) -> Option<String> {
+    let docs = &directory()?.docs;
+    let row = docs.get(docs.binary_search_by_key(&id, |d| d.id).ok()?)?;
+    let fields = row.text.splitn(3, '\t').nth(2)?;
+    let prefix = format!("{} {} ", author.to_lowercase(), id.to_ascii_lowercase());
+    let raw = fields.strip_prefix(&prefix)?.trim();
+    if raw.is_empty() || raw.contains("://") || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let mut excerpt = raw.to_string();
+    if raw.chars().count() == 220 {
+        if let Some((head, _)) = raw.rsplit_once(' ') {
+            if head.len() > raw.len() / 2 {
+                excerpt.truncate(head.len());
+            }
+        }
+        excerpt.push('…');
+    }
+    Some(excerpt)
+}
+
 pub(super) fn prepare() {
     let _ = directory();
 }
@@ -357,6 +381,16 @@ pub(in crate::mods::api) fn find(q: &Query<'_>) -> Option<Search> {
 mod tests {
     use super::*;
     use crate::mods::api::authors::Source;
+
+    #[test]
+    fn preview_restores_public_description_only_for_matching_author() {
+        let page = super::super::lookup("modpack", "", "", 0).unwrap();
+        let example = page.hits.iter().find(|hit| hit.id == "5FFgwNNP").unwrap();
+        assert!(example.description.contains("cobblemon"));
+        assert!(excerpt("5FFgwNNP", "Other").is_none());
+        assert!(excerpt("l9m9tuPN", "FlameFire").unwrap().contains("僵尸"));
+        assert!(excerpt("1KVo5zza", "robotkoer").unwrap().contains("graphics"));
+    }
 
     fn sample() -> Query<'static> {
         Query {

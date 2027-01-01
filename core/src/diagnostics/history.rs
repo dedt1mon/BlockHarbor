@@ -88,9 +88,23 @@ fn read_events(db: &Connection, id: &str) -> Result<Vec<Event>> {
     let events = query
         .query_map(params![id, LIMIT], |row| row.get::<_, String>(0))
         .map_err(|_| DB_ERROR)?;
-    events
-        .map(|r| serde_json::from_str(&r.map_err(|_| DB_ERROR)?).map_err(|_| DB_ERROR.to_owned()))
-        .collect()
+    let mut visible = Vec::new();
+    for record in events {
+        let mut event: Event = serde_json::from_str(&record.map_err(|_| DB_ERROR)?)
+            .map_err(|_| DB_ERROR)?;
+        // 4.0.8 promoted missing Modrinth tags into launch issues. Do
+        // not mutate stored evidence or discard a mixed event's errors.
+        event.findings.retain(visible_finding);
+        if !event.findings.is_empty() {
+            visible.push(event);
+        }
+    }
+    Ok(visible)
+}
+
+fn visible_finding(finding: &Finding) -> bool {
+    finding.severity == Severity::Error
+        || !matches!(finding.id.as_str(), "catalog_game" | "catalog_loader")
 }
 
 /// Clear only the records the player actually saw. A fault that arrived
@@ -125,7 +139,58 @@ pub(crate) fn find(data: &Path, p: &Profile, key: &str) -> Result<Option<Event>>
         .transpose()
 }
 
+// One current install finding per profile, independent of the historical
+// launch records. Never clear another event or let a stale Clear remove a
+// newly detected conflict. Called only after a committed mods journal.
+pub(crate) fn installed_duplicates(data: &Path, p: &Profile, issues: &[Finding]) -> Result<()> {
+    let mut event = Event {
+        id: format!("inventory-dupes:{}", uuid::Uuid::new_v4().simple()),
+        created: now(),
+        exit_code: None,
+        game: p.version.clone(),
+        loader: p.loader.clone(),
+        stage: "install".into(),
+        sources: vec!["mods".into()],
+        findings: Vec::new(),
+    };
+    let mut used = serde_json::to_vec(&event).map_err(|_| DB_ERROR)?.len();
+    for f in issues.iter().filter(|f| f.id == "duplicate" && f.severity == Severity::Error) {
+        let mut row = f.clone();
+        row.files.truncate(32);
+        let size = serde_json::to_vec(&row).map_err(|_| DB_ERROR)?.len() + 1;
+        if used + size > 65536 {
+            break;
+        }
+        used += size;
+        event.findings.push(row);
+    }
+    let mut db = db(data)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_| DB_ERROR)?;
+    tx.execute(
+        "DELETE FROM build_errors WHERE pid=?1 AND run_key GLOB 'inventory-dupes:*'",
+        [&p.id],
+    ).map_err(|_| DB_ERROR)?;
+    if !event.findings.is_empty() {
+        insert(&tx,p,&event)?;
+    }
+    tx.commit().map_err(|_| DB_ERROR.to_owned())
+}
+
 pub(crate) fn save(data: &Path, p: &Profile, event: &Event) -> Result<()> {
+    if event.findings.is_empty() {
+        return Ok(());
+    }
+    let mut db = db(data)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| DB_ERROR)?;
+    insert(&tx, p, event)?;
+    tx.execute("DELETE FROM build_errors WHERE id IN (SELECT id FROM build_errors WHERE pid=?1 AND run_key IS NOT NULL ORDER BY created DESC,id DESC LIMIT -1 OFFSET ?2)",
+        params![p.id,LIMIT]).map_err(|_|DB_ERROR)?;
+    tx.commit().map_err(|_| DB_ERROR.to_owned())
+}
+
+fn insert(tx: &Connection, p: &Profile, event: &Event) -> Result<()> {
     let Some(top) = event.findings.first() else {
         return Ok(());
     };
@@ -133,10 +198,6 @@ pub(crate) fn save(data: &Path, p: &Profile, event: &Event) -> Result<()> {
     if json.len() > 65536 {
         return Err(DB_ERROR.into());
     }
-    let mut db = db(data)?;
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|_| DB_ERROR)?;
     tx.execute(
         "INSERT INTO build_errors(pid,created,category,title,advice,stage,evidence,run_key)
     VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(pid,run_key) DO NOTHING",
@@ -152,9 +213,7 @@ pub(crate) fn save(data: &Path, p: &Profile, event: &Event) -> Result<()> {
         ],
     )
     .map_err(|_| DB_ERROR)?;
-    tx.execute("DELETE FROM build_errors WHERE id IN (SELECT id FROM build_errors WHERE pid=?1 AND run_key IS NOT NULL ORDER BY created DESC,id DESC LIMIT -1 OFFSET ?2)",
-        params![p.id,LIMIT]).map_err(|_|DB_ERROR)?;
-    tx.commit().map_err(|_| DB_ERROR.to_owned())
+    Ok(())
 }
 
 /// Keep the highest priority findings within the existing event size cap.
@@ -176,7 +235,7 @@ pub(crate) fn mod_conflicts(
         findings: Vec::new(),
     };
     let mut used = serde_json::to_vec(&event).map_err(|_| DB_ERROR)?.len();
-    for f in findings {
+    for f in findings.iter().filter(|f| visible_finding(f)) {
         let bytes = serde_json::to_vec(f).map_err(|_| DB_ERROR)?.len() + 1;
         if used + bytes > 65536 {
             break;
@@ -240,8 +299,13 @@ fn classify(text: &str) -> Finding {
         )
     } else if has(&["tls", "защищённ", "сертификат", "ssl"]) {
         ("tls","Ошибка защищённого соединения","Проверь дату, время и доступ к сети. Повтори загрузку после восстановления соединения.","settings")
+    } else if has(&["неверный json", "неверный формат манифеста", "неверные данные файла в манифесте",
+        "повреждённый манифест", "не удалось разобрать метаданные", "некорректные метаданные"]) {
+        ("metadata", "Источник вернул некорректное описание версии",
+         "Обнови список версий и повтори загрузку. Если ошибка повторится, проверь доступность этой версии у источника.", "verify")
     } else if has(&[
         "сети",
+        "таймаут", "timed out", "dns", "не удалось подключиться",
         "сеть",
         "соединен",
         "соединён",
@@ -249,7 +313,6 @@ fn classify(text: &str) -> Finding {
         "скачать",
         "загрузки с",
         "вернул http ",
-        "неверный json",
         "загрузка прервалась",
         "загрузка файла прервалась",
         "размер ответа",
@@ -343,8 +406,19 @@ fn classify(text: &str) -> Finding {
 pub(crate) fn build_issue(text: &str) -> bool {
     !matches!(
         classify(text).id.as_str(),
-        "build.proxy" | "build.tls" | "build.account" | "build.network" | "build.storage"
+        "build.proxy" | "build.tls" | "build.account" | "build.network" | "build.storage" | "build.metadata"
     )
+}
+
+/// Keep the exact category and an actionable recovery step. Do not expose
+/// addresses, tokens, filenames or raw response bodies in the short message.
+pub(crate) fn preparation_error(text: String, stage: &str) -> String {
+    let f = worker_finding(&text, stage);
+    if matches!(f.id.as_str(), "build.metadata" | "build.network" | "build.tls" | "build.proxy") {
+        return [f.title, f.message, f.advice].into_iter()
+            .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    }
+    text
 }
 
 // Do not persist a progress label supplied by a worker or extract host names,
@@ -481,6 +555,19 @@ pub(crate) fn failure_at(
 #[cfg(test)]
 mod artifact_tests {
     use super::*;
+    #[test]
+    fn distinguish_metadata_transport_and_game() {
+        let bad = "Источник вернул неверный JSON.";
+        assert_eq!(classify(bad).id, "build.metadata");
+        assert!(!build_issue(bad));
+        assert_eq!(classify("Таймаут при запросе DNS").id, "build.network");
+        assert_eq!(classify("Ошибка TLS").id, "build.tls");
+        assert_eq!(classify("Неверный формат манифеста Java.").id, "build.metadata");
+        let detail = preparation_error(format!("{bad} https://example.invalid/?token=secret"), "");
+        assert!(detail.contains("описание версии") && !detail.contains("secret"));
+        let crash = "Minecraft завершился с кодом 1";
+        assert_eq!(preparation_error(crash.into(), ""), crash);
+    }
     #[test]
     fn loader_distinguishes_transfer_integrity_and_storage_without_leaking_text() {
         for (cause, id, marker) in [

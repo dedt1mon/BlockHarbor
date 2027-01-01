@@ -260,3 +260,34 @@ fn progress_and_http_status_survive_redaction_without_worker_text() {
     assert!(serialized.contains("среда Java"));
     assert!(!serialized.contains("Secret"));
 }
+
+#[test]
+fn missing_catalog_tags_do_not_increment_badge_or_destroy_mixed_evidence() {
+    use super::{Finding, Severity};
+    let (tmp, _manager, p) = fixture();
+    let root = tmp.path().join("BlockHarbor-4");
+    let catalog = Finding::new("catalog_game", Severity::Warning,
+        "Версия игры не заявлена", "В карточке Modrinth нет Minecraft 26.1.2.", "");
+    let failure = Finding::new("missing_dependency", Severity::Error, "Нужен мод", "Balm", "");
+    let mut event = history::Event {
+        id: "mods:catalog-only".into(),
+        created: history::now(),
+        exit_code: None,
+        game: "26.1.2".into(),
+        loader: "neoforge".into(),
+        stage: "launch".into(),
+        sources: vec!["mods".into()],
+        findings: vec![catalog],
+    };
+    history::save(&root, &p, &event).unwrap();
+    let db = profiles::open(&root).unwrap();
+    assert_eq!(history::group_count(&db, &p.id), Some(0));
+    event.id = "mods:mixed".into();
+    event.findings.push(failure.clone());
+    history::save(&root, &p, &event).unwrap();
+    assert_eq!(history::group_count(&db, &p.id), Some(1));
+    let rows = history::list(&root, &p).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].findings, [failure]);
+    assert_eq!(history::find(&root, &p, &event.id).unwrap().unwrap().findings.len(), 2);
+}

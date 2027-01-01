@@ -1,5 +1,5 @@
 //! Test-only newline JSON adapter for a native Linux/Windows integration test.
-//! Uses a temporary Development directory. The Steam observer round-trip uses a local test helper only.
+//! Uses a temporary isolated directory. The Steam observer round-trip uses a local test helper only.
 use bh_core::{
     manager::{versions, Manager},
     Result,

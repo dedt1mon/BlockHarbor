@@ -1,4 +1,5 @@
 //! Native desktop actions. The renderer cannot supply links or filesystem paths.
+mod caption;
 mod icon_schedule;
 mod install_files;
 pub(crate) mod relocation;
@@ -47,6 +48,7 @@ use windows_sys::{
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Op {
     Ready {},
+    Interactive { data: u32, controls: u32, frame: u32, turn: u32 },
     Icon {
         season: String,
         logo: Option<String>,
@@ -154,7 +156,7 @@ fn wizard() -> Option<Wizard> {
     let installed = std::fs::canonicalize(dir.join("BlockHarbor.exe")).ok()?;
     let direct = installed == std::fs::canonicalize(&current).ok()?;
     if !direct {
-        // A managed update lives in the development store rather than the installation.
+        // A managed update lives in the launcher data directory rather than the installation.
         let updates =
             PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("BlockHarbor-4/updates");
         if !current.starts_with(updates) {
@@ -212,6 +214,9 @@ pub fn perform(
 ) -> Result<Value> {
     use crate::splash;
     match op {
+        Op::Interactive { data, controls, frame, turn } => {
+            crate::startup::interactive(window, worker, [data, controls, frame, turn]);
+        }
         Op::Ready {} => {
             crate::startup::ui_ready();
             let ui = window.clone();

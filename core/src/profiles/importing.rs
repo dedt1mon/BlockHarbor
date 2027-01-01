@@ -110,7 +110,7 @@ impl<'a> Import<'a> {
         version: &str,
         loader: &str,
         pin: Option<&str>,
-    ) -> Result<String> {
+    ) -> Result<(String, String)> {
         ensure_real(&self.root)?;
         if !owned(&self.root, &self.id)? {
             return Err(DAMAGED.into());
@@ -125,7 +125,7 @@ impl<'a> Import<'a> {
         // A user can select or create another build during extraction. Keep
         // their latest choice when committing the new profile atomically.
         let current = setting(&tx, "active")?;
-        insert_profile(&tx, self.data, &self.id, name, version, loader, pin)?;
+        let name = insert_profile(&tx, self.data, &self.id, name, version, loader, pin)?;
         if let Some(selected) =
             current.filter(|id| !id.is_empty() && Some(id) != self.initial_selection.as_ref())
         {
@@ -146,7 +146,7 @@ impl<'a> Import<'a> {
         tx.commit().map_err(db_error)?;
         self.finished = true;
         let _ = fs::remove_file(dst.join(OWNER));
-        Ok(self.id.clone())
+        Ok((self.id.clone(), name))
     }
 }
 impl Drop for Import<'_> {

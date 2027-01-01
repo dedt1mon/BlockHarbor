@@ -55,7 +55,7 @@ pub fn destination(source: &Path, chosen: &Path, data: &Path) -> Result<PathBuf>
             Component::Normal(s) => {
                 let name = s.to_str().ok_or(INVALID)?;
                 if !safe_part(name)
-                    || ["blockharbor", "blockharbor-dev", "blockharbor-dev4", "blockharbor-4", "blockharbor development"]
+                    || ["blockharbor", "blockharbor-dev", "blockharbor-dev4", "blockharbor-4", "blockharbor-4-backups", "blockharbor 4", "blockharbor-development-d1", "blockharbor-development-d1-backups", "blockharbor development"]
                         .iter()
                         .any(|x| name.eq_ignore_ascii_case(x))
                     || name

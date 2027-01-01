@@ -260,7 +260,7 @@ fn map_import_is_additive_cancellable_and_save_only() {
                 ("wrap/region/r.0.0.mca", b"region"),
             ],
         );
-        for expected in ["Harbor", "Harbor (2)"] {
+        for expected in ["Harbor", "Harbor (1)", "Harbor (2)"] {
             assert_eq!(maps::import(work, &zip).unwrap()["folder"], expected);
             let dir = root.join("saves").join(expected);
             assert_eq!(fs::read(dir.join("level.dat")).unwrap(), level);
@@ -274,7 +274,12 @@ fn map_import_is_additive_cancellable_and_save_only() {
         }
         work.stop.store(true, Ordering::Release);
         assert!(maps::import(work, &zip).is_err());
-        assert_eq!(names(root).unwrap().len(), 2);
+        assert_eq!(names(root).unwrap().len(), 3);
+        let old = root.join("saves/Harbor");
+        let new = root.join("saves/Harbor (1)");
+        assert_ne!(save_id(&old).unwrap(), save_id(&new).unwrap());
+        fs::write(new.join("region/r.0.0.mca"), b"new").unwrap();
+        assert_eq!(fs::read(old.join("region/r.0.0.mca")).unwrap(), b"region");
     })
 }
 
@@ -343,18 +348,36 @@ fn remote_map_is_verified_prior_to_unpack_and_never_overwrites() {
         let size = bytes.len() as u64;
         for (n, h) in [(size + 1, hash), (size, [0; 20])] {
             assert_eq!(
-                maps::install_online(work, &zip, "Harbor", n, h).unwrap_err(),
+                maps::install_online(work, &zip, "Harbor", n, h, 123, 456).unwrap_err(),
                 "CURSE_INTEGRITY"
             );
             assert_eq!(names(root).unwrap().len(), 0);
         }
-        for folder in ["Harbor", "Harbor (2)"] {
-            let result = maps::install_online(work, &zip, "Harbor", size, hash).unwrap();
+        let online = || maps::install_online(work, &zip, "Harbor", size, hash, 123, 456);
+        let first = online().unwrap();
+        assert_eq!(first["curseProject"], 123);
+        assert_eq!(first["curseFile"], 456);
+        assert_eq!(first["mapKey"], hex::encode(sha2::Sha512::digest(&bytes)));
+        assert_eq!(online().unwrap_err(), maps::DUPLICATE);
+        assert_eq!(maps::installed_curse(work, 123).unwrap(), vec![456]);
+        assert!(maps::installed_curse(work, 124).unwrap().is_empty());
+        let rows = maps::library(work).unwrap();
+        assert_eq!(rows["worlds"][0]["mapKey"], first["mapKey"]);
+        assert_eq!(rows["worlds"][0]["curseFile"], 456);
+        for folder in ["Harbor", "Harbor (1)", "Harbor (2)"] {
+            let result = if folder == "Harbor" { first.clone() } else { maps::import(work, &zip).unwrap() };
             let dir = root.join("saves").join(folder);
             assert_eq!(result["folder"], folder);
             assert!(dir.join("level.dat").is_file());
             assert!(!dir.join("run.exe").exists());
         }
+        fs::rename(root.join("saves/Harbor"), root.join("saves/Renamed")).unwrap();
+        assert_eq!(maps::installed_curse(work, 123).unwrap(), vec![456]);
+        fs::rename(root.join("saves"), root.join("trash")).unwrap();
+        fs::create_dir_all(root.join("saves/Harbor")).unwrap();
+        fs::write(root.join("saves/Harbor/level.dat"), &level).unwrap();
+        assert!(maps::installed_curse(work, 123).unwrap().is_empty());
+        assert_eq!(online().unwrap()["folder"], "Harbor (1)");
     })
 }
 

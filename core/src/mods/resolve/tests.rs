@@ -90,6 +90,7 @@ fn installed(v: Version, enabled: bool) -> Installed {
     let suffix = if enabled { ".jar" } else { ".jar.disabled" };
     Installed {
         file: format!("{}{suffix}", v.id),
+        verified_primary: false,
         version: v,
         enabled,
     }
@@ -940,4 +941,31 @@ fn alpha_update_permission_is_bound_to_the_batch_and_jar_dependencies() {
         }
         assert!(solver(&catalog, &active).batch(&[root]).is_err());
     }
+}
+
+#[test]
+fn d8_active_copies_must_all_be_verified_and_satisfy_the_pin_without_replacement() {
+    let api = source(vec![
+        build("App", 1, vec![pin("Lib", "Lib1")]),
+        build("New", 1, vec![pin("Lib", "Lib2")]),
+    ]);
+    let mut lib = installed(build("Lib", 1, vec![]), true);
+    lib.verified_primary = true;
+    lib.version.files[0].sha512 = "a".repeat(128);
+    lib.version.files[0].size = 99;
+    let mut second = lib.clone();
+    second.file = "copy.jar".into();
+    let mut files = vec![lib, second, installed(build("Lib", 2, vec![]), false)];
+    let plan = solver(&api, &files).solve("App", "App1").unwrap();
+    assert_eq!(ids(&plan), ["App1"]);
+    assert!(plan.chosen[0].replace.is_none() && plan.chosen[0].enable.is_none());
+    assert!(solver(&api, &files).solve("New", "New1").is_err());
+    files[1].verified_primary = false;
+    assert!(solver(&api, &files).solve("App", "App1").is_err());
+    files[1].verified_primary = true;
+    files[1].version.files[0].sha512 = "b".repeat(128);
+    assert!(solver(&api, &files).solve("App", "App1").is_err());
+    files[1].version.files[0].sha512 = "a".repeat(128);
+    files[1].version.id = "Lib2".into();
+    assert!(solver(&api, &files).solve("App", "App1").is_err());
 }

@@ -23,7 +23,8 @@ FIXTURE = """async () => {
            shaderMod:'Iris', warnings:[]} : empty;
     mock.worlds = async (id,op) => {
         switch(op.action){
-            case 'installedWorlds': return {worlds:many(i=>({name:'Island '+i,folder:'Island '+i,version:'1.21.1'}))};
+            case 'installedWorlds': return {worlds:many(i=>({name:'Island '+i,folder:'Island '+i,saveId:id+'-Island '+i,version:'1.21.1'}))};
+            case 'datapackTarget': return {folder:op.world,saveId:id+'-'+op.world,locked:false};
             case 'mapCatalog': return {catalog:[],managed:false};
             case 'mapIcons': return {icons:{}};
             case 'datapacks': return files('Data ','.zip');

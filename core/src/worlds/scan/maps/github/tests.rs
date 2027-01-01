@@ -97,7 +97,7 @@ fn no_duplicate_or_change_during_install() {
     })
 }
 #[test]
-fn altered_archive_never_installs_but_repeated_installs_are_distinct() {
+fn altered_archive_and_repeat_catalog_install_are_blocked_but_manual_import_is_allowed() {
     super::super::super::tests::fixture(|work, root| {
         let source = Source {
             cache: work.data.join("cache.json"),
@@ -113,8 +113,13 @@ fn altered_archive_never_installs_but_repeated_installs_are_distinct() {
         bytes[20] ^= 1;
         atomic_write(&zip, &bytes).unwrap();
         let first = install_release(work, &source, row).unwrap();
-        let second = install_release(work, &source, row).unwrap();
-        assert_ne!(first, second);
+        assert_eq!(first["mapKey"], row.sha512);
+        std::fs::remove_file(&zip).unwrap();
+        assert_eq!(install_release(work, &source, row).unwrap_err(), super::super::DUPLICATE);
+        atomic_write(&zip, &bytes).unwrap();
+        let second = super::super::import(work, &zip).unwrap();
+        assert_eq!(second["mapKey"], row.sha512);
+        assert_ne!(first["folder"], second["folder"]);
         for id in [first, second] {
             let world = root.join("saves").join(id["folder"].as_str().unwrap());
             assert!(world.join("level.dat").is_file());

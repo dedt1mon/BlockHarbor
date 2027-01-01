@@ -462,7 +462,13 @@ impl Query<'_> {
         let remote_count = hits.len();
         let mut extra = Vec::new();
         for (p, rows) in authors {
-            let versions: Vec<_> = rows.iter().map(|r| r.details()).collect();
+            let versions: Vec<_> = rows.iter().map(|r| {
+                let mut entry = r.details();
+                if matches!(p.project_type.as_str(), "resourcepack" | "shader" | "mod" | "datapack") {
+                    entry["sha512"] = json!(r.file.sha512);
+                }
+                entry
+            }).collect();
             let wire = json!({"repo":p.repo,"versions":versions});
             let image = super::covers::asset(&p.id, &p.icon_url);
             if let Some(hit) = hits.iter_mut().find(|h| h["id"] == p.id) {

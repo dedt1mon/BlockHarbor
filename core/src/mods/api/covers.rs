@@ -168,6 +168,7 @@ impl Api {
         let Some(rows) = page["hits"].as_array_mut() else {
             return;
         };
+        super::descriptions::register(rows, "description");
         let mut pictures = vec![None; rows.len().min(32)];
         let mut missing = Vec::new();
         let mut reused = Vec::new();

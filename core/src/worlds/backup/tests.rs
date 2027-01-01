@@ -214,7 +214,9 @@ fn sqlite_failures_do_not_destroy_existing_backups() {
         let next = create(w, NAME, "after", 1).unwrap();
         assert!(path(w, &next.id).is_ok());
         assert_eq!(list(w).unwrap().len(), 2);
-        assert!(remove(w, &old.id).is_err());
+        // Pruning failed its deferred commit. Both files must still
+        // exist. User trash uses a separate, rename-only path now.
+        assert!(path(w, &old.id).is_ok());
         assert_eq!(fs::read(&file).unwrap(), payload);
         db.execute_batch("DROP TABLE pinned;").unwrap();
         let current = create(w, NAME, "after", 1).unwrap();

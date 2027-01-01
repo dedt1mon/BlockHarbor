@@ -313,7 +313,7 @@ window.BuildsClassic = (() => {
   new MutationObserver(()=>{
     if ($("#packLibrary").hidden && chosen.size) {chosen.clear();syncBatch();}
   }).observe($("#packLibrary"),{attributes:true,attributeFilter:["hidden"]});
-  action(imp,"download","Загрузить сборку");
+  action(imp,"plus","Загрузить сборку");
   function render() {
     if (page !== "builds") chosen.clear();
     else $("#newBuild").hidden = false;

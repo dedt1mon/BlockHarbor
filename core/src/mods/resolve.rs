@@ -16,6 +16,7 @@ mod tests;
 pub(super) struct Installed {
     pub file: String,
     pub enabled: bool,
+    pub verified_primary: bool,
     pub version: Version,
 }
 #[derive(Debug)]
@@ -490,6 +491,24 @@ impl<'a> Solver<'a> {
         let mut enabled = present.clone().filter(|i| i.enabled);
         let current = enabled.next();
         if let (Some(a), Some(b)) = (current, enabled.next()) {
+            // Reuse an already satisfied edge only. A matching project or
+            // release label alone cannot authorize replacing one of several
+            // copies, activating a disabled one or ignoring a conflicting pin.
+            if !manual && intent != Intent::Updates
+                && pin.is_none_or(|pin| pin == a.version.id)
+                && primary(&a.version).is_some_and(|first| {
+                    present.clone().filter(|i| i.enabled).all(|i| {
+                        i.verified_primary && i.version.id == a.version.id
+                            && eligible(&i.version, self.game, self.loader)
+                            && primary(&i.version).is_some_and(|file| {
+                                file.size == first.size
+                                    && file.sha512.eq_ignore_ascii_case(&first.sha512)
+                            })
+                    })
+                })
+            {
+                return Ok(Rc::new(a.version.clone()));
+            }
             return Err(format!("Уже включены два файла одного проекта. Отключи один из них перед установкой. Файлы «{}» и «{}».", a.file,b.file));
         }
         // Use the exact metadata chosen in this batch even if a disabled

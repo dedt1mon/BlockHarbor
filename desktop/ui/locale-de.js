@@ -1297,7 +1297,10 @@ BlockHarborLocales.register("de", {
     "Die Seitenleiste lässt sich auf Symbole reduzieren.",
     "BlockHarbor zeigt frühere Versionen in den Benachrichtigungen und empfangene Versionen im Downloadverlauf.",
     "Der Griff der Seitenleiste sitzt mittig auf der Trennlinie.",
-    "Versions-, Kategorie- und Sortiermenüs haben eine schmale Bildlaufleiste ohne Pfeile."
+    "Versions-, Kategorie- und Sortiermenüs haben eine schmale Bildlaufleiste ohne Pfeile.",
+    "BlockHarbor zeigt installierte Erweiterungsversionen auch dann an, wenn sie deaktiviert sind.",
+    "Wähle eine andere Version direkt in der Übersicht. Datenpakete werden nur in der ausgewählten Welt installiert.",
+    "Erstelle Sicherungen in der Kartenliste und stelle sie dort wieder her. Vor jeder Wiederherstellung wird die aktuelle Welt gesichert."
   ],
   "coop": {
     "testing": "Tunnel wird geprüft…",

@@ -4,13 +4,8 @@
 function createAddonCatalog(prefix, search, exit, current) {
   const part = name => document.getElementById(prefix + name);
   const dialog = part("Catalog"), field = part("Query");
-  const detail = part("Versions");
-  let trigger, primary, original, session = 0;
-  // A background install may finish while another row's version picker is open.
-  // Refresh its ordinary button, leaving the chosen version and its handler intact.
-  function base(row) {
-    return trigger?.closest("[data-project]") === row ? original : row.querySelector(".mod-options .btn");
-  }
+  let session=0;
+  const base=row=>row.querySelector(".mod-options .btn");
   // Clone a static, listener-free action group. Each result still owns
   // its own handlers, profile and destination after a filter change.
   const controls=document.createElement("div");
@@ -19,7 +14,6 @@ function createAddonCatalog(prefix, search, exit, current) {
   primaryTemplate.className="btn main";
   arrow.className="linkbtn";
   arrow.dataset.versions="";
-  arrow.setAttribute("aria-controls",detail.id);
   arrow.setAttribute("aria-expanded","false");
   arrow.append(Authors.glyph("down"));
   controls.append(primaryTemplate,arrow);
@@ -28,40 +22,7 @@ function createAddonCatalog(prefix, search, exit, current) {
     choose.setAttribute("aria-label","Выбрать версию · "+title);
     return {group,choose,install:group.firstElementChild};
   }
-  function collapse(focus = false) {
-    if (!trigger) return;
-    const origin = trigger;
-    primary.replaceWith(original);
-    trigger = primary = original = null;
-    detail.hidden = true;
-    dialog.append(detail);
-    origin.setAttribute("aria-expanded", "false");
-    if (focus) origin.focus({preventScroll: true});
-  }
-  function expand(button) {
-    const same = trigger === button;
-    collapse();
-    if (same) return false;
-    // A single action applies the selected version, including for installed projects.
-    original = base(button.closest("[data-project]"));
-    primary = original.cloneNode(false);
-    primary.classList.remove("mod-present");
-    primary.removeAttribute("title");
-    primary.textContent = "Установить";
-    primary.disabled = true;
-    original.replaceWith(primary);
-    trigger = button;
-    button.setAttribute("aria-expanded", "true");
-    button.closest("[data-project]").append(detail);
-    detail.hidden = false;
-    // A local release list arrives before the next paint. Avoid forcing
-    // layout of the old contents immediately before replacing the select.
-    if (prefix==="mod") requestAnimationFrame(()=>{
-      if (trigger===button) detail.scrollIntoView({block:"nearest"});
-    });
-    else detail.scrollIntoView({block:"nearest"});
-    return true;
-  }
+  const collapse=(focus=false)=>InlineVersions.close(focus,dialog);
   function open() {
     dialog.hidden = false;
     field.focus({preventScroll: true});
@@ -73,7 +34,7 @@ function createAddonCatalog(prefix, search, exit, current) {
   }
   async function review(run) {
     const stamp = ++session;
-    const focus = trigger || document.activeElement;
+    const focus = document.activeElement;
     collapse();
     try {
       await run();
@@ -88,10 +49,10 @@ function createAddonCatalog(prefix, search, exit, current) {
     if (event.target.type === "search" && event.target.value) return;
     event.preventDefault();
     event.stopPropagation();
-    if (trigger) collapse(true);
+    if (InlineVersions.active(dialog)) collapse(true);
     else exit();
   };
-  return {open, close, expand, collapse, review, base, actions, install: () => primary};
+  return {open, close, collapse, review, base, actions};
 }
 
 
@@ -107,6 +68,7 @@ const queueAddon = (() => {
     // Work targeting a live JVM is validated when the last window exits.
     // A map install only creates a new save and can proceed immediately.
     return submitWork(id,key,()=>LocalTransfer.run(upload,run),fields[0] !== "worldMap").finally(() => {
+      AddonInventory.reset();
       submitted.delete(key);
       // Visual packs and data packs can also have mod dependencies.
       if (["mods","visual","datapack"].includes(fields[0]) && page==="maps")
@@ -223,6 +185,17 @@ const InstalledIcons = (() => {
     }
   }
 
+  const iconReads=new Map();
+  function iconRead(item,id,kind,world,edge) {
+    const key=JSON.stringify([id,kind,world,item.file,item.sha512,edge]);
+    let read=iconReads.get(key);
+    if (!read) {
+      read=invoke("mods",{id,op:{action:"localIcon",kind,file:item.file,world,edge}})
+        .finally(()=>iconReads.delete(key));
+      iconReads.set(key,read);
+    }
+    return read;
+  }
   function mount(item, node, id, kind, world) {
     Authors.installed(item,node);
     if (!id || !item.file || !window.HarborImages) return node;
@@ -232,7 +205,7 @@ const InstalledIcons = (() => {
       if (loaded >= edge) return;
       wanted = edge;
       queue.set(node,async () => {
-        const src = await invoke("mods",{id, op:{action:"localIcon",kind,file:item.file,world,edge}});
+        const src = await iconRead(item,id,kind,world,edge);
         if (!HarborImages.isVisible(node) || edge !== wanted) return;
         if (src===null) return Authors.remoteFallback(node,item.project);
         if (typeof src !== "string" || !src.startsWith(prefix) || src.length > 2*1024*1024) return;
@@ -246,7 +219,7 @@ const InstalledIcons = (() => {
         node.classList.add("catalog-cover");
       });
       pump();
-    });
+    },true);
     watches.set(node,watch);
     return node;
   }
@@ -257,13 +230,12 @@ const InstalledIcons = (() => {
 // validates the chosen JARs and calculates dependency and compatibility results.
 const Mods = (() => {
   const {count, short} = Authors;
-  const channels = {release: "Релиз", beta: "Бета", alpha: "Альфа"};
   const request = (id, action, fields = {}) => invoke("mods", {id, op: {action, ...fields}});
   const target = p => [p.name, loaders[p.loader], "Minecraft " + p.version].join(" · ");
   let current, catalog = false, offset = 0, ticket = 0, inventorySeq = 0, timer;
   let items = [], visible = [], pending, intent, rollback;
   const picked = new Set();
-  let picker, shownVersions, shownLanguage, shownDirect;
+  let picker;
   // Rust keeps one authenticated update offer. Share its one check between
   // the inventory badge and the panel. Never keep a token in browser storage.
   let area = "installed", scanTimer, reportCache, signature;
@@ -466,7 +438,7 @@ const Mods = (() => {
       empty("");
     }
     try {
-      const read = localRequest(id, "list", {}, "Читаем файлы модов");
+      const read = next ? request(id,"list") : AddonInventory.read(id,"mods");
       if (!next?.repair && !next?.skinLoader && id && !catalog) {
         const args = {query:"",sort:"relevance",category:"",offset:0};
         Authors.preload(["mods",id,active().loader,active().version],args,()=>request(id,"search",args));
@@ -583,22 +555,25 @@ const Mods = (() => {
     return row;
   }
 
+  let retryOffset=0;
   function search(next, wait = 0) {
     Authors.leave("mods");
     picker.collapse();
     const seq = invalidate();
-    offset = next;
-    const transition = Authors.beginPage("mod",current);
+    retryOffset = offset = next;
+    const aim=active();
+    const game=aim.version, engine=aim.loader;
+    const args = {query: $("#modQuery").value.trim(), sort: $("#modOrder").value,
+        category: $("#modCategory").value, offset};
+    const transition = Authors.beginPage("mod",JSON.stringify([current,game,engine]),args);
     if (!transition.keep) $("#modResult").textContent = "Ищем совместимые моды…";
     $("#modTryAgain").hidden = true;
     const run = async () => {
-      const args = {query: $("#modQuery").value.trim(), sort: $("#modOrder").value,
-        category: $("#modCategory").value, offset};
       try {
         const id = current;
         const paint = pageResult => {
           const {hits, total, more} = pageResult;
-          if (seq !== ticket) return;
+          if (seq !== ticket || !catalog || active()?.id!==id || active().version!==game || active().loader!==engine) return;
           $("#modResult").textContent = Authors.summary(pageResult,
             "По этому запросу нет совместимых модов.");
           transition.commit();
@@ -609,11 +584,11 @@ const Mods = (() => {
           $("#modNext").disabled = !hasNext;
           $("#modPage").textContent = "Страница " + (offset / 20 + 1);
         };
-        paint(await Authors.page(["mods",id,active().loader,active().version], args,
-          () => request(id, "search", args),paint));
+        paint(await Authors.page(["mods",id,engine,game], args,
+          () => request(id, "search", args)));
       } catch (error) {
         if (seq !== ticket) return;
-        transition.fail();
+        offset = transition.fail() ?? next;
         $("#modResult").textContent = error?.message || error;
         $("#modTryAgain").hidden = false;
       }
@@ -627,22 +602,12 @@ const Mods = (() => {
     const badge = el("span", Array.from(hit.title.trim())[0]?.toUpperCase() || "•", "mod-badge");
     badge.setAttribute("aria-hidden", "true");
     const {root:info} = Authors.caption(row,hit);
-    // Only a publisher-only card pins its default. A merged card and the
-    // automatic menu choice use the same native release resolver.
-    if (hit.githubOnly) {
-      const versions = hit.publisher.versions;
-      const recommended = versions.find(v => v.kind === "release") || versions.find(v => v.kind === "beta");
-      row.dataset.authorVersion = recommended?.id || "";
-    }
-
     const {group,choose:versions,install}=picker.actions(hit.title);
     const id = current;
     const load = Authors.bind(row, index, hit, ["mods",id,active().loader,active().version],
       () => request(id, "versions", {project:hit.id}),
       () => request(id, "versions", {project:hit.id,preview:true}), () => {
-        // The shared picker lives inside the expanded row. Return it to
-        // the catalog before removing a project invalidated by live data.
-        if (row.contains($("#modVersions"))) picker.collapse();
+        InlineVersions.close(false,row);
         if (hit.publisher?.versions?.length && current===id && catalog) {
           row.replaceWith(hitRow({...hit,githubOnly:true},index));
         } else {
@@ -651,96 +616,25 @@ const Mods = (() => {
             $("#modResult").textContent = "По этому запросу нет совместимых модов.";
         }
       });
-    versions.onclick=()=>choose(hit,versions,load);
     row.append(Authors.cover(hit,badge), info, group);
+    const {version:game,loader}=active();
+    InlineVersions.bind(row,versions,load,{kind:"mod",game,loader},{
+      valid:()=>catalog && current===id && active()?.id===id && active().version===game && active().loader===loader,
+      installed:v=>Authors.installedFile(items,v,row.dataset.project),
+      onPick:()=>markInstalled(row)
+    });
     markInstalled(row,install);
     return row;
   }
   function markInstalled(row,install=picker.base(row)) {
-    const local = Authors.installedProject(items, row.dataset.project);
-    install.disabled = !!local?.enabled;
-    install.classList.toggle("mod-present", !!local?.enabled);
-    if (local) {
-      install.innerHTML = local.enabled ? ic("check") + "Установлен" : "Включить";
-      install.onclick = local.enabled ? null : () => picker.review(() => prepare("edit", {files: [local.file], mode: "enable"}));
-    } else {
-      install.textContent = "Установить";
-      install.onclick = row.dataset.authorVersion === "" ? () => row.querySelector(".linkbtn").click()
-        : () => picker.review(() => prepare("plan", {project: row.dataset.project, version: row.dataset.authorVersion || ""}));
-    }
+    InlineVersions.status(row,install,items);
+    install.onclick=()=>InlineVersions.install(row,install,v=>
+      picker.review(()=>prepare("plan",{project:row.dataset.project,version:v.id})),markInstalled);
   }
   function destination(dialog, profile) {
     const box = dialog.querySelector(".mod-destination");
     box.textContent = box.title = target(profile);
   }
-  async function choose(hit, button, load) {
-    if (!picker.expand(button)) return;
-    const dialog = $("#modVersions"), select = $("#modVersion"), hint = $("#modChannelHint");
-    const seq = invalidate();
-    const apply = picker.install();
-    $("#modVersionLabel").hidden = true;
-    hint.textContent = "Получаем список версий…";
-    try {
-      const result = await load();
-      const versions = result.versions;
-      if (seq !== ticket || dialog.hidden) return;
-      if (!versions.length) {
-        hint.textContent = "Совместимых версий нет.";
-        return;
-      }
-      // The shared select survives a collapse. Keep its native option
-      // nodes only for the exact immutable version list and locale.
-      if (shownVersions===versions && shownDirect===result.direct && shownLanguage===document.documentElement.lang) {
-        select.selectedIndex=0;
-      } else {
-        const options = versions.map(v => {
-          const label = [v.number || v.name, channels[v.kind], Authors.date(v.date)];
-          return new Option(label.filter(Boolean).join(" · "), v.id);
-        });
-        Authors.options(select, options, result.direct, "Подобрать автоматически");
-        shownVersions=versions;
-        shownDirect=result.direct;
-        shownLanguage=document.documentElement.lang;
-      }
-      $("#modVersionLabel").hidden = false;
-      apply.disabled = false;
-      select.onchange = () => {
-        const chosen = versions.find(v => v.id === select.value);
-        hint.textContent = !chosen ? ""
-          : chosen.kind === "alpha" ? "Это ранняя альфа-версия. Возможны сбои и потеря данных мира."
-          : chosen.kind === "beta" ? "Это бета-версия. Возможны ошибки." : chosen.name;
-      };
-      select.onchange();
-      select.focus();
-      apply.onclick = async () => {
-        const chosen=select.value;
-        if (seq!==ticket || dialog.hidden) return;
-        if (chosen && (result.preview || result.offline) && !result.direct) {
-          // Preserve a user's explicit pin. If it was withdrawn, refresh
-          // the choices instead of installing an unrelated "latest" file.
-          apply.disabled=true;
-          try {
-            const fresh=await load(true);
-            if (seq!==ticket || dialog.hidden || !button.isConnected) return;
-            if (!fresh.partial && !fresh.offline && !fresh.versions.some(v=>v.id===chosen)) {
-              picker.collapse();
-              return choose(hit,button,load);
-            }
-          } catch (error) {
-            if (seq===ticket && !dialog.hidden) hint.textContent=error?.message || error;
-            return;
-          } finally {
-            if (seq===ticket && !dialog.hidden) apply.disabled=false;
-          }
-        }
-        if (seq===ticket && !dialog.hidden && select.value===chosen)
-          picker.review(() => prepare("plan", {project: hit.id, version: chosen}));
-      };
-    } catch (error) {
-      if (seq === ticket && !dialog.hidden) hint.textContent = error?.message || error;
-    }
-  }
-
   function run(action, fields, stage, id = current) {
     return foreground("mods", id, stage, () => fields?.upload ? LocalTransfer.consume(fields.upload) : request(id, action, fields), token => request(id, "discard", {token}));
   }
@@ -774,6 +668,7 @@ const Mods = (() => {
         if (area === "updates") updates.open(id);
         else updates.reset();
       } else window.Classic?.inventoryCount(id,"mods",list.items.length);
+      window.Classic?.refreshCounts(id,"diagnostics");
       notify("Моды сборки обновлены" + (id === current ? "" : " · " + (model.profiles.find(p=>p.id===id)?.name || id)));
       return;
     }
@@ -956,7 +851,7 @@ const Mods = (() => {
     modSync.connect();
     $("#modManage").onclick = () => tab(false);
     $("#modBrowse").onclick = () => tab(true);
-    $("#modRetry").onclick = list;
+    $("#modRetry").onclick = ()=>{AddonInventory.reset();list();};
     $("#modImport").onclick = () => prepare("local");
     $("#modUndo").onclick = () => prepare("undo");
     $("#modFilter").oninput = () => { $("#modRows").scrollTop = 0; renderLocal(); };
@@ -967,7 +862,7 @@ const Mods = (() => {
     $("#modQuery").oninput = () => search(0);
     $("#modQuery").onkeydown = event => { if (event.key === "Enter") search(0); };
     $("#modOrder").onchange = $("#modCategory").onchange = () => search(0);
-    $("#modTryAgain").onclick = () => search(offset);
+    $("#modTryAgain").onclick = () => search(retryOffset);
     $("#modPrev").onclick = $("#modNext").onclick = event => {
       // Move focus before invalidating the list to avoid laying out an empty page.
       $("#modQuery").focus({preventScroll: true});

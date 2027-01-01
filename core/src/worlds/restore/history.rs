@@ -109,7 +109,7 @@ fn move_dir(src: &Path, dst: &Path) -> Result<()> {
     if !directory(src)? || directory(dst)? {
         return Err(INTERRUPTED.into());
     }
-    fs::rename(src,dst).map_err(|_| {
+    crate::mods::journal::move_new(src,dst).map_err(|_| {
         "Не удалось переместить папку мира. Закрой игру и приложения, которые используют её файлы.".into()
     })
 }
@@ -172,9 +172,14 @@ impl Pending {
         work.check()?;
         // No cancellation between renames. The journal and the preserved
         // directory remain available until the second move has succeeded.
+        // A game outside the launcher may have acquired the world while
+        // extraction and the safety snapshot were running.
         self.swapping = true;
         save(&root.join(BASE).join(JOURNAL), &self)?;
         if self.occupied {
+            // Do not retain an open handle inside a directory being moved
+            // on Windows. Reject a late lock immediately before the rename.
+            scan::check_idle(&active)?;
             move_dir(&active, &held)?;
         }
         move_dir(&from, &active)?;
@@ -275,7 +280,7 @@ fn complete(root: &Path, result: Result<()>) -> Result<()> {
     result
 }
 
-pub(super) fn apply(work: &Work<'_>, pack: archive::Pack) -> Result<()> {
+pub(super) fn apply(work: &Work<'_>, pack: archive::Pack, protect: bool) -> Result<()> {
     work.check()?;
     recover(work.root)?;
     let op = Pending::begin(work.root, &pack.world, None)?;
@@ -283,6 +288,22 @@ pub(super) fn apply(work: &Work<'_>, pack: archive::Pack) -> Result<()> {
     let operation = || {
         fs::create_dir(&staging).map_err(disk)?;
         pack.extract(work, &staging)?;
+        if protect {
+            // Extraction verifies every CRC and payload hash before any copy
+            // is published. Check the remaining quota on the backup volume
+            // via the usual writer; a failed backup must abort the swap.
+            if !op.occupied {
+                return Err(MISSING.into());
+            }
+            let world = &op.event.world;
+            scan::check_idle(&scan::world(work.root, world)?)?;
+            let safety = backup::create(work, world, "restore", 1)?;
+            let (_, archive) = backup::path(work, &safety.id)?;
+            if !super::matches_copy(work, &archive, &safety, safety.files, |_, _, _, _| Ok(true))? {
+                return Err(INVALID.into());
+            }
+            work.check()?;
+        }
         op.publish(work)
     };
     complete(work.root, operation())

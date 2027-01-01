@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 
 const VAULT: &str = "BlockHarbor-4-Backups";
 const BAD: &str = "Резервная копия повреждена или недоступна. Данные не заменены.";
-const DB_ERR: &str = "База BlockHarbor 4 повреждена или занята. Закрой игру и проверь файлы.";
+const DB_ERR: &str = "База BlockHarbor повреждена или занята. Закрой игру и проверь файлы.";
 const MAX: u64 = 64 * 1024 * 1024;
 const FOLDER: &str = "BlockHarbor-4";
 

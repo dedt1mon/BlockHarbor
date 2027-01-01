@@ -17,7 +17,7 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -77,9 +77,7 @@ fn conflict(items: &[Item], file: &str, skip: Option<&str>) -> Result<()> {
 
 pub(crate) struct Pending {
     linked: Linked,
-    id: String,
-    game: String,
-    loader: String,
+    profile: crate::profiles::Profile,
     kind: Kind,
     token: String,
     expires: Instant,
@@ -100,17 +98,13 @@ impl Pending {
     }
     pub(super) fn matches(&self, w: &Work<'_>, kind: Kind, token: &str) -> bool {
         self.token == token
-            && self.id == w.p.id
-            && self.game == w.p.version
-            && self.loader == w.p.loader
+            && self.profile.same_target(w.p)
             && self.kind == kind
     }
     fn new(w: &Work<'_>, kind: Kind, items: &[Item]) -> Self {
         Self {
             linked: Linked::default(),
-            id: w.p.id.clone(),
-            game: w.p.version.clone(),
-            loader: w.p.loader.clone(),
+            profile: w.p.clone(),
             kind,
             token: Uuid::new_v4().simple().to_string(),
             expires: Instant::now() + Duration::from_secs(900),
@@ -142,11 +136,7 @@ impl Pending {
     fn apply(self, w: &Work<'_>) -> Result<()> {
         let kind = self.kind;
         let plan = self;
-        if plan.id != w.p.id
-            || plan.game != w.p.version
-            || plan.loader != w.p.loader
-            || plan.expired()
-        {
+        if !plan.profile.same_target(w.p) || plan.expired() {
             return Err(EXPIRED.into());
         }
         if let Some((src, sha)) = &plan.local {
@@ -245,13 +235,6 @@ impl<'a, 'b> Builder<'a, 'b> {
             Edit::Enable if !item.enabled => {
                 let to = normalized(&file[..file.len() - ".disabled".len()])?;
                 conflict(&self.items, &to, Some(file))?;
-                if self
-                    .items
-                    .iter()
-                    .any(|other| other.enabled && other.sha512 == sha512)
-                {
-                    return Err(DUPLICATE.into());
-                }
                 let path = self.w.root.join(kind.dir()).join(file);
                 let details = inspect::zip(&path, kind, &self.w.p.version, &self.w.stop)?;
                 self.details(details, file);
@@ -367,17 +350,11 @@ pub(super) fn local(
     let stage = Stage::new(w.root)?;
     let (src, size, sha) = stage.local(w, path)?;
     b.pending.local = Some((path.to_owned(), sha.clone()));
-    if let Some(found) = b.items.iter().find(|e| e.sha512 == sha) {
-        if found.enabled {
-            return Err(DUPLICATE.into());
-        }
-        let old = found.file.clone();
-        b.change(&old, Edit::Enable, "Этот ZIP уже есть в сборке".into())?;
-    } else {
-        (w.stage)("Проверяем структуру ZIP", 0, 0);
-        b.add(src, file, sha.clone(), size, "Локальный ZIP".into(), None)?;
-        b.pending.stage = Some(stage);
-    }
+    // Local import is an explicit request for a new copy, even if the
+    // same bytes are present or disabled. Never toggle an existing ZIP.
+    (w.stage)("Проверяем структуру ZIP", 0, 0);
+    b.add(src, file, sha.clone(), size, "Локальный ZIP".into(), None)?;
+    b.pending.stage = Some(stage);
     // Minecraft's pack.mcmeta does not declare external projects. Trust
     // dependency edges only from the verified release matching these bytes.
     let mut local = [Item {
@@ -387,26 +364,18 @@ pub(super) fn local(
     let mut origin = origin::read(w.data, kind, &mut local)?.remove(&sha);
     if origin.is_none() {
         (w.stage)("Проверяем зависимости выбранного ZIP", 0, 0);
-        match w.api()?.selected_zip(&sha) {
-            Ok(found) => origin = found,
-            Err(_) => {
-                w.check()?;
-                b.info.warnings.push("Не удалось проверить зависимости выбранного ZIP. Файл будет установлен локально.".into());
-            }
+        if let Ok(api) = w.api() {
+            origin = api.selected_zip(&sha).unwrap_or_default();
         }
+        // Optional identity checks must never bypass cancellation. No
+        // dependency URL or ZIP metadata is trusted from a failed lookup.
+        w.check()?;
     }
     if let Some(v) = origin.as_ref() {
         let matched = crate::mods::api::visual::archive(kind, &w.p.version, &v.project_id, v)
             .is_some_and(|f| f.sha512 == sha && f.size == size);
-        if !matched
-            && v.dependencies
-                .iter()
-                .any(|d| d.dependency_type == "required")
-        {
-            return Err(
-                "Для этого ZIP нет совместимого выпуска с проверенными зависимостями.".into(),
-            );
-        }
+        // An unlisted target is not a reason to reject a manually chosen
+        // ZIP. Only a matching, verified release may pull online dependencies.
         if matched {
             b.pending.origins.push((sha.clone(), v.clone()));
         } else {
@@ -433,6 +402,7 @@ pub(super) fn local(
             &origin.project_id,
             &origin.id,
             installed,
+            None,
         )?;
         let index = plan
             .picks
@@ -448,7 +418,7 @@ pub(super) fn local(
         }
         b.pending.linked = linked;
         b.info.warnings.extend(plan.warnings);
-        prepare_zips(&mut b, &api, plan.picks)?;
+        prepare_zips(&mut b, &api, plan.picks, None)?;
     }
     b.publish(slot)
 }
@@ -464,7 +434,6 @@ pub(super) fn edit(
         return Err("Выбери от 1 до 1024 файлов.".into());
     }
     let mut seen = HashSet::new();
-    let mut hashes = HashSet::new();
     let mut b = Builder::new(w, kind)?;
     for target in files {
         w.check()?;
@@ -476,9 +445,6 @@ pub(super) fn edit(
                 .any(|it| it.file == target.file && it.sha512 == target.sha512)
         {
             return Err(CHANGED.into());
-        }
-        if mode == Edit::Enable && !hashes.insert(&target.sha512) {
-            return Err("Выбрано несколько копий одного ZIP.".into());
         }
         b.change(
             &target.file,
@@ -507,36 +473,15 @@ pub(super) fn catalog(
         .api()?
         .with_author(project, version, kind.project_type(), &w.p.version, None)?;
     let installed = inventory(&mut b)?;
-    let (plan, linked) = resolve_bundle(w, &api, kind.into(), project, version, installed)?;
+    let present = |sha: &str, size| b.items.iter().any(|i| {
+        !i.folder && i.size == size && i.sha512.eq_ignore_ascii_case(sha)
+    });
+    let (plan, linked) = resolve_bundle(w, &api, kind.into(), project, version, installed, Some(&present))?;
     b.pending.linked = linked;
     b.info.description = plan.description;
     b.info.warnings = plan.warnings;
     b.optional = plan.optional;
-    if plan.picks.is_empty() {
-        // A queued request can arrive after the same version was committed.
-        // Reuse the exact enabled bytes and still repair linked dependencies.
-        let root = plan
-            .selected
-            .iter()
-            .find(|v| v.project_id == project)
-            .ok_or(CHANGED)?;
-        let file =
-            crate::mods::api::visual::archive(kind, &w.p.version, project, root).ok_or(CHANGED)?;
-        let item = b
-            .items
-            .iter()
-            .find(|i| i.enabled && !i.folder && i.sha512 == file.sha512 && i.size == file.size)
-            .ok_or(CHANGED)?;
-        b.changes.push(Change {
-            action: "Оставить",
-            file: item.file.clone(),
-            reason: "Этот выпуск уже есть в сборке".into(),
-            size: item.size,
-        });
-        b.pending.origins.push((file.sha512.clone(), root.clone()));
-    } else {
-        prepare_zips(&mut b, &api, plan.picks)?;
-    }
+    prepare_zips(&mut b, &api, plan.picks, Some(project))?;
     b.publish(slot)
 }
 
@@ -557,7 +502,12 @@ fn inventory(b: &mut Builder<'_, '_>) -> Result<Vec<resolve::Installed>> {
         .collect())
 }
 
-fn prepare_zips(b: &mut Builder<'_, '_>, api: &Api, picks: Vec<resolve::Pick>) -> Result<()> {
+fn prepare_zips(
+    b: &mut Builder<'_, '_>,
+    api: &Api,
+    picks: Vec<resolve::Pick>,
+    explicit: Option<&str>,
+) -> Result<()> {
     let w = b.w;
     let kind = b.pending.kind;
     let total = picks.iter().map(|p| p.file.size).sum();
@@ -584,10 +534,15 @@ fn prepare_zips(b: &mut Builder<'_, '_>, api: &Api, picks: Vec<resolve::Pick>) -
                 }
             }
         }
+        // Reuse matching bytes only for automatically pulled dependencies.
+        let requested = explicit == Some(pick.version.project_id.as_str());
+        if requested && pick.replace.is_some() {
+            return Err(CHANGED.into());
+        }
         let already = b
             .items
             .iter()
-            .filter(|i| i.sha512 == sha)
+            .filter(|i| !requested && i.sha512 == sha)
             .max_by_key(|i| i.enabled);
         if let Some(found) = already {
             let existing = found.file.clone();
@@ -647,6 +602,7 @@ fn resolve_bundle(
     project: &str,
     version: &str,
     mut installed: Vec<resolve::Installed>,
+    catalog_present: Option<&dyn Fn(&str, u64) -> bool>,
 ) -> Result<(resolve::Plan, Linked)> {
     // Discover additional destinations lazily so single-category downloads
     // never scan unrelated directories. Re-solve with their installed versions
@@ -654,6 +610,14 @@ fn resolve_bundle(
     let mut extra: Vec<Builder<'_, '_>> = vec![];
     let mut plan = loop {
         let plan = resolve::plan(api, root, &w.p.version, project, version, &installed)?;
+        // The requested ZIP can exist under any name, including a disabled one.
+        // Local imports deliberately skip this guard and keep their unique copy.
+        if let Some(present) = catalog_present {
+            if plan.picks.iter().any(|p| p.dest == root && p.version.project_id == project
+                && present(&p.file.sha512, p.file.size)) {
+                return Err(mods::CATALOG_INSTALLED.into());
+            }
+        }
         let missing = plan.picks.iter().find_map(|p| match p.dest {
             resolve::Destination::Visual(kind)
                 if p.dest != root && !extra.iter().any(|b| b.pending.kind == kind) =>
@@ -694,7 +658,7 @@ fn resolve_bundle(
             .into_iter()
             .partition(|p| p.dest == dest);
         plan.picks = rest;
-        prepare_zips(&mut b, api, picks)?;
+        prepare_zips(&mut b, api, picks, None)?;
         linked.visuals.push(b.pending);
     }
     Ok((plan, linked))
@@ -802,7 +766,7 @@ impl Linked {
                 &installed,
                 &[],
             )?;
-            prepare_zips(&mut b, api, picks)?;
+            prepare_zips(&mut b, api, picks, None)?;
             for item in &b.changes {
                 changes.push(json!(item));
             }
@@ -831,12 +795,13 @@ impl Linked {
         Ok(out)
     }
 
-    pub(crate) fn active(w: &Work<'_>) -> Result<BTreeMap<String, String>> {
-        let mut out = BTreeMap::new();
+    // Exact pins and incompatibilities can refer to any active version.
+    pub(crate) fn active(w: &Work<'_>) -> Result<BTreeSet<(String, String)>> {
+        let mut out = BTreeSet::new();
         for kind in [Kind::Resource, Kind::Shader] {
             for (enabled, v) in Self::installed(w, kind)? {
                 if enabled {
-                    out.insert(v.project_id, v.id);
+                    out.insert((v.project_id, v.id));
                 }
             }
         }
@@ -849,6 +814,7 @@ impl Linked {
         project: &str,
         version: &str,
         installed: Vec<resolve::Installed>,
+        catalog_present: Option<&dyn Fn(&str, u64) -> bool>,
     ) -> Result<(Self, Vec<resolve::Pick>, Vec<String>)> {
         super::recover(w.root)?;
         let (plan, linked) = resolve_bundle(
@@ -858,6 +824,7 @@ impl Linked {
             project,
             version,
             installed,
+            catalog_present,
         )?;
         Ok((linked, plan.picks, plan.warnings))
     }

@@ -32,7 +32,16 @@ window.ProfileClassic = (() => {
     note.textContent = saving ? text : "";
     if (text && !saving) DownloadDock.warn(text,"nickname");
     else DownloadDock.clearAlert("nickname");
-    nick.setAttribute("aria-invalid", String(failed && !nick.validity.valid));
+    const invalid = failed && !nick.validity.valid;
+    nick.setAttribute("aria-invalid", String(invalid));
+    nick.toggleAttribute("data-field-warning", invalid);
+    if (invalid) nick.setAttribute("aria-errormessage", "importIssue");
+    else nick.removeAttribute("aria-errormessage");
+  }
+  function promptName() {
+    if (!nick.validity.valid)
+      status(nick.value ? invalidNick : "Укажи ник в профиле игрока.", true);
+    nick.focus();
   }
   function controls() {
     nick.disabled = interfaceLocked() || blocked;
@@ -142,17 +151,18 @@ window.ProfileClassic = (() => {
       if (!resetAppearance.disabled) clearAppearance();
     };
     frozenModel = !library || (running && !fitting) || !!item?.invalid || !!item?.legacy;
-    const valid = item && !item.invalid;
+    const selectable = item && !item.invalid;
+    const valid = selectable && !!item.png;
     const sameAccount=library && account === library.account;
     if (library && !sameAccount) {
       account = library.account;
       selectedModel = "classic";
     }
-    if (item || previewKey) selectedModel = valid && !item.legacy ? item.model : "classic";
+    if (item || previewKey) selectedModel = selectable && !item.legacy ? item.model : "classic";
     for (const button of shapes) {
       button.onclick = () => {
         if (locked() || frozenModel || selectedModel === button.value) return;
-        if (valid) edit(button.value);
+        if (selectable) edit(button.value);
         else {
           selectedModel = button.value;
           controls();
@@ -169,6 +179,7 @@ window.ProfileClassic = (() => {
       pick();
     };
     $("#characterEmpty").hidden = !!valid;
+    $("#characterEmpty small").textContent = item?.standard ? item.name : "Предпросмотр скина";
     preview.hidden = !valid;
     // An arm edit may allocate a new wardrobe id for the same texture.
     // Keep the camera, walking cycle and layer controls on the same canvas.
@@ -200,5 +211,5 @@ window.ProfileClassic = (() => {
     }
     controls();
   }
-  return {render, present, locked, clearPreview, get model() { return selectedModel; }};
+  return {render, present, locked, clearPreview, promptName, get model() { return selectedModel; }};
 })();

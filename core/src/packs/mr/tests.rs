@@ -315,3 +315,88 @@ fn live_fabulously_optimized_client() {
         .join("mods/BetterGrassify-1.8.8+fabric.26.3.jar")
         .is_file());
 }
+
+#[test]
+fn digest_aliases_offer_distinct_declared_mirrors_only() {
+    let first = remote("mods/one.jar", b"same");
+    let mut second = remote("mods/two.jar", b"same");
+    second["downloads"] = json!(["https://cdn.modrinth.com/data/project/file.jar", "https://cdn.modrinth.com/alt.jar"]);
+    let plan = parse_test(index(vec![first, second]), &[]).unwrap();
+    let files: Vec<_> = plan.files.values().map(|i| match i {
+        Input::Download(item) => item,
+        _ => panic!("expected two remote files"),
+    }).collect();
+    assert_eq!(mirrors_for_digest(&files), vec!["https://cdn.modrinth.com/data/project/file.jar", "https://cdn.modrinth.com/alt.jar"]);
+}
+
+#[test]
+#[ignore = "Requires local BMC2 fixtures in BH_D7_FIXTURES, HTTP is loopback-only"]
+fn d7_bmc2_controlling_originals() {
+    let controlling = "Controlling-fabric-1.20.1-12.0.2.jar";
+    let structory = "Structory_1.20.x_v1.3.5.jar";
+    let nether = "netherportalfix-fabric-1.20-13.0.2.jar";
+    verify_bmc2_file("M5BnAIQy", controlling, "test-M5BnAIQy.jar", 122777, 122778);
+    verify_bmc2_file("M5BnAIQy", structory, structory, 1286460, 1286462);
+    verify_bmc2_file("M5BnAIQy", nether, nether, 215534, 215533);
+    verify_bmc2_file("Ur9uoHH5", controlling, "test-Ur9uoHH5.jar", 122778, 122778);
+    verify_bmc2_file("Ur9uoHH5", structory, structory, 1286462, 1286462);
+}
+
+fn verify_bmc2_file(version: &str, filename: &str, fixture: &str, declared: u64, actual: u64) {
+    use crate::packs::download::tests::{harness, request};
+    let fixtures = std::path::PathBuf::from(
+        std::env::var_os("BH_D7_FIXTURES").expect("BH_D7_FIXTURES"),
+    );
+    let archive = fixtures.join(format!("{version}.mrpack"));
+    let mut ar = Archive::open(&archive).unwrap();
+    let mut plan = parse(&mut ar).unwrap();
+    let (root, net, listener) = harness();
+    let work = work(root.path());
+    let stage = root.path().join("staging");
+    let path = format!("mods/{filename}");
+    let Input::Download(file) = plan.files.get(&path).unwrap() else {
+        panic!("missing file")
+    };
+    let jar = fs::read(fixtures.join(fixture)).unwrap();
+    assert_eq!(file.file_size, declared);
+    assert_eq!(jar.len() as u64, actual);
+    assert_eq!(hex::encode(Sha512::digest(&jar)), file.hashes.sha512);
+    let version_id = if version == "M5BnAIQy" { "v1" } else { "v26.5" };
+    assert_eq!(plan.manifest.version_id, version_id);
+    assert_eq!(file.downloads.len(), 1);
+    let expected = file.downloads[0].strip_prefix("https://").unwrap().to_owned();
+    assert!(expected.starts_with("cdn.modrinth.com/") && expected.ends_with(filename));
+    plan.manifest.archive_sha512 = ar.digest(&work.stop).unwrap();
+    let net = net.with_manifest(plan.manifest);
+    let worker = std::thread::spawn(move || {
+        let mut socket = request(&listener, &expected);
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            jar.len()
+        ).unwrap();
+        socket.write_all(&jar).unwrap();
+    });
+    // Use the untouched entry, not a recreated manifest or a guessed release.
+    let result = fetch_group(&net, &work, &stage, &[file]);
+    worker.join().unwrap();
+    let cache = root.path().join("pack-cache-v1").join(&file.hashes.sha512);
+    if declared != actual {
+        let error = result.unwrap_err();
+        eprintln!("{version}, index {version_id}: {error}");
+        assert!(error.contains(&declared.to_string()) && error.contains(&actual.to_string()));
+        assert!(error.contains("SHA-512 совпал") && error.contains("другую совместимую"));
+        assert!(!stage.join(&path).exists() && !cache.exists());
+        let report = fs::read(root.path().join("pack-install-last-error.json")).unwrap();
+        let report: Value = serde_json::from_slice(&report).unwrap();
+        assert_eq!(report["expected_size"], declared);
+        assert_eq!(report["attempts"][0]["received"], actual);
+        assert_eq!(report["attempts"][0]["sha512"], file.hashes.sha512);
+    } else {
+        result.unwrap();
+        assert_eq!(fs::metadata(cache).unwrap().len(), declared);
+        let installed = fs::read(stage.join(&path)).unwrap();
+        assert_eq!(hex::encode(Sha512::digest(&installed)), file.hashes.sha512);
+        eprintln!("{version}, index {version_id}: {filename} verified {} bytes", installed.len());
+    }
+}

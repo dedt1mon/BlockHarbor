@@ -1,0 +1,137 @@
+/* The theme owns all inks, surfaces and interaction tones. Both compact
+   buttons are native .btn controls and keep the same box when pressed. */
+html[data-layout=classic] body #builds #library .build-row :is(.star,.image).btn {
+  inline-size:var(--control-compact);block-size:var(--control-compact);padding:0;
+  border:1px solid var(--control-border);margin:0;border-radius:var(--control-radius);
+  background:transparent;box-shadow:none;
+  --action-ink:var(--hover-ink,var(--primary-fill));
+}
+html[data-layout=classic] body #builds #library .build-row :is(.star,.image) svg {
+  width:17px;height:17px;stroke-width:1.8
+}
+html[data-layout=classic] body #builds #library .build-row :is(.image,.star):enabled:is(:hover,:focus-visible),
+html[data-layout=classic] body #builds #onlyFavorites:enabled:is(:hover,:focus-visible) {
+  background-color:var(--action-hover);color:var(--action-ink);border-color:var(--action-edge)
+}
+html[data-layout=classic] body #builds #onlyFavorites:is([aria-pressed=true],:hover,:focus-visible) i {color:inherit}
+html[data-layout=classic] body #builds #onlyFavorites[aria-pressed=true]:enabled:not(:hover,:active),
+html[data-layout=classic] body #builds #library .build-row .star[aria-pressed=true]:enabled:not(:hover,:active) {
+  border-color:var(--star-favorite,var(--panel-lime));
+  background-color:var(--choice-color,var(--selection-fill));
+  color:var(--choice-ink,var(--star-favorite,var(--panel-lime)));
+}
+html[data-layout=classic] body #builds #library .build-row :is(.image,.star).btn:enabled:active,
+html[data-layout=classic] body #builds #onlyFavorites:enabled:active {
+  background-color:var(--action-down);color:var(--pressed-ink,var(--action-ink))
+}
+html[data-layout=classic] #mediaAlbum .gallery-controls {
+  align-items:center;min-block-size:var(--control-compact);margin-block:0 var(--action-gap)
+}
+html[data-layout=classic] #mediaAlbum .gallery-controls .btn {
+  min-height:var(--control-compact);height:auto;padding:0 12px;line-height:1.15;gap:6px;font-size:13px
+}
+html[data-layout=classic] #mediaAlbum .gallery-controls .btn svg {width:16px;height:16px}
+html[data-layout=classic] #mediaAlbum #mediaAll {min-width:min(9.5em,100%)}
+:is(#visualCount,#mapCount,#dataCount,#modCount) {font-variant-numeric:tabular-nums}
+:is(#visualCount,#mapCount,#dataCount,#modCount):empty {display:none}
+#dataCatalog #dataRequirement {
+  color:var(--muted);font-size:.91rem;line-height:1.4;margin:0;overflow-wrap:anywhere
+}
+
+/* A content pane has one scroll owner. Only the results shrink to make
+   room for translated controls, search fields and pagination. A page
+   with insufficient room for both headers and a row falls back to the
+   main scrollport. In particular, Settings always uses its original flow. */
+html[data-layout=classic] main:not([data-single-flow]):has(
+  > #mods:not([hidden]) > #modWorkspace:not([hidden]) > #modCatalog:not([hidden]),
+  > #visual:not([hidden]) > #visualWorkspace:not([hidden]) > #visualCatalog:not([hidden]),
+  > #worlds:not([hidden]) #dataCatalog:not([hidden]),
+  > #builds:not([hidden]) #packCatalog:not([hidden]),
+  > #skins:not([hidden]), > #coop:not([hidden])
+) {
+  display:flex;flex-direction:column;
+  & > * {flex:none}
+  & :is(#mods,#modWorkspace,#visual,#visualWorkspace,#worlds,#worldList,#builds,
+      #modCatalog,#visualCatalog,#dataCatalog,#packCatalog,#coop) {
+    display:flex;flex-direction:column;min-block-size:0;flex:1 1 auto
+  }
+  & :is(.mod-fields,.mod-summary,.addon-heading,.mod-pages,.page-head,
+      #packPages,#coopHeading,.coop-forms) {flex:none}
+  & :is(#modHits,#visualHits,#dataHits,#packHits,#coopDetails,#skins) {
+    flex:1 1 0px;min-block-size:0;min-inline-size:0;overflow:auto;
+    scrollbar-gutter:stable;overscroll-behavior:contain;
+    scroll-padding-block:var(--space-2);align-content:start
+  }
+}
+#coop #coopDetails {
+  display:grid;gap:var(--card-gap);grid-template-columns:minmax(0,1fr);
+  align-content:start
+}
+#coop #coopDetails > :is(.panel,.coop-error) {margin-block:0}
+#coop #coopDetails #coopTeamRecipients {max-height:none;overflow:visible}
+html[data-layout=classic] main.map-browser > #maps:not([hidden]) {flex:1 1 auto}
+html[data-layout=classic] main.map-browser #maps #mapRows:not(:empty) {
+  min-block-size:0;flex:1 1 0px;
+  border:0;border-radius:0;background:transparent;color:var(--text);
+  scrollbar-gutter:stable;scroll-padding-block:var(--space-2);overscroll-behavior:contain
+}
+main.map-browser #maps #mapRows .map-entry {
+  border-block-start:0;border-block-end:1px solid var(--line);
+  background:transparent;color:var(--text);padding:var(--card-inset)
+}
+main.map-browser #mapRows .map-entry .map-copy p {color:var(--muted)}
+
+/* Bounded pages do not need speculative row heights. Avoid a skipped
+   subtree changing the row height after zoom, resize or a long scroll.
+   Installed artwork still loads separately from text and actions. */
+html[data-layout=classic] :is(#modCatalog,#visualCatalog,#dataCatalog,#packCatalog) :is(#modHits,#visualHits,#dataHits,#packHits) > [data-project],
+html[data-layout=classic] #maps :is(.map-catalog .map-copy,.cf-project),
+html[data-layout=classic] :is(#modRows,#visualRows,#dataRows) .mod-row {content-visibility:visible}
+
+@media (min-width:830px) and (max-width:1100px) {
+  #characterCard {grid-template-columns:minmax(160px,.38fr) minmax(0,1fr)}
+  #characterCard .character-tools {margin-inline-start:0}
+}
+@media (max-height:650px) {
+  html[data-layout=classic] main:has(> #coop:not([hidden]),> #skins:not([hidden])) {
+    --card-inset:10px;--card-gap:8px;--action-gap:6px;--heading-gap:8px;padding-block:10px
+  }
+  #characterCard #skinStage:has(#characterPreview:not([hidden])) {grid-template-rows:minmax(120px,1fr) auto}
+}
+/* Empty while reading is not an empty inventory. No extra DOM rows can be
+   mistaken for selectable files. Replace the placeholder on slow IPC. */
+html[data-layout=classic] #visualInstalled:has(#visualEmpty[hidden]) #visualRows[aria-busy=true]:empty,
+html[data-layout=classic] #modLocal:has(#modEmpty[hidden]) #modRows[aria-busy=true]:empty {
+  --pending-line:calc(var(--installed-art) + 27px);
+  min-block-size:min(calc(3 * var(--pending-line)),25vh);
+  border-radius:var(--surface-radius);
+  background:repeating-linear-gradient(180deg,var(--card) 0 calc(var(--pending-line) - 1px),
+    var(--line) calc(var(--pending-line) - 1px) var(--pending-line))
+}
+html[data-layout=classic] #visualInstalled:has(#visualEmpty[hidden]) #visualRows[aria-busy=true]:empty::before,
+html[data-layout=classic] #modLocal:has(#modEmpty[hidden]) #modRows[aria-busy=true]:empty::before {
+  content:"";display:block;inline-size:33%;margin-inline-start:calc(var(--installed-art) + 28px);
+  block-size:min(calc(3 * var(--pending-line)),25vh);opacity:.2;
+  background:repeating-linear-gradient(180deg,transparent 0 calc(var(--pending-line)/2 - 5px),
+    var(--panel-muted) calc(var(--pending-line)/2 - 5px) calc(var(--pending-line)/2 + 5px),
+    transparent calc(var(--pending-line)/2 + 5px) var(--pending-line))
+}
+
+/* The full toolbar would leave less than a usable row at this size.
+   Keep actions reachable with a single scroll surface. */
+html[data-layout=classic] body main[data-single-flow] {
+  display:block;
+  & :is(#skins,#coop,#coopDetails,#builds,#packLibrary,#mods,#modWorkspace,#modLocal,#modCatalog,
+      #visual,#visualWorkspace,#visualInstalled,#visualCatalog,#worlds,#worldList,#dataInstalled,
+      #dataCatalog,#maps,#mediaAlbum,#mediaListing,#packCatalog) {
+    flex:none;block-size:auto
+  }
+  & :is(#skins,#coopDetails,#buildListScroll,#mediaBody,#mapRows,#dataRows,#modRows,#visualRows,
+      #modHits,#dataHits,#visualHits,#packHits) {
+    flex:none;block-size:auto;overflow:visible;scrollbar-gutter:auto;contain:layout style
+  }
+}
+html[data-layout=classic] body main[data-single-flow].map-browser #maps #mapRows:not(:empty),
+html[data-layout=classic] body main[data-single-flow] :is(#modRows,#visualRows,#mapRows,#dataRows):not(:empty) {
+  overflow:visible;contain:layout style;min-block-size:0;flex:none
+}

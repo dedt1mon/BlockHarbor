@@ -55,7 +55,10 @@ impl Index {
         if name.strip_prefix(b"h/")? != id.as_bytes() {
             return None;
         }
-        let hit: Hit = serde_json::from_slice(data).ok()?;
+        let mut hit: Hit = serde_json::from_slice(data).ok()?;
+        if hit.description.is_empty() {
+            hit.description = filters::excerpt(id, &hit.author).unwrap_or_default();
+        }
         (hit.id == id).then_some(hit)
     }
 }

@@ -50,7 +50,6 @@
 .pack-body { overflow: auto; overscroll-behavior: contain; }
 .pack-body > label:first-child { margin-top: 14px; }
 .pack-body > :last-child { margin-bottom: 5px; }
-#packVersionTitle { max-height: 18vh; overflow-y: auto; }
 .pack-dialog p { color: var(--panel-muted); user-select: text; }
 .pack-dialog .manual { margin-top: 6px; }
 .pack-dialog .pack-warning, .pack-dialog ul { font-size: .89rem; color: var(--panel-warning-text); }
@@ -65,8 +64,6 @@
   border: 1px solid var(--line); border-radius: var(--control-radius); user-select: text;
 }
 .pack-summary p { margin: 4px 0 0; font-size: .91rem; }
-#packVersionLabel { margin-top: 18px; }
-#packVersion { text-overflow: ellipsis; }
 #packNameHint { font-size: .86rem; margin-block: 5px 0; }
 #packNameHint:empty { display: none; }
 @media (max-width: 995px) {
@@ -96,7 +93,7 @@
   .pack-dialog .manual { margin: 1px 0; }
 }
 
-/* Per-card versions use a nonmodal popover, including in compact windows. */
+/* Persistent version trigger in the card footer. */
 #packHits .pack-head > div {flex:1}
 #packHits .pack-head > div > span:last-child {
   display:inline-flex; align-items:center; gap:4px; font-size:.8rem; color:var(--panel-muted);
@@ -110,16 +107,16 @@
   display:block;min-width:0;overflow:hidden;color:inherit;container-type:inline-size;
 }
 #packHits .pack-version .pack-choice-track {flex:1;text-align:start;color:var(--panel-text)}
-#packHits .pack-choice-track bdi {
+#packHits .pack-choice-track > span {
   display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   --pack-shift:min(0px,100cqi - 100%);
 }
-#packHits .pack-choice-track:dir(rtl) bdi {--pack-shift:max(0px,100% - 100cqi)}
-#packHits button:is(:hover,:focus-visible) .pack-choice-track bdi {
+#packHits .pack-choice-track:dir(rtl) > span {--pack-shift:max(0px,100% - 100cqi)}
+#packHits button:is(:hover,:focus-visible) .pack-choice-track > span {
   width:max-content;overflow:visible;transform:translateX(var(--pack-shift));
 }
 @media (prefers-reduced-motion:no-preference) {
-  html:not(.reduce-fx) #packHits button:is(:hover,:focus-visible) .pack-choice-track bdi {
+  html:not(.reduce-fx) #packHits button:is(:hover,:focus-visible) .pack-choice-track > span {
     animation:pack-label-pan 5s ease-in-out infinite alternate;
   }
 }
@@ -131,28 +128,7 @@
 #packHits .pack-version[aria-expanded=true] svg {transform:rotate(180deg)}
 @media (prefers-reduced-motion:reduce) { #packHits .pack-version svg {transition:none} }
 #packHits .pack-version[aria-expanded=true] svg {color:var(--panel-lime)}
-#packHits .pack-status {color:var(--panel-muted);overflow-wrap:anywhere}
-#packHits .pack-status:empty {display:none}
-.pack-choices {
-  position:fixed;inset:auto;margin:0;padding:0 4px;box-sizing:border-box;border-radius:var(--surface-radius);
-  background:var(--card);color:var(--panel-text);border:1px solid var(--control-border);
-  overflow:hidden auto;overscroll-behavior:contain;box-shadow:0 8px 22px #0005;
-  scrollbar-gutter:auto;scroll-snap-type:y mandatory;
-}
-.pack-choice-group {
-  content-visibility:auto;
-  contain-intrinsic-block-size:calc(16 * var(--pack-row));
-}
-.pack-choices button,.pack-choices > span {
-  display:block;width:100%;background:transparent;color:inherit;text-align:start;font:inherit;
-  font-size:.9rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  box-sizing:border-box;height:var(--pack-row);scroll-snap-align:start;
-  border:none;border-radius:var(--control-radius);padding:0 8px;
-}
-.pack-choices button {cursor:pointer;outline:none}
 #packHits .pack-version:focus-visible {outline:none;border-color:var(--panel-lime)}
-.pack-choices button:hover,.pack-choices button:focus-visible {background:var(--selection-fill)}
-.pack-choices button[aria-selected=true] {color:var(--panel-lime);background:var(--selection-fill)}
 #packCatalog .mod-fields select {min-width:0;text-overflow:ellipsis;flex:0 1 152px}
 @media (max-width:1000px) {#packCatalog .mod-fields select {flex:1 1 125px}}
 @media (max-width:625px) {#packCatalog .mod-fields select {flex:1 1 140px}}

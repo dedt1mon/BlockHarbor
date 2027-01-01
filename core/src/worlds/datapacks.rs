@@ -36,6 +36,8 @@ const MANY: &str = "Слишком много объектов в папке д�
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(super) struct Plan {
+    #[serde(rename = "saveId", skip_serializing_if = "Option::is_none")]
+    pub save_id: Option<String>,
     pub file: String,
     pub bytes: u64,
     pub description: String,
@@ -44,6 +46,8 @@ pub(super) struct Plan {
     pub warnings: Vec<String>,
     #[serde(skip)]
     pub dest: PathBuf,
+    #[serde(skip)]
+    manual_copy: bool,
 }
 
 #[derive(Debug, Serialize, Default)]
@@ -58,6 +62,8 @@ pub(super) struct Item {
     pub icon: Option<String>,
     pub project: Option<String>,
     pub version: Option<String>,
+    #[serde(rename = "versionId")]
+    pub version_id: Option<String>,
 }
 
 fn global(root: &Path) -> PathBuf {
@@ -98,6 +104,22 @@ fn target(work: &Work<'_>, world: Option<&str>, idle: bool) -> Result<PathBuf> {
     };
     directory(&path)?;
     Ok(path)
+}
+
+// Revalidate just the selected directory, without decoding level data,
+// reading archives or rescanning every save on each focus/monitor tick.
+pub(super) fn availability(work: &Work<'_>, world: &str) -> Result<serde_json::Value> {
+    let dir = target(work, Some(world), false)?;
+    let save = dir.parent().ok_or(FOLDER)?;
+    Ok(serde_json::json!({
+        "folder": world, "saveId": scan::save_id(save)?,
+        "locked": scan::check_idle(save).is_err()
+    }))
+}
+
+pub(super) fn available(work: &Work<'_>, world: &str) -> Result<String> {
+    let dir = target(work, Some(world), true)?;
+    scan::save_id(dir.parent().ok_or(FOLDER)?)
 }
 
 fn regular(path: &Path) -> Result<u64> {
@@ -260,8 +282,7 @@ fn no_conflict(
     work: &Work<'_>,
     dir: &Path,
     filename: &str,
-    sha512: &str,
-    bytes: u64,
+    unique_content: Option<(&str, u64)>,
 ) -> Result<()> {
     if !directory(dir)? {
         return Ok(());
@@ -285,6 +306,9 @@ fn no_conflict(
         if linked(&m) {
             return Err(UNSAFE.into());
         }
+        let Some((sha512, bytes)) = unique_content else {
+            continue;
+        };
         if m.is_file()
             && m.len() == bytes
             && digest(work, &path, m.len(), std::io::sink())? == sha512
@@ -314,29 +338,20 @@ pub(super) fn check_global(work: &Work<'_>, dest: &Path, sha512: &str, size: u64
     if global(work.root).join(file) != dest {
         return Err(CHANGED.into());
     }
-    no_conflict(work, &global(work.root), file, sha512, size)?;
+    no_conflict(work, &global(work.root), file, Some((sha512, size)))?;
     each_world(work, |dir| {
-        no_conflict(work, &dir.join("datapacks"), file, sha512, size)
+        no_conflict(work, &dir.join("datapacks"), file, Some((sha512, size)))
     })
 }
 
 fn conflicts(work: &Work<'_>, world: Option<&str>, plan: &Plan) -> Result<()> {
     if let Some(name) = world {
         let dir = scan::world(work.root, name)?;
-        no_conflict(
-            work,
-            &global(work.root),
-            &plan.file,
-            &plan.sha512,
-            plan.bytes,
-        )?;
-        no_conflict(
-            work,
-            &dir.join("datapacks"),
-            &plan.file,
-            &plan.sha512,
-            plan.bytes,
-        )
+        // The filename, world identity and no-clobber publication are
+        // mandatory even when the user wants another byte-identical ZIP.
+        let unique = (!plan.manual_copy).then_some((plan.sha512.as_str(), plan.bytes));
+        no_conflict(work, &global(work.root), &plan.file, unique)?;
+        no_conflict(work, &dir.join("datapacks"), &plan.file, unique)
     } else {
         check_global(work, &plan.dest, &plan.sha512, plan.bytes)
     }
@@ -355,6 +370,7 @@ pub(super) fn preview_scoped(
     reserved: &[String],
 ) -> Result<Plan> {
     let dir = target(work, world, world.is_some())?;
+    let save_id = world.map(|_| scan::save_id(dir.parent().ok_or(FOLDER)?)).transpose()?;
     if world.is_none() && (work.p.version != "1.21.1" || work.p.loader != "neoforge") {
         return Err(
             "Для всех миров доступна установка на NeoForge 1.21.1. Выбери отдельный мир.".into(),
@@ -393,6 +409,9 @@ pub(super) fn preview_scoped(
         warnings.push("Датапак меняет генерацию или измерения. Старые чанки сохранятся, а после удаления пакета мир может не загрузиться. Сохрани резервную копию.".into());
     }
     let plan = Plan {
+        // A dependency plan always reserves at least the primary filename.
+        manual_copy: world.is_some() && reserved.is_empty(),
+        save_id,
         dest: dir.join(&file),
         file,
         bytes,
@@ -529,6 +548,7 @@ pub(super) fn list(work: &Work<'_>, world: Option<&str>) -> Result<Vec<Item>> {
         if !row.sha512.is_empty() {
             if let Some((project, version)) = origins.as_ref().and_then(|db| db.get(&row.sha512)) {
                 row.project = Some(project);
+                row.version_id = Some(version.clone());
                 row.version = Some(version);
             }
         }
@@ -541,12 +561,19 @@ pub(super) fn list(work: &Work<'_>, world: Option<&str>) -> Result<Vec<Item>> {
 
 pub(super) fn install(work: &Work<'_>, world: &str, source: &Path, plan: &Plan) -> Result<()> {
     let dir = target(work, Some(world), true)?;
-    if !safe_part(&plan.file) || dir.join(&plan.file) != plan.dest {
+    let save = dir.parent().ok_or(FOLDER)?;
+    let _idle = scan::hold_idle(save)?;
+    if !safe_part(&plan.file) || dir.join(&plan.file) != plan.dest
+        || Some(scan::save_id(save)?) != plan.save_id
+    {
         return Err(CHANGED.into());
     }
     conflicts(work, Some(world), plan)?;
     ensure_real(&dir)?;
-    fs::create_dir_all(&dir).map_err(disk)?;
+    // Never recreate a vanished save or its parents.
+    if !directory(&dir)? {
+        fs::create_dir(&dir).map_err(disk)?;
+    }
     ensure_real(&dir)?;
     let mut temp = tempfile::Builder::new()
         .prefix(".bh-pack-")
@@ -562,6 +589,9 @@ pub(super) fn install(work: &Work<'_>, world: &str, source: &Path, plan: &Plan) 
     conflicts(work, Some(world), plan)?;
     ensure_real(&plan.dest)?;
     work.check()?;
+    if Some(scan::save_id(save)?) != plan.save_id {
+        return Err(CHANGED.into());
+    }
     temp.persist_noclobber(&plan.dest).map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists {
             CONFLICT.to_owned()

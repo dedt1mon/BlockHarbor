@@ -150,7 +150,7 @@ fn preview_install_list_and_trash_are_scoped() {
         install(w, SECOND, src, &other).unwrap();
         let alias = w.data.join("new.zip");
         fs::copy(src, &alias).unwrap();
-        assert!(preview(w, one, &alias).is_err());
+        assert_eq!(preview(w, one, &alias).unwrap().file, "new.zip");
         assert!(preview(w, None, &alias).is_err());
         assert!(remove(w, one, "../x.zip", &plan.sha512).is_err());
         assert!(remove(w, one, "снег.zip", &plan.sha512).is_err());
@@ -195,7 +195,8 @@ fn global_rechecks_all_worlds_and_refuses_duplicate_disabled_or_busy() {
         fs::create_dir_all(global(w.root)).unwrap();
         fs::copy(src, &p.dest).unwrap();
         assert_eq!(list(w, None).unwrap().len(), 1);
-        assert!(preview(w, Some(NAME), src).is_err());
+        assert_eq!(preview(w, Some(NAME), src).unwrap().file, "Снег (1).zip");
+        assert!(preview_scoped(w, Some(NAME), src, &["root.zip".into()]).is_err());
         remove(w, None, &p.file, &p.sha512).unwrap();
         assert!(!p.dest.exists());
     });
@@ -307,14 +308,14 @@ fn sibling_datapacks_reserve_names_against_disabled_and_global_files() {
         archive_file(&dep, &[("pack.mcmeta", META), (DATA, "{\"different\":1}")]);
         let first = preview(w, world, main).unwrap();
         let second = preview_scoped(w, world, &dep, std::slice::from_ref(&first.file)).unwrap();
-        assert_eq!(first.file, "Снег (3).zip");
-        assert_eq!(second.file, "Снег (4).zip");
+        assert_eq!(first.file, "Снег (1).zip");
+        assert_eq!(second.file, "Снег (3).zip");
         install(w, NAME, &dep, &second).unwrap();
         install(w, NAME, main, &first).unwrap();
         assert_eq!(fs::read(&global).unwrap(), b"shared");
         assert_eq!(fs::read(&disabled).unwrap(), b"disabled");
         assert_eq!(fs::read(first.dest).unwrap(), fs::read(main).unwrap());
         assert_eq!(fs::read(second.dest).unwrap(), fs::read(dep).unwrap());
-        assert!(preview(w, world, main).is_err());
+        assert_eq!(preview(w, world, main).unwrap().file, "Снег (4).zip");
     });
 }

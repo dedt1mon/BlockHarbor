@@ -4,6 +4,7 @@ pub(crate) mod authors;
 mod cache;
 pub(super) mod compatible;
 mod covers;
+pub(crate) mod descriptions;
 pub(crate) mod datapacks;
 #[cfg(test)]
 pub(crate) mod fixture;
@@ -42,6 +43,7 @@ const MAX_FILE: u64 = 256 * 1024 * 1024;
 const MAX_JSON: usize = 12 * 1024 * 1024;
 const FILE_ERROR: &str = "Размер или SHA-512 мода не совпадает с данными Modrinth.";
 const MAX_FALLBACK: usize = 64;
+const LOCAL_LOOKUP_BUDGET: Duration = Duration::from_secs(3);
 const FALLBACK_LIMIT:&str="Сеть не разрешает пакетные запросы Modrinth. Проверить за один раз можно до 64 файлов по отдельности. Проверь настройки сети и повтори попытку.";
 
 fn fallback_deadline(count: usize) -> Result<Instant> {
@@ -510,6 +512,19 @@ impl Api {
         Ok((versions, offline))
     }
 
+    // A network miss for an unknown hash must not erase a local hit
+    // in the same batch. Recheck the full file digest before reuse.
+    pub(super) fn cached_identities(&self, hashes: &[String]) -> HashMap<String, Version> {
+        hashes.iter().filter_map(|sha| {
+            if !hash_ok(sha) {
+                return None;
+            }
+            let (row, _) = self.cache.read::<Option<Version>>(sha, META_TTL)?;
+            let v = row.filter(|v| v.files.iter().any(|f| f.sha512 == *sha))?;
+            Some((sha.clone(), v))
+        }).collect()
+    }
+
     /// The batch endpoint receives SHA-512 only, never paths or file names.
     pub(crate) fn hashes(&self, hashes: &[String]) -> Result<HashMap<String, Version>> {
         self.http.check()?;
@@ -531,16 +546,20 @@ impl Api {
                 missing.push(hash)
             }
         }
+        // Manual imports need only an optional identity lookup. Bound the
+        // whole operation, including proxies which require individual GETs,
+        // instead of granting a new timeout for every file in an archive.
+        let until = self.http.browsing.then(|| Instant::now() + LOCAL_LOOKUP_BUDGET);
         for batch in missing.chunks(100) {
             let body = json!({"hashes":batch, "algorithm":"sha512"}).to_string();
             let endpoint = endpoint("version_files");
             let mut answer = match self
                 .http
-                .json::<HashMap<String, Version>>(&endpoint, Some(&body))
+                .json_until::<HashMap<String, Version>>(&endpoint, Some(&body), until)
             {
                 Ok(map) => map,
                 // Use a bounded fallback when a proxy disallows POST.
-                Err(Problem::Status(403 | 405 | 501)) => self.single_hashes(batch)?,
+                Err(Problem::Status(403 | 405 | 501)) => self.single_hashes(batch, until)?,
                 Err(err) => return Err(err.message()),
             };
             let mut rows = Vec::new();
@@ -563,8 +582,9 @@ impl Api {
         }
         Ok(found)
     }
-    fn single_hashes(&self, batch: &[String]) -> Result<HashMap<String, Version>> {
-        let deadline = fallback_deadline(batch.len())?;
+    fn single_hashes(&self, batch: &[String], until: Option<Instant>) -> Result<HashMap<String, Version>> {
+        let limit = fallback_deadline(batch.len())?;
+        let deadline = until.unwrap_or(limit).min(limit);
         let mut answer = HashMap::new();
         for hash in batch {
             let mut url = endpoint(&format!("version_file/{hash}"));

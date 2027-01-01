@@ -37,6 +37,8 @@ pub(super) struct Item {
     pub github: bool,
     pub project: Option<String>,
     pub version: Option<String>,
+    #[serde(rename = "versionId")]
+    pub version_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

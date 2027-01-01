@@ -463,6 +463,7 @@ fn release_redirect(from: &Url, to: &Url) -> bool {
         && to.path().starts_with("/github-production-release-asset")
 }
 fn install_release(work: &Work<'_>, source: &Source, m: &Entry) -> Result<Value> {
+    super::ensure_new(work, &m.sha512)?;
     (work.stage)("Скачиваем карту", 0, m.size);
     let temp;
     let path = if m.sha512 == starter().sha512 && source.preview.is_none() {
@@ -532,6 +533,7 @@ pub(in crate::worlds) fn install_selected(work: &Work<'_>, name: &str, key: &str
         }
         // Until the first public release, use the exact pinned author's file.
         // Verify the bytes again on the file handle used for extraction.
+        super::ensure_new(work, &m.sha512)?;
         let pinned = m.pin().ok_or(STALE)?;
         (work.stage)("Скачиваем карту", 0, m.size);
         let file = pinned.fetch(work)?;

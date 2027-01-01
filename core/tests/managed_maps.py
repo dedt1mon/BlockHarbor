@@ -46,7 +46,7 @@ def adapter(origin):
                           encoding="utf-8", stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
         try:
             data = Path(json.loads(p.stdout.readline()))
-            assert data.name == "BlockHarbor-Dev4"
+            assert data.name == "BlockHarbor-4"
 
             def call(name, **args):
                 print(json.dumps(dict(command=name, args=args)), file=p.stdin, flush=True)
@@ -78,18 +78,20 @@ def verify(origin):
         assert "Ok" in files, files
         chosen = next(f for f in files["Ok"]["items"] if f["id"] == FILE)
         assert chosen["allowed"] and chosen["compatible"] and GAME in chosen["versions"]
-        targets = set()
-        for ident in (0, FILE):
-            added = maps("installCurse", project=PROJECT, file=ident)
-            assert "Ok" in added, added
-            path = saves/added["Ok"]["folder"]
-            assert path not in targets
-            targets.add(path)
-            assert (path/"level.dat").is_file() and (path/"region/r.0.0.mca").is_file()
-            assert not (path/"session.lock").exists()
-        assert targets == set(saves.iterdir())
+        added = maps("installCurse", project=PROJECT, file=0)
+        assert "Ok" in added, added
+        path = saves/added["Ok"]["folder"]
+        assert (path/"level.dat").is_file() and (path/"region/r.0.0.mca").is_file()
+        assert not (path/"session.lock").exists()
+        item = maps("installedWorlds")["Ok"]["worlds"][0]
+        assert item["curseProject"] == PROJECT and item["curseFile"] == FILE
+        assert item["mapKey"] == hashlib.sha512(archive()).hexdigest()
+        for ident in (FILE, 0):
+            result = maps("installCurse", project=PROJECT, file=ident)
+            assert result == {"Err": "Эта версия карты уже установлена."}, result
+        assert {path} == set(saves.iterdir())
         assert "catalog" in maps("maps")["Ok"]
-    print("PASS managed readiness, search, releases, latest + explicit ZIP, distinct saves, bundled maps")
+    print("PASS managed readiness, search, releases, exact file identity, blocked repeat ZIP, bundled maps")
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -130,6 +132,7 @@ class Fixture(BaseHTTPRequestHandler):
         else:
             assert self.path == "/v1/maps/download"
             assert data.pop("project") == PROJECT
+            self.server.downloads += 1
             fid = data["file"]
             if fid == FILE+1:
                 self.send({"error": "CURSE_RESTRICTED"}, 403)
@@ -147,11 +150,13 @@ class Fixture(BaseHTTPRequestHandler):
 
 def self_test():
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        server.downloads = 0
         server.mismatch = False
         origin = f"http://127.0.0.1:{server.server_port}"
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             verify(origin)
+            assert server.downloads == 1, server.downloads
             server.mismatch = True
             with adapter(origin) as (maps, saves):
                 for ident, error in [(FILE, "CURSE_INTEGRITY"), (FILE+1, "CURSE_RESTRICTED"),

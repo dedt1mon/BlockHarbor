@@ -1,5 +1,76 @@
 "use strict";
 
+// Only inventories are shared. A cached row never authorizes a write.
+// Worlds and datapacks share the list of saves, never a selected destination.
+const AddonInventory=(()=>{
+  const cache=new Map();
+  let context, timer, generation=0, workers=0, queue=[];
+  function reset() {
+    context=null;
+    generation++;
+    clearTimeout(timer);
+    queue=[];
+    cache.clear();
+  }
+  function signature(profile) {
+    return JSON.stringify([profile?.id,profile?.loader,profile?.version,document.documentElement.lang]);
+  }
+  function fetchList(id,kind) {
+    if (kind==="worlds") return invoke("worlds",{id,op:{action:"installedWorlds"}});
+    if (kind==="mods") return invoke("mods",{id,op:{action:"list"}});
+    return invoke("visual",{id,op:{kind,action:"list"}});
+  }
+  function valid(token) {
+    return token===generation && !document.hidden && context===signature(active()) &&
+      ["mods","visual","worlds","maps"].includes(page) && !interfaceLocked();
+  }
+  function pump() {
+    while (workers<2 && queue.length) {
+      const [token,id,kind]=queue.shift();
+      if (!valid(token) || cached(kind)) continue;
+      workers++;
+      read(id,kind,true).catch(()=>{}).finally(()=>{workers--;pump();});
+    }
+  }
+  function cached(kind) {
+    const entry=cache.get(kind);
+    return entry && performance.now()<entry.until && entry.promise;
+  }
+  function read(id,kind,speculative=false) {
+    const profile=active();
+    if (id!==profile?.id || interfaceLocked() || document.hidden) return fetchList(id,kind);
+    const scope=signature(profile);
+    if (scope!==context) {reset();context=scope;}
+    if (!speculative) {
+      const token=generation;
+      clearTimeout(timer);
+      // Run only inside the add-ons workspace, after the user's request.
+      const types=profile.loader==="vanilla"?["resource","worlds"]:["mods","shader","resource","worlds"];
+      const distance=k=>Math.abs(types.indexOf(k)-types.indexOf(kind));
+      timer=setTimeout(()=>{
+        if (!valid(token)) return;
+        queue=types.filter(k=>k!==kind).sort((a,b)=>distance(a)-distance(b)).map(k=>[token,id,k]);
+        pump();
+        Authors.prepareText(profile,kind,()=>valid(token));
+      },24);
+    }
+    const known=cached(kind);
+    if (known) return known;
+    const entry={promise:fetchList(id,kind),until:Infinity};
+    cache.set(kind,entry);
+    const drop=()=>{if (cache.get(kind)===entry) cache.delete(kind);};
+    entry.promise.then(value=>{
+      if (!Array.isArray(value?.[kind==="worlds"?"worlds":"items"])) return drop();
+      entry.until=performance.now()+12000;
+    },drop);
+    return entry.promise;
+  }
+  window.addEventListener("blur",reset);
+  window.addEventListener("bhLanguage",reset);
+  document.addEventListener("visibilitychange",reset);
+  return {read,reset};
+})();
+
 // Start each read immediately. Only slow requests get a visible status.
 // Callers check their current tab and generation before painting it.
 async function readInventory(request, onSlow) {
@@ -12,7 +83,7 @@ async function readInventory(request, onSlow) {
 // sets of profile IDs or filenames, so scrolling never changes the launch target.
 window.PickRows = (() => {
   const bindings = new WeakMap();
-  const interactive = 'button:not(.media-frame),a,input,select,textarea,label,summary,[role="switch"],[contenteditable="true"]';
+  const interactive = '.world-copies,button:not(.media-frame),a,input,select,textarea,label,summary,[role="switch"],[contenteditable="true"]';
   function mark(row, picked, enabled=true) {
     if (!row.classList.contains("pick-row")) {
       row.classList.add("pick-row");
@@ -98,7 +169,7 @@ window.PickRows = (() => {
           !eligible(first) || down.target.closest(interactive)) return;
       const id=down.pointerId, list=items(), start=list.indexOf(first);
       if (start<0) return;
-      const scroller=root.closest(".inventory-scroll, main") || document.scrollingElement;
+      const scroller=root.closest("main[data-single-flow]") || root.closest(".inventory-scroll, main") || document.scrollingElement;
       const stop=new AbortController(), flags={capture:true,signal:stop.signal};
       const original=list.map(row=>config().selected(row));
       const value=!original[start], initialScroll=scroller.scrollTop;
@@ -183,4 +254,59 @@ window.PickRows = (() => {
     },true);
   }
   return {bind,mark,all};
+})();
+
+// Keep the active list usable at large text sizes and on very short windows.
+// This measurement depends on the controls above/below the list, never on
+// its row count. A fallback therefore cannot oscillate with its own height.
+(() => {
+  const main=document.querySelector("main");
+  let lists=[],footers=[];
+  let frame=0;
+  function fit() {
+    frame=0;
+    const root=lists.find(node=>node.isConnected && !node.closest("[hidden]") && node.getClientRects().length);
+    let flow=false;
+    if (root) {
+      const css=getComputedStyle(main);
+      const top=root.getBoundingClientRect().top-main.getBoundingClientRect().top+main.scrollTop;
+      let room=main.clientHeight-parseFloat(css.paddingBottom)-top;
+      for(const pager of footers) {
+        if (!pager.offsetHeight) continue;
+        const style=getComputedStyle(pager);
+        room-=pager.offsetHeight+parseFloat(style.marginTop)+parseFloat(style.marginBottom)
+          +(parseFloat(getComputedStyle(pager.parentElement).rowGap)||0);
+      }
+      const local=root.matches(".inventory-scroll") && !root.closest(".map-browser");
+      // Reserve a whole five-row list and the card insets. A pack also
+      // keeps its header. Never base this on whether a list is open.
+      const versionRail=root.matches("#modHits,#visualHits,#dataHits,#cfFilters:not([hidden]) ~ #mapRows");
+      flow=room<(local ? 36 : versionRail ? 114 : root.id==="packHits" ? 262 : 80);
+    }
+    if (flow!==main.hasAttribute("data-single-flow")) {
+      main.toggleAttribute("data-single-flow",flow);
+      if (!flow) main.scrollTop=0;
+    }
+  }
+  function schedule() {
+    if (!frame && !document.hidden) frame=requestAnimationFrame(fit);
+  }
+  const changes=new ResizeObserver(schedule);
+  function mount() {
+    // The release bundle creates add-on, pack and media descendants on
+    // first use. Subscribe only to panel mounting, not every row change.
+    lists=[...main.querySelectorAll(
+      "#skins,#coopDetails,#modHits,#visualHits,#dataHits,#packHits,#mapRows,#dataRows,#visualRows,#modRows,#mediaBody,#buildListScroll")];
+    footers=main.querySelectorAll("#packPages,#visualPages,#modPages,#dataPages,#cfPager,#mediaPages,#mapUndo");
+    for (const list of lists) window.HarborImages?.observePane(list);
+    for (const target of [main,...lists,...footers,...main.querySelectorAll(
+        "#contents,#identity,.coop-forms,.addon-heading,.mod-fields,.mod-summary,.addon-batch,.gallery-controls,#mapTools,#dataRequirement")])
+      changes.observe(target);
+  }
+  const panels=new MutationObserver(mount);
+  for (const panel of main.querySelectorAll("#mods,#visual,#worlds,#maps,#packCatalog,#mediaAlbum,#coop"))
+    panels.observe(panel,{childList:true});
+  mount();
+  document.addEventListener("visibilitychange",schedule);
+  window.addEventListener("harbor-pixel-ratio",schedule);
 })();

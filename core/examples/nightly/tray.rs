@@ -153,7 +153,7 @@ mod native {
             return Err(QUERY);
         }
         let &[app] = windows.apps.as_slice() else {
-            return Err("Нужно одно открытое приложение BlockHarbor 4.");
+            return Err("Нужно одно открытое приложение BlockHarbor.");
         };
         let &[game] = windows.games.as_slice() else {
             return Err("Нужно одно запущенное окно Minecraft Java. Закрой другие игры с окнами GLFW или LWJGL.");

@@ -31,6 +31,7 @@ class WizardTests(unittest.TestCase):
             with self.subTest(language=language):
                 self.assertEqual(strings.keys(), copies["English"].keys())
                 self.assertNotIn("BlockHarbor 4", " ".join(strings.values()))
+                self.assertNotIn("Development", " ".join(strings.values()))
                 self.assertIn("BlockHarbor", strings["WelcomeTitle"])
                 self.assertIn(r"%LOCALAPPDATA%\BlockHarbor-4", strings["DataLocation"])
                 self.assertTrue(all(value.strip() for value in strings.values()))
@@ -78,7 +79,7 @@ class WizardTests(unittest.TestCase):
         self.assertIn("current.vt == VT_EMPTY", theme)
         self.assertIn("if (own && created)", theme)
         installer = (HERE / "installer.nsi").read_text(encoding="utf-8")
-        install = installer.split('Section "Development"')[1].split('SectionEnd')[0]
+        install = installer.split('Section "BlockHarbor"')[1].split('SectionEnd')[0]
         for loc in ("$DESKTOP", "$SMPROGRAMS"):
             create = install.index('CreateShortcut "' + loc + '\\')
             tag = install.index('::$ThemeIdentifyProc(w "' + loc + '\\')
@@ -93,7 +94,7 @@ class WizardTests(unittest.TestCase):
         self.assertLess(init.index("SetErrorLevel 1"), init.index('StrCpy $LegacyDir "$INSTDIR"'))
         self.assertLess(init.index('StrCpy $LegacyDir "$INSTDIR"'), init.index("Call BeginWizard"))
         self.assertLess(init.index("Return"), init.index("LangDLL::LangDialog"))
-        install = installer.split('Section "Development"')[1].split("SectionEnd")[0]
+        install = installer.split('Section "BlockHarbor"')[1].split("SectionEnd")[0]
         sequence = ['check-301 "$LegacyDir"', 'install "$INSTDIR"', '"InstallLocation" "$INSTDIR"',
                     'activate-301 "$LegacyDir"', 'SetErrorLevel 0', 'Goto installed', 'CreateShortcut', 'installed:']
         positions = [install.index(s) for s in sequence]
@@ -113,7 +114,7 @@ class WizardTests(unittest.TestCase):
         theme = installer.split("Function ${PREFIX}LoadTheme")[1].split("FunctionEnd")[0]
         self.assertNotIn("Exec", theme)
         self.assertIn('System::Call \'::$ThemeInitProc(p 0, i -1)', theme)
-        for label in ('Development', 'Uninstall'):
+        for label in ('BlockHarbor', 'Uninstall'):
             body = installer.split(f'Section "{label}"')[1].split('SectionEnd')[0]
             self.assertLess(body.index('!insertmacro ExtractWorker'), body.index('ExecWait'))
         preference = (HERE / "season_pref.h").read_text(encoding="utf-8")

@@ -47,7 +47,10 @@ fn valid_destination(dest: &Path) -> bool {
                 if !safe_part(text)
                     || matches!(
                         folded.as_str(),
-                        "blockharbor" | "blockharbor-dev" | "blockharbor-dev4" | "blockharbor-4" | "blockharbor development"
+                        "blockharbor" | "blockharbor-dev" | "blockharbor-dev4" | "blockharbor-4"
+                            | "blockharbor 4" | "blockharbor-4-backups"
+                            | "blockharbor-development-d1" | "blockharbor-development-d1-backups"
+                            | "blockharbor development"
                     )
                     || folded.starts_with("dev.dedtimon.blockharbor.")
                 {
@@ -167,7 +170,7 @@ pub fn install(src: &Path, dest: &Path, data: &Path) -> Result<()> {
         .prefix("bh4-stage-")
         .tempdir_in(parent)
         .map_err(|_| IO)?;
-    let bundle = src.join("development.bhupdate");
+    let bundle = src.join("BlockHarbor.bhupdate");
     let staged = maintenance::stage_setup(tmp.path(), &bundle).map_err(|_| INVALID)?;
     for item in EXTRAS {
         let input = src.join(item);

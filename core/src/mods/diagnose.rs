@@ -199,7 +199,7 @@ struct Provider<'a> {
 
 #[derive(Default)]
 struct Index<'a> {
-    graphics: BTreeMap<String, String>,
+    graphics: BTreeSet<(String, String)>,
     providers: HashMap<&'a str, Vec<Provider<'a>>>,
     projects: HashMap<&'a str, Vec<&'a Entry>>,
     versions: HashMap<&'a str, Vec<&'a Entry>>,
@@ -406,7 +406,7 @@ pub(super) fn analyze_linked(
     if unresolved {
         index.graphics = crate::visual::Linked::active(&work.graphics()).unwrap_or_default();
         for v in linked {
-            index.graphics.insert(v.project_id.clone(), v.id.clone());
+            index.graphics.insert((v.project_id.clone(), v.id.clone()));
         }
     }
     for e in valid() {

@@ -130,6 +130,7 @@ pub(crate) fn archive<'a>(
 ) -> Option<&'a ModFile> {
     if v.project_id != project
         || key(&v.id).is_err()
+        || !v.client_jar()
         || channel(v) == u8::MAX
         || !v.game_versions.iter().any(|g| g == game)
         || !v.loaders.iter().any(|loader| match kind {

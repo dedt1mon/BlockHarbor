@@ -47,80 +47,35 @@ impl Work<'_> {
     ) -> Result<Value> {
         let plan = datapacks::preview(self, Some(&world), &path)?;
         let hash = &plan.sha512;
-        let api = Api::new(self.data, self.mode, self.stop.clone())?.with_history(&self.history);
-        let mut warning = false;
-        let known =
-            crate::mods::api::datapacks::Origins::open(self.data).and_then(|db| db.get(hash));
-        let cached = api.cached_data(hash);
-        let origin = if let Some((project, pin)) = known {
-            match cached {
-                Some(row)
-                    if row.project_id == project
-                        && row.id == pin
-                        && !row.dependencies.iter().any(|d| {
-                            matches!(d.dependency_type.as_str(), "required" | "incompatible")
-                        }) =>
-                {
-                    None
-                }
-                _ => Some((project, pin)),
-            }
-        } else {
-            (self.stage)("Проверяем зависимости выбранного датапака", 0, 0);
-            match api.selected_zip(hash) {
-                Ok(Some(row)) => {
-                    let file = crate::mods::api::datapacks::archive(
-                        &row,
-                        &row.project_id,
-                        &self.p.version,
-                    )
-                    .filter(|f| f.sha512 == *hash && f.size == plan.bytes);
-                    if let Some(file) = file {
-                        if row.dependencies.iter().any(|d| {
-                            matches!(d.dependency_type.as_str(), "required" | "incompatible")
-                        }) {
-                            Some((row.project_id, row.id))
-                        } else {
-                            Api::new(self.data, self.mode, self.stop.clone())?
-                                .remember_data(file, &row);
-                            None
-                        }
-                    } else if row
-                        .dependencies
-                        .iter()
-                        .any(|d| d.dependency_type == "required")
-                    {
-                        return Err(
-                            "Для датапака нет совместимого выпуска с проверенными зависимостями."
-                                .into(),
-                        );
-                    } else {
-                        None
+        // A cached (project, pin) pair is insufficient after a target
+        // change. Only the exact ZIP for this game may start a remote plan.
+        // Unknown identity and catalog outages do not invalidate local data.
+        if let Ok(api) = Api::new(self.data, self.mode, self.stop.clone()) {
+            let row = api.cached_data(hash).or_else(|| {
+                (self.stage)("Проверяем зависимости выбранного датапака", 0, 0);
+                api.selected_zip(hash).ok().flatten()
+            });
+            self.check()?;
+            if let Some(row) = row {
+                if let Some(file) = crate::mods::api::datapacks::archive(
+                    &row, &row.project_id, &self.p.version,
+                ).filter(|f| f.sha512 == *hash && f.size == plan.bytes) {
+                    if row.dependencies.iter().any(|d| {
+                        matches!(d.dependency_type.as_str(), "required" | "incompatible")
+                    }) {
+                        return self.remote(world, &row.project_id, &row.id, Some(path), slot);
+                    }
+                    if let Ok(cache) = Api::new(self.data, self.mode, self.stop.clone()) {
+                        cache.remember_data(file, &row);
                     }
                 }
-                Ok(None) => None,
-                Err(_) => {
-                    self.check()?;
-                    warning = true;
-                    None
-                }
             }
-        };
-        if let Some((id, pin)) = origin {
-            return self.remote(world, &id, &pin, Some(path), slot);
         }
-        let mut view = self.preview(path, super::Input::Datapack(Some(world)), slot)?;
+        self.check()?;
+        let view = self.preview(path, super::Input::Datapack(Some(world)), slot)?;
         if view["sha512"] != *hash {
             *slot = None;
             return Err(CHANGED.into());
-        }
-        if warning {
-            if let Some(notes) = view["warnings"].as_array_mut() {
-                notes.push(Value::String(
-                    "Не удалось проверить зависимости датапака. Файл будет установлен локально."
-                        .into(),
-                ))
-            }
         }
         Ok(view)
     }
@@ -141,9 +96,6 @@ impl Work<'_> {
             let (Some(id), Some(pin)) = (&item.project, &item.version) else {
                 continue;
             };
-            if id == project {
-                return Err("Датапак уже установлен в этом мире.".into());
-            }
             // R9 recorded only the project/version pair. A complete cached
             // release avoids network calls for files installed by R10.
             let origin = match api.cached_data(&item.sha512) {
@@ -164,8 +116,13 @@ impl Work<'_> {
                 origin: Some(origin),
             });
         }
-        let (linked, picks, warnings) =
-            visual::Linked::for_world(&self.graphics(), &api, project, version, installed)?;
+        let present = |sha: &str, size| rows.iter().any(|r| {
+            r.bytes == size && r.sha512.eq_ignore_ascii_case(sha)
+        });
+        let (linked, picks, warnings) = visual::Linked::for_world(
+            &self.graphics(), &api, project, version, installed,
+            if local.is_none() { Some(&present) } else { None },
+        )?;
         let mut bundle = Prepared {
             profile: self.p.clone(),
             before: snapshot(&rows),
@@ -190,7 +147,10 @@ impl Work<'_> {
             let main = pick.version.project_id == project;
             let file = &pick.file;
             if !main {
-                if let Some(found) = rows.iter().find(|row| row.sha512 == file.sha512) {
+                if let Some(found) = rows.iter()
+                    .filter(|row| row.sha512 == file.sha512)
+                    .max_by_key(|row| row.enabled)
+                {
                     if !found.enabled {
                         bundle.enable.push(PackTarget {
                             file: found.file.clone(),
@@ -316,7 +276,7 @@ fn failed_primary_restores_world_after_dependency_publication() {
     use zip::{write::SimpleFileOptions, ZipWriter};
     super::tests::fixture(|_, w, dir| {
         let world = dir.file_name().unwrap().to_str().unwrap();
-        let create = |name: &str| {
+        let create = |name: &str, reserved: &[String]| {
             let path = w.data.join(name);
             let mut out = ZipWriter::new(fs::File::create(&path).unwrap());
             for (file, contents) in [
@@ -330,24 +290,24 @@ fn failed_primary_restores_world_after_dependency_publication() {
                 out.write_all(contents.as_bytes()).unwrap();
             }
             out.finish().unwrap();
-            let plan = datapacks::preview(&w, Some(world), &path).unwrap();
+            let plan = datapacks::preview_scoped(&w, Some(world), &path, reserved).unwrap();
             (path, plan)
         };
         let prepare = || Prepared {
             profile: w.p.clone(),
             before: vec![],
             linked: visual::Linked::default(),
-            extra: vec![create("base.zip")],
+            extra: vec![create("base.zip", &["main.zip".into()])],
             enable: vec![],
         };
-        let (source, plan) = create("main.zip");
+        let (source, plan) = create("main.zip", &[]);
         let dependency = dir.join("datapacks/base.zip");
         let staged = prepare();
         fs::write(&source, b"tampered").unwrap();
         assert!(staged.commit(&w, world, &source, &plan).is_err());
         assert!(!dependency.exists() && !plan.dest.exists());
         assert!(dir.join("level.dat").exists());
-        let (source, plan) = create("main.zip");
+        let (source, plan) = create("main.zip", &[]);
         prepare().commit(&w, world, &source, &plan).unwrap();
         assert!(dependency.exists() && plan.dest.exists());
     });

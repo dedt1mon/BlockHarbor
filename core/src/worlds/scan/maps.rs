@@ -19,6 +19,82 @@ const UNSAFE: &str = "В ZIP найдены небезопасные или ко
 const INVALID: &str = "Нужен ZIP с одним миром Minecraft Java и файлом level.dat.";
 const INCOMPATIBLE: &str = "Нет выпуска этой карты для версии Minecraft в сборке.";
 
+pub(in crate::worlds) const DUPLICATE: &str = "Эта версия карты уже установлена.";
+const ORIGINS: &str = ".bh/map-origins-v1.json";
+const BAD_ORIGINS: &str = "Не удалось проверить источник установленных карт.";
+
+// Saves change as the player explores. Record the verified archive once, outside
+// the save tree. A rename preserves the directory ID, a replacement does not.
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Origin {
+    map_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    curse_project: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    curse_file: Option<u32>,
+}
+
+type Origins = std::collections::BTreeMap<String, Origin>;
+
+pub(super) fn origins(root: &Path) -> Result<Origins> {
+    let path = root.join(ORIGINS);
+    ensure_real(&path)?;
+    if !path.try_exists().map_err(disk)? {
+        return Ok(Origins::new());
+    }
+    let (file, meta) = archives::open_local(&path, BAD_ORIGINS)?;
+    if meta.len() > 8 * MIB || !crate::profiles::one_link(&path, &meta) {
+        return Err(BAD_ORIGINS.into());
+    }
+    let rows: Origins = serde_json::from_reader(BufReader::new(file.take(8 * MIB)))
+        .map_err(|_| BAD_ORIGINS)?;
+    if rows.values().any(|r| r.map_key.len() != 128
+        || !r.map_key.bytes().all(|b| b.is_ascii_hexdigit())
+        || r.curse_project.is_some() != r.curse_file.is_some()) {
+        return Err(BAD_ORIGINS.into());
+    }
+    Ok(rows)
+}
+
+fn installed(work: &Work<'_>, matches: impl Fn(&Origin) -> bool) -> Result<Vec<Origin>> {
+    let mut rows = origins(work.root)?;
+    rows.retain(|_, r| matches(r));
+    let mut found = Vec::new();
+    if !rows.is_empty() {
+        for folder in super::names(work.root)? {
+            work.check()?;
+            let dir = work.root.join("saves").join(folder);
+            if let Some(origin) = rows.remove(&super::save_id(&dir)?) {
+                found.push(origin);
+            }
+        }
+    }
+    Ok(found)
+}
+
+pub(in crate::worlds) fn installed_curse(work: &Work<'_>, project: u32) -> Result<Vec<u32>> {
+    Ok(installed(work, |r| r.curse_project == Some(project))?
+        .into_iter().filter_map(|r| r.curse_file).collect())
+}
+
+fn ensure_new(work: &Work<'_>, digest: &str) -> Result<()> {
+    if !installed(work, |r| r.map_key.eq_ignore_ascii_case(digest))?.is_empty() {
+        return Err(DUPLICATE.into());
+    }
+    Ok(())
+}
+
+fn remember(root: &Path, stage: &Path, origin: &Origin) -> Result<()> {
+    let mut rows = origins(root)?;
+    rows.insert(super::save_id(stage)?, origin.clone());
+    let bytes = serde_json::to_vec(&rows).map_err(|_| BAD_ORIGINS)?;
+    if bytes.len() as u64 > 8 * MIB {
+        return Err(BAD_ORIGINS.into());
+    }
+    crate::atomic_write(&root.join(ORIGINS), &bytes)
+}
+
 #[derive(Deserialize)]
 struct Release {
     name: String,
@@ -131,6 +207,7 @@ pub(in crate::worlds) fn download(work: &Work<'_>, project: &str) -> Result<Valu
         .iter()
         .find(|r| r.name == project && github::legacy_allowed(work, r))
         .ok_or(INCOMPATIBLE)?;
+    ensure_new(work, &item.sha512)?;
     (work.stage)("Скачиваем карту", 0, item.size);
     let path = item.fetch(work)?;
     install(work, &path, Some(item))
@@ -297,7 +374,13 @@ fn install(work: &Work<'_>, path: &Path, release: Option<&Release>) -> Result<Va
         path,
         release.map(|item| item.name.as_str()),
         release.and_then(|item| item.root_for(&work.p.version)),
-        None,
+        if let Some(item) = release {
+            let mut digest = [0; 64];
+            hex::decode_to_slice(&item.sha512, &mut digest).map_err(|_| INVALID)?;
+            Some((item.size, Checksum::Github(digest)))
+        } else {
+            None
+        },
     )
 }
 
@@ -307,26 +390,37 @@ pub(in crate::worlds) fn install_online(
     name: &str,
     size: u64,
     sha1: [u8; 20],
+    project: u32,
+    file: u32,
 ) -> Result<Value> {
     unpack(
         work,
         path,
         Some(name),
         None,
-        Some((size, Checksum::Curse(sha1))),
+        Some((size, Checksum::Curse(sha1, project, file))),
     )
 }
 
 enum Checksum {
-    Curse([u8; 20]),
+    Curse([u8; 20], u32, u32),
     Github([u8; 64]),
 }
-fn verify_file<H: sha2::Digest + Default>(
+// Hash the same open file we will extract. Manual imports also get a
+// receipt but are never refused merely because an identical ZIP exists.
+fn identify(
     reader: &mut BufReader<File>,
     work: &Work<'_>,
-    expected: &[u8],
-) -> Result<bool> {
-    let mut hash = H::default();
+    size: u64,
+    expected: Option<(u64, Checksum)>,
+) -> Result<Origin> {
+    use sha2::Digest;
+    use std::io::Seek;
+    if size > 2 * 1024 * MIB {
+        return Err(LIMIT.into());
+    }
+    let mut hash = sha2::Sha512::new();
+    let mut sha1 = matches!(&expected, Some((_, Checksum::Curse(..)))).then(sha1::Sha1::new);
     let mut buf = vec![0; 128 * 1024];
     loop {
         work.check()?;
@@ -335,8 +429,31 @@ fn verify_file<H: sha2::Digest + Default>(
             break;
         }
         hash.update(&buf[..n]);
+        if let Some(h) = &mut sha1 {
+            h.update(&buf[..n]);
+        }
     }
-    Ok(&hash.finalize()[..] == expected)
+    reader.rewind().map_err(disk)?;
+    let digest: [u8; 64] = hash.finalize().into();
+    let map_key = hex::encode(digest);
+    let source = match expected {
+        Some((len, Checksum::Curse(want, project, file))) => {
+            if len != size || sha1.is_none_or(|h| h.finalize()[..] != want) {
+                return Err("CURSE_INTEGRITY".into());
+            }
+            Some((project, file))
+        }
+        other => {
+            if let Some((len, Checksum::Github(want))) = other {
+                if len != size || digest != want {
+                    return Err("Размер или контрольная сумма карты не совпадают с каталогом.".into());
+                }
+            }
+            catalog().iter().find(|r| r.sha512 == map_key).and_then(|r| r.source.zip(r.file))
+        }
+    };
+    let (curse_project, curse_file) = source.unzip();
+    Ok(Origin { map_key, curse_project, curse_file })
 }
 
 fn unpack(
@@ -353,23 +470,10 @@ fn unpack(
         return Err(UNSAFE.into());
     }
     let mut reader = BufReader::new(file);
-    if let Some((size, expected)) = expected {
-        use std::io::Seek;
-        let ok = size == meta.len()
-            && match &expected {
-                Checksum::Curse(digest) => verify_file::<sha1::Sha1>(&mut reader, work, digest)?,
-                Checksum::Github(digest) => verify_file::<sha2::Sha512>(&mut reader, work, digest)?,
-            };
-        if !ok {
-            return Err(match expected {
-                Checksum::Curse(_) => "CURSE_INTEGRITY",
-                Checksum::Github(_) => {
-                    "Размер или контрольная сумма карты не совпадают с каталогом."
-                }
-            }
-            .into());
-        }
-        reader.rewind().map_err(disk)?;
+    let remote = expected.is_some();
+    let origin = identify(&mut reader, work, meta.len(), expected)?;
+    if remote {
+        ensure_new(work, &origin.map_key)?;
     }
     let (rows, total) = inspect(work, &mut reader, meta.len(), main)?;
     super::super::backup::check_space(work.root, total)?;
@@ -425,9 +529,15 @@ fn unpack(
     let dest = saves.join(&folder);
     ensure_real(&dest)?;
     work.check()?;
+    // Publish metadata first. Until the atomic move succeeds, its directory
+    // is outside saves/ and cannot count as installed.
+    remember(work.root, stage.path(), &origin)?;
+    work.check()?;
     crate::mods::journal::move_new(stage.path(), &dest).map_err(disk)?;
     let _ = stage.keep();
-    Ok(json!({"folder":folder}))
+    let mut result = json!(origin);
+    result["folder"] = json!(folder);
+    Ok(result)
 }
 
 #[cfg(test)]

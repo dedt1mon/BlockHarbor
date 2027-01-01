@@ -28,7 +28,7 @@ fn inventory(m: &Manager, p: &Profile) -> Value {
 }
 
 #[test]
-fn live_copy_requires_consent_and_handover_preserves_all_three_backups() {
+fn reject_live_copy_and_preserve_both_automatic_backups() {
     test_game(|m, p, mut s, folder| {
         m.worlds(
             &p.id,
@@ -53,9 +53,9 @@ fn live_copy_requires_consent_and_handover_preserves_all_three_backups() {
                 }
             )
             .is_err());
-        m.worlds(&p.id, Command::BackupAll { live: true }).unwrap();
+        assert!(m.worlds(&p.id, Command::BackupAll { live: true }).is_err());
         assert!(m.progress().playing);
-        assert_eq!(inventory(&m, &p)["backups"].as_array().unwrap().len(), 2);
+        assert_eq!(inventory(&m, &p)["backups"].as_array().unwrap().len(), 1);
         // Model the monitor receiving its exit signal before the world
         // worker restores the launch state and releases its guard.
         let guard = m.world_pending.lock().unwrap();
@@ -76,8 +76,8 @@ fn live_copy_requires_consent_and_handover_preserves_all_three_backups() {
         assert!(done.success && !done.playing && !done.running && done.warning.is_none());
         let inventory = inventory(&m, &p);
         let copies = inventory["backups"].as_array().unwrap();
-        assert_eq!(copies.len(), 3);
-        for kind in ["before", "live", "after"] {
+        assert_eq!(copies.len(), 2);
+        for kind in ["before", "after"] {
             assert!(copies.iter().any(|r| r["kind"] == kind));
         }
         assert_eq!(

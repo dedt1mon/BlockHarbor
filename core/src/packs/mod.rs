@@ -44,6 +44,7 @@ impl Default for CatalogPage {
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Op {
     Featured {},
+    Translate { token: String, source: String, target: String },
     Shelf {
         #[serde(default)]
         retained: Vec<(String, String)>,
@@ -120,6 +121,7 @@ pub(crate) struct Pending {
     path: PathBuf,
     sha512: String,
     expires: Instant,
+    catalog: Option<(String, String)>,
 }
 
 pub(crate) struct Work<'a> {
@@ -184,6 +186,9 @@ impl Work<'_> {
     pub(crate) fn browse(&self, op: Op) -> Result<Value> {
         match op {
             Op::Featured {} => catalog::featured(self),
+            Op::Translate { token, source, target } => Ok(json!(
+                crate::mods::api::descriptions::translate(self.mode, &token, &source, &target)
+            )),
             Op::Shelf {
                 retained,
                 kind,
@@ -243,11 +248,16 @@ impl Work<'_> {
         let mut preview = json!(info);
         preview["name"] = json!(name);
         preview["format"] = json!(format);
+        // A .zip can also contain a Modrinth manifest. Only .mrpack
+        // exposes a separate choice about downloading optional content.
+        preview["chooseOptional"] = json!(info.optional > 0 && path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mrpack")));
         preview["token"] = json!(token);
         *pending = Some(Pending {
             token,
             path,
             sha512,
+            catalog: None,
             expires: Instant::now() + Duration::from_secs(900),
         });
         Ok(preview)
@@ -260,7 +270,11 @@ impl Work<'_> {
         if archive.digest(&self.stop)? != pending.sha512 {
             return Err(CHANGED.into());
         }
-        let plan = Plan::parse(&mut archive)?;
+        let mut plan = Plan::parse(&mut archive)?;
+        if let Plan::Modrinth(p) = &mut plan {
+            p.manifest.archive_sha512.clone_from(&pending.sha512);
+            p.manifest.catalog.clone_from(&pending.catalog);
+        }
         let info = plan.info();
         self.check()?;
         let import = profiles::importing::Import::begin(self.data)?;
@@ -270,7 +284,7 @@ impl Work<'_> {
         }
         self.check()?;
         (self.stage)("Сохраняем новую сборку", 1, 1);
-        let id = import.finish(name, &info.version, &info.loader, info.pin.as_deref())?;
+        let (id, name) = import.finish(name, &info.version, &info.loader, info.pin.as_deref())?;
         Ok(json!({"id":id,"name":name}))
     }
 
@@ -365,7 +379,11 @@ impl Work<'_> {
                 }
                 let path =
                     http.fetch_named(&[url], &sha, size, &self.history, Path::new(&filename))?;
-                self.preview(path, Some(&sha), pending)
+                let preview = self.preview(path, Some(&sha), pending)?;
+                if let Some(p) = pending {
+                    p.catalog = Some((project, version));
+                }
+                Ok(preview)
             }
             Op::Local { path } => {
                 *pending = None;

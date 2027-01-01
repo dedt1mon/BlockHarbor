@@ -61,7 +61,7 @@ static BOOL seasonDatabase(WCHAR *path, size_t capacity, LPCWSTR root) {
     CopyMemory(path + n, relative, sizeof(relative));
     n += ARRAYSIZE(relative) - 1;
     // Refuse redirected paths before opening the database or any sidecar.
-    // Only the ordinary, local Development data directory is eligible.
+    // Only the ordinary, local BlockHarbor data directory is eligible.
     for (size_t i = 3; i < n; ++i) {
         if (path[i] != L'\\') continue;
         path[i] = 0;

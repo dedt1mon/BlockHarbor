@@ -52,7 +52,7 @@ fn snapshot(dir: &Path) -> BTreeMap<String, String> {
 #[test]
 fn ipc_rejects_external_targets_invalid_tokens_and_vanilla() {
     let temp = tempfile::tempdir().unwrap();
-    let m = Manager::open(temp.path().join("BlockHarbor-Dev4")).unwrap();
+    let m = Manager::open(temp.path().join("BlockHarbor-4")).unwrap();
     let id = create(&m, "fabric");
     let vanilla = create(&m, "vanilla");
     for args in [
@@ -95,7 +95,7 @@ fn ipc_rejects_external_targets_invalid_tokens_and_vanilla() {
 #[test]
 fn offline_disabled_and_broken_files_do_not_become_update_targets() {
     let temp = tempfile::tempdir().unwrap();
-    let data = temp.path().join("BlockHarbor-Dev4");
+    let data = temp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "fabric");
     let other = create(&m, "fabric");
@@ -132,7 +132,7 @@ fn offline_disabled_and_broken_files_do_not_become_update_targets() {
 #[test]
 fn rollback_cannot_replace_ordinary_undo_or_reuse_an_edit_token() {
     let temp = tempfile::tempdir().unwrap();
-    let data = temp.path().join("BlockHarbor-Dev4");
+    let data = temp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "fabric");
     let dir = data.join("instances").join(&id).join("mods");
@@ -168,7 +168,7 @@ const FIXTURES: [(&str, &str, &str); 2] = [
 
 fn seed(dir: &Path) {
     let temp = tempfile::tempdir().unwrap();
-    let data = temp.path().join("BlockHarbor-Dev4");
+    let data = temp.path().join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let id = create(&m, "forge");
     let source = data.join("instances").join(&id).join("mods");
@@ -194,7 +194,7 @@ fn seed(dir: &Path) {
 #[ignore = "live Modrinth API and CDN, two old Forge 1.20.1 mods"]
 fn live_renamed_pair_atomic_update_reopen_and_rollback() {
     let temp = tempfile::tempdir().unwrap();
-    let data = temp.path().join("Чистая база").join("BlockHarbor-Dev4");
+    let data = temp.path().join("Чистая база").join("BlockHarbor-4");
     let m = Manager::open(data.clone()).unwrap();
     let other = create(&m, "fabric");
     let id = create(&m, "forge");

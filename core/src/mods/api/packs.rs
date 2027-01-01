@@ -86,7 +86,7 @@ fn list_url(project: &str, game: &str, loader: &str, offset: usize) -> Result<Ur
 }
 
 fn archive<'a>(project: &str, ver: &'a Version) -> Option<&'a ModFile> {
-    if ver.project_id != project || key(&ver.id).is_err() {
+    if ver.project_id != project || key(&ver.id).is_err() || !ver.client_jar() {
         return None;
     }
     // Do not guess which client pack to install when the primary is ambiguous.

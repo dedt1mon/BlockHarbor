@@ -50,10 +50,7 @@ const Maps = (() => {
     if (src) {
       const image=node("img");
       image.alt="";
-      // Keep the painted title and the small, prewarmed map cover in
-      // the same frame when the browser can do so. World icons and
-      // external provider artwork still decode asynchronously.
-      image.decoding=owner && src.startsWith("data:image/png;base64,") ? "sync" : "async";
+      image.decoding="async";
       image.onerror=()=>{
         // A queued error must not replace the next page's valid cover.
         // Reused images can move between fixed badges. The original
@@ -79,7 +76,7 @@ const Maps = (() => {
       if ((previews.get(item)?.edge || 0)>=edge) return;
       waiting.set(badge,{item,edge});
       queueMicrotask(paintIcons);
-    }));
+    },true));
     return badge;
   }
   async function paintIcons() {
@@ -194,6 +191,146 @@ const Maps = (() => {
       if (visible(id)) render();
     }
   }
+  // Keep one disclosure inside its save's row. A detached row, changed
+  // profile, search or newer request invalidates every old callback.
+  let shelf;
+  function backupsButton(id,item,card) {
+    const world=item.folder;
+    const toggle=action("",show,"map-backups");
+    toggle.append(Authors.glyph("backup"),node("span","",tr("Резервные копии")));
+    toggle.setAttribute("aria-label",tr("Резервные копии"));
+    toggle.setAttribute("aria-expanded","false");
+    toggle.disabled=writing.has(id);
+    async function show() {
+      if (shelf?.toggle===toggle) { shelf.close(); return; }
+      if (!card.isConnected || browsing || !visible(id) || writing.has(id)) return;
+      edit?.cancel(false);
+      shelf?.close();
+      const panel=node("div","world-copies");
+      panel.setAttribute("role","gridcell");
+      const status=node("p","","");
+      status.setAttribute("role","status");
+      const header=node("div","copy-head");
+      const create=action(tr("Создать копию"),event=>run(event,"backup"),"copy-create");
+      create.prepend(Authors.glyph("backup"));
+      const dismiss=action("",()=>close(true),"copy-close");
+      dismiss.append(Authors.glyph("close"));
+      dismiss.setAttribute("aria-label",tr("Закрыть"));
+      const rows=node("div","copy-list");
+      header.append(create,dismiss);
+      toggle.hidden=true;
+      toggle.after(header);
+      panel.append(status,rows);
+      card.append(panel);
+      toggle.setAttribute("aria-expanded","true");
+      const state=shelf={world,toggle,close,sync,gameChanged};
+      const live=()=>shelf===state && panel.isConnected && visible(id) && !browsing;
+      let locked=true,processing=false,observingGame=!!gameFor(id),generation=0;
+      const playing=()=>locked || !!gameFor(id);
+      function sync() {
+        dismiss.disabled=processing;
+        create.disabled=processing || playing() || writing.has(id);
+        for (const button of rows.querySelectorAll("button")) button.disabled=create.disabled;
+      }
+      function gameChanged(){
+        const now=!!gameFor(id);
+        if (now===observingGame) return;
+        observingGame=now;
+        if (!now && !processing) read();
+        else sync();
+      }
+      const dates=new Intl.DateTimeFormat(document.documentElement.lang || "ru",
+        {dateStyle:"medium",timeStyle:"medium"});
+      const stamp=entry=>[dates.format(entry.created),entry.bytes>0?size(entry.bytes):"",
+        entry.kind==="restore"?tr("Перед восстановлением"):
+        entry.kind==="live"?tr("Во время игры"):
+        entry.kind==="manual"?tr("Ручная копия"):""].filter(Boolean).join(" · ");
+      function close(focus=false) {
+        if (shelf!==state) return;
+        shelf=null;
+        panel.remove();
+        header.remove();
+        toggle.hidden=false;
+        toggle.setAttribute("aria-expanded","false");
+        if (focus) toggle.focus({preventScroll:true});
+      }
+      header.onkeydown=panel.onkeydown=event=>{
+        if (event.key!=="Escape" || processing || !live()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      };
+      function line(entry) {
+        const row=node("div","copy-line");
+        const actions=node("div","copy-actions");
+        const label=stamp(entry);
+        const choose=action(tr("Восстановить"),event=>run(event,"restoreWorld",entry),"copy-choose");
+        choose.prepend(Authors.glyph("restore"));
+        choose.setAttribute("aria-label",tr("Восстановить")+" · "+label);
+        const remove=action("",event=>run(event,"removeBackup",entry),"copy-remove danger");
+        remove.append(Authors.glyph("trash"));
+        remove.setAttribute("aria-label",tr("Удалить копию")+" · "+label);
+        actions.append(choose,remove);
+        row.append(node("span","",label),actions);
+        return row;
+      }
+      async function read() {
+        const currentRead=++generation;
+        locked=true;
+        sync();
+        status.textContent="";
+        try {
+          const result=await call(id,"worldBackups",{world});
+          if (!live() || currentRead!==generation) return;
+          const copies=result.backups.filter(entry=>entry.world===world);
+          rows.replaceChildren(...copies.map(line));
+          if (!copies.length) status.textContent=tr("Для этого мира пока нет копий.");
+          locked=!!result.locked;
+          sync();
+        } catch(error) {
+          if (live() && currentRead===generation) status.textContent=error?.message || String(error);
+        }
+      }
+      async function run(event,op,entry) {
+        if (!live() || !event.currentTarget.isConnected || event.detail>1 || processing || writing.has(id)) return;
+        // Never queue a replacement to run after a game or another task ends.
+        if (playing()) { sync(); return; }
+        if (busy() || dispatching || pendingWork.length) {
+          status.textContent=tr("Дождись завершения текущей операции.");
+          return;
+        }
+        processing=true;
+        writing.add(id);
+        syncLocks();
+        const stage=op==="removeBackup"?"Удаление":
+          entry?"Восстановление из копии":"Создаём резервную копию…";
+        status.textContent="";
+        let ok;
+        try {
+          ok=await submitWork(id,JSON.stringify(["save",world]),()=>live() && !gameFor(id) &&
+            foreground("worlds",id,stage,()=>call(id,op,entry?{world,backup:entry.id}:{world,live:false})));
+        } finally {
+          processing=false;
+          writing.delete(id);
+          if (visible(id)) syncLocks();
+        }
+        if (ok && op==="restoreWorld") {
+          if (visible(id)) {
+            await loadWorlds(id,state);
+            window.Classic?.refreshDatapacks(id);
+          } else if (page==="worlds" && active()?.id===id) await Worlds.reloadTargets(id);
+          else window.Classic?.refreshCounts(id,"maps","datapacks");
+        } else if (live()) {
+          await read();
+          if (live() && document.activeElement===document.body) dismiss.focus({preventScroll:true});
+        }
+      }
+      dismiss.focus({preventScroll:true});
+      await read();
+      if (live() && card.offsetHeight<=$("#mapRows").clientHeight) card.scrollIntoView({block:"nearest"});
+    }
+    return toggle;
+  }
   // Rename only changes LevelName. The folder, artwork, last-played order and
   // selection keys stay valid. Do not re-scan saves or replace the list.
   function controls(item,card,copy) {
@@ -210,12 +347,13 @@ const Maps = (() => {
       icon(remove,"trash","Удалить","trash danger");
     }
     actions();
-    group.append(rename,remove);
+    group.append(backupsButton(id,item,card),rename,remove);
     if (!editable(item)) rename.disabled=remove.disabled=true;
     card.append(saveBadge(item),copy,group);
     function begin() {
       if (!card.isConnected || !visible(id) || browsing || !editable(item)) return;
       edit?.cancel(false);
+      shelf?.close();
       const field=node("input","map-name");
       field.value=item.name || world;
       field.setAttribute("aria-label",tr("Название мира"));
@@ -301,8 +439,12 @@ const Maps = (() => {
     if (browsing || !data?.shown) return;
     const rows=$("#mapRows").children;
     data.shown.forEach((item,i)=>{
-      for (const button of rows[i].lastElementChild.children) button.disabled=!editable(item);
+      for (const button of rows[i].querySelectorAll(".map-controls button")) {
+        if (button.closest(".copy-head")) continue;
+        button.disabled=button.classList.contains("map-backups") ? writing.has(current) : !editable(item);
+      }
     });
+    shelf?.sync();
     const restore=$("#mapUndo button");
     if (restore) restore.disabled=writing.has(current);
     mapSelection(data.shown);
@@ -345,9 +487,9 @@ const Maps = (() => {
   // Filter once per user edit. Page clicks then touch at most 20 records.
   const searchText=text=>text.toLowerCase().replace(/[’‘]/g,"'");
   function selection(list,query,kind) {
-    const version=active().version, lang=document.documentElement.lang;
+    const {version,loader}=active(), lang=document.documentElement.lang;
     let index=data.index;
-    if (!index || index.list!==list || index.version!==version || index.lang!==lang) {
+    if (!index || index.list!==list || index.version!==version || index.loader!==loader || index.lang!==lang) {
       const labels=new Map();
       const rows=list.map(item=>{
         const key=genre(item);
@@ -357,11 +499,10 @@ const Maps = (() => {
           text:searchText([item.project,item.author,item.requiresMod,label,version,
             item.curseProject?"CurseForge":""].filter(Boolean).join(" "))};
       });
-      index=data.index={list,version,lang,rows,icons:new Map(),ready:new Map(),artIds:Object.create(null),artCount:0,
+      index=data.index={list,version,loader,lang,rows,icons:new Map(),artIds:Object.create(null),artCount:0,
         install:tr("Установить"),loading:tr("Загрузка…"),mods:tr("Моды")};
     }
     if (index.query!==query || index.kind!==kind) {
-      index.ready.clear();
       index.pages=[];
       index.query=query;
       index.kind=kind;
@@ -378,7 +519,8 @@ const Maps = (() => {
   function createCard() {
     const element=node("article","map-entry map-catalog");
     const copy=node("div","map-copy"), title=node("strong");
-    const meta=node("p");
+    const meta=node("p"), author=node("span");
+    author.dataset.userText="";
     const save=node("button","btn main");
     save.type="button";
     // Genre is already localized by selection(). Keep the author and
@@ -386,9 +528,9 @@ const Maps = (() => {
     title.dataset.userText=meta.dataset.userText="";
     // The stylesheet uses unicode-bidi:plaintext for project names. An
     // inherited dir=auto would re-evaluate ancestors after every text edit.
-    copy.append(title,meta);
+    copy.append(Authors.addonHeading(title,author),meta);
     element.append(copy,save);
-    const slot={element,title,meta,save,generation:0};
+    const slot={element,title,author,meta,save,generation:0};
     // A page turn or a keyboard filter can rebind the same button between
     // pointer-down and click. Never apply that gesture to a different map.
     let pressed,space;
@@ -457,7 +599,7 @@ const Maps = (() => {
     if (record.details) return;
     const {item}=record;
     const required=item.requiresMod ? " · "+index.mods+" ("+item.requiresMod+")" : "";
-    record.details=record.genre+" · "+item.author+required+" · "+index.version+" · "+size(item.size);
+    record.details=[item.description || item.summary, record.genre+required, size(item.size)].filter(Boolean).join(" · ");
     const src=record.art=artwork(item);
     // The same PNG may appear in many records. Intern within this catalogue
     // only, so that a turn never compares long data URLs pairwise.
@@ -474,14 +616,16 @@ const Maps = (() => {
       slot.index=index;
       describe(index,record);
       updateText(slot.title,item.project || item.name || item.folder || "");
+      updateText(slot.author,item.author || "");
       updateText(slot.meta,record.details);
       bindArtwork(slot,item,record.art,record.artId);
     }
-    if (slot.save.disabled!==busy) slot.save.disabled=busy;
-    const label=busy ? index.loading : index.install;
-    if (slot.label!==label) {
-      updateText(slot.save,label);
+    const saved=item.key && data.keys.has(item.key.toLowerCase());
+    const label=saved ? index.installed : busy ? index.loading : index.install;
+    if (slot.label!==label || slot.present!==!!saved || slot.save.disabled!==!!(busy||saved)) {
+      Authors.installLabel(slot.save,saved,busy,busy ? index.loading : index.install);
       slot.label=label;
+      slot.present=!!saved;
     }
   }
   // A descriptor belongs to one filtered list. Its two neighbours reuse
@@ -633,90 +777,50 @@ const Maps = (() => {
     if (idleTask) cancelIdleCallback(idleTask);
     idleTask=warmFrame=warmTask=0;
   }
-  // Pin at most four pages worth of local artwork. A prepared page
-  // costs no timer or image traversal until its matching set changes or
-  // an icon is evicted. The tail of the list also warms the return trip.
+  // Native mapCatalog already contains the whole collection. Prepare the
+  // filtered descriptors, both forward turns, the return trip and the covers
+  // together. Retain at most four pages of still images per current index.
   function prepare(index,step) {
     cancelWarm();
     const matches=index.matches, pos=catalogPage;
     if (matches.length<=pageSize || hidden()) return;
-    let target=pos+step;
-    if (target<0 || target*pageSize>=matches.length) target=pos-step;
-    // A cache eviction only invalidates pages using that icon. Never
-    // keep an evicted Image alive through this small set of tokens.
-    // A cover already in the displayed page need not be decoded again.
-    // Memoize each *direction*, since a different approach to the same
-    // target can require different artwork (e.g. page 0 → 1 vs 2 → 1).
-    const edge=pos*2+(target>pos?1:0);
-    // A fully pinned page is independent of the direction of arrival.
-    // Reuse it without touching LRU order. Partial pages still need their
-    // own edge: the other approach can require different covers.
-    const ticket=index.ready.get(edge) ?? index.pages[target]?.pinned;
-    const resident=ticket && ticket.every(token=>token.valid);
-    const page=pageAt(index,pos);
-    const planned=page[target>pos?"forward":"backward"]!==undefined;
-    if (resident && !ticket.some(token=>token.pending) && planned) return;
-    // Once the reverse plan exists, returning across a shared cover set
-    // needs neither an idle callback nor an additional image decode.
-    if (!ticket && planned) {
-      const ahead=index.pages[target];
-      let shared=true;
-      for (const id of ahead.sources.keys()) if (!page.sources.has(id)) {
-        shared=false;
-        break;
-      }
-      if (shared) {
-        index.ready.set(edge,[]);
-        return;
-      }
-    }
-    // Prewarming must never occupy the click's frame. Only allow one idle
-    // job per shelf. Cancel it on another input, a filter or a view switch.
     const warm=()=>{
       idleTask=warmTask=0;
       if (!browsing || !visible(current) || hidden() || online.visible() ||
-          data?.index!==index || index.matches!==matches || pos!==catalogPage) return;
-      const ahead=pageAt(index,target);
-      planTurn(page,ahead);
-      if (resident && ticket.every(token=>token.valid)) {
-        for (const token of ticket) if (token.pending) decodeQueue.push(token);
-        pumpWarm();
-        return;
-      }
-      const {icons,ready}=index;
-      const tokens=[];
-      // artwork() yields only native PNGs or bundled assets. Include still
-      // thumbnails from the bundle; never animate an off-screen GIF.
-      for (const [artId,src] of ahead.sources) {
-        if (page.sources.has(artId) || src.endsWith(".gif")) continue;
-        const existing=icons.get(src);
-        if (existing?.token.valid) {
-          tokens.push(existing.token);
-          if (existing.token.pending) decodeQueue.push(existing.token);
-          // Only refresh recency when a later insertion could evict this page.
-          if (icons.size>pageSize*3) {
-            icons.delete(src);
-            icons.set(src,existing);
-          }
-          continue;
+          data?.index!==index || index.matches!==matches || pos!==catalogPage ||
+          index.lang!==document.documentElement.lang) return;
+      const page=pageAt(index,pos), sources=new Set();
+      const turns=step<0 ? [-1,1,2] : [1,-1,2];
+      for (const delta of turns) {
+        const target=pos+delta;
+        if (target<0 || target*pageSize>=matches.length) continue;
+        const ahead=pageAt(index,target);
+        planTurn(delta===2 ? pageAt(index,pos+1) : page,ahead);
+        for (const [id,src] of ahead.sources) {
+          // Reuse the visible covers and never animate an off-screen GIF.
+          if (!page.sources.has(id) && !src.endsWith(".gif")) sources.add(src);
         }
-        if (existing) icons.delete(src);
-        if (icons.size>=pageSize*4) {
-          const [key,old]=icons.entries().next().value;
-          old.token.valid=false;
-          old.token.pending=null;
-          icons.delete(key);
-        }
-        const image=new Image(), token={valid:true};
-        tokens.push(token);
-        image.decoding="async";
-        image.fetchPriority="low";
-        token.pending={image,src};
-        icons.set(src,{image,token});
-        decodeQueue.push(token);
       }
-      if (tokens.length===ahead.sources.size) ahead.pinned=tokens;
-      ready.set(edge,tokens);
+      const {icons}=index;
+      // Drop other filters and older turns without evicting any image
+      // shared by the new window. Reversing a turn preserves decoded art.
+      for (const [src,entry] of icons) {
+        if (sources.has(src) || page.sources.has(index.artIds[src])) continue;
+        entry.token.valid=false;
+        entry.token.pending=null;
+        icons.delete(src);
+      }
+      for (const src of sources) {
+        let entry=icons.get(src);
+        if (!entry) {
+          const image=new Image();
+          image.decoding="async";
+          image.fetchPriority="low";
+          const token={valid:true,pending:{image,src}};
+          icons.set(src,entry={image,token});
+        }
+        if (entry.token.pending) decodeQueue.push(entry.token);
+      }
       pumpWarm();
     };
     warmFrame=requestAnimationFrame(()=>{
@@ -765,6 +869,7 @@ const Maps = (() => {
   }
   function render() {
     if (!visible(current)) return;
+    shelf?.close();
     cancelWarm();
     watch.disconnect();
     waiting.clear();
@@ -870,19 +975,34 @@ const Maps = (() => {
     }
     if (browsing) render();
   }
+  // Directory names are user-editable. These receipts are supplied by the
+  // native inventory only for worlds still bound to their directory identity.
+  function remember(world) {
+    if (world.mapKey) data.keys.add(world.mapKey.toLowerCase());
+    if (!world.curseFile || !world.curseProject) return;
+    const project=String(world.curseProject);
+    if (!data.files.has(project)) data.files.set(project,new Set());
+    data.files.get(project).add(world.curseFile);
+  }
+  function hasMap(project,file) {
+    const files=data?.files.get(String(project));
+    return !!files && (!file || files.has(file));
+  }
   function setCount(id) {
     if (!data.worlds) return;
     const folders=new Set(data.worlds.map(item=>item.folder));
     for (const folder of data.added) folders.add(folder);
+    $("#mapCount").textContent=Authors.count.format(folders.size);
     window.Classic?.inventoryCount(id,"maps",folders.size);
   }
-  async function loadWorlds(id) {
+  async function loadWorlds(id,keepShelf,entering=false) {
     const snapshot=data, stamp=++snapshot.saves;
     const valid=()=>snapshot===data && stamp===snapshot.saves && visible(id);
     data.dirty=false;
     data.added.clear();
+    data.recent.clear();
     try {
-      const result=await readInventory(call(id,"installedWorlds"),()=>{
+      const result=await readInventory(entering ? AddonInventory.read(id,"worlds") : call(id,"installedWorlds"),()=>{
         if (valid() && !data.worlds) {
           data.worldMessage="Загружаем миры…";
           if (!browsing) render();
@@ -890,6 +1010,14 @@ const Maps = (() => {
       });
       if (!valid()) return;
       data.worlds=result.worlds;
+      data.keys.clear();
+      data.files.clear();
+      data.worlds.forEach(remember);
+      data.recent.forEach(remember);
+      if (browsing) {
+        if (online.visible()) online.refresh();
+        else render();
+      }
       picked.clear();
       data.worldMessage="";
       previews.clear();
@@ -899,7 +1027,14 @@ const Maps = (() => {
       data.worldMessage=e?.message || String(e);
       report(e);
     }
-    if (!browsing) render();
+    if (!browsing) {
+      const reopen=keepShelf && keepShelf===shelf && shelf.world;
+      render();
+      if (reopen) {
+        const index=data.shown.findIndex(item=>item.folder===reopen);
+        $("#mapRows").children[index]?.querySelector(".map-backups")?.click();
+      }
+    }
   }
   // The index is shared by all instances. Rust handles the update interval,
   // validation and last-known-good cache. A late reply must re-read the
@@ -916,6 +1051,7 @@ const Maps = (() => {
   }
   function activityChanged() {
     scheduleCheck();
+    online.activity();
     if (hidden()) { cancelWarm(); return; }
     paintIcons();
     if (browsing && visible(current) && !online.visible() && data?.index) prepare(data.index,1);
@@ -938,6 +1074,8 @@ const Maps = (() => {
         // Successful installs never overwrite a world. Keep counts immediate,
         // coalescing multiple installs into one scan on returning to the list.
         data.added.add(result.folder);
+        data.recent.set(result.folder,result);
+        remember(result);
         data.dirty=true;
         setCount(id);
       } else {
@@ -953,7 +1091,7 @@ const Maps = (() => {
   }
   async function install(project="",releaseKey,upload) {
     const id=upload?.id??current,key=id+"|"+(upload ? "drop-"+upload.serial : project);
-    if (!visible(id) || pending.has(key)) return;
+    if (!visible(id) || pending.has(key) || (releaseKey && data.keys.has(releaseKey.toLowerCase()))) return;
     interacted=true;
     online.interact();
     pending.add(key);
@@ -968,7 +1106,7 @@ const Maps = (() => {
           if (releaseKey) return call(id,"downloadCatalogMap",{project,key:releaseKey});
           return call(id,"downloadMap",{project});
         });
-        await installed(id,result,upload);
+        await installed(id,releaseKey && result?.folder ? {...result,mapKey:result.mapKey || releaseKey} : result,upload);
       },upload);
     } finally {
       pending.delete(key);
@@ -992,20 +1130,29 @@ const Maps = (() => {
         previews.clear();
         $("#maps").parentElement.classList.remove("map-browser");
         current=null;
+        shelf?.close();
         edit=null;
         data=null;
         $("#mapRows").replaceChildren();
       }
       return;
     }
-    if (current===id) return;
+    const profile=active();
+    if (current===id && data?.version===profile.version && data.loader===profile.loader) {
+      shelf?.gameChanged();
+      return;
+    }
+    // A same-ID game/loader edit invalidates both local and managed pages.
+    // Old reads still belong to the old data object and cannot publish.
+    sheets.delete($("#mapRows"));
     cancelWarm();
     current=id;
     previews.clear();
-    data={shelf:0,committed:0,saves:0,added:new Set(),worldMessage:"",catalogMessage:""};
+    $("#mapCount").textContent="";
+    data={version:profile.version,loader:profile.loader,shelf:0,committed:0,saves:0,keys:new Set(),files:new Map(),recent:new Map(),added:new Set(),worldMessage:"",catalogMessage:""};
     toggle(false);
     loadCatalog(id);
-    loadWorlds(id);
+    loadWorlds(id,null,true);
     refresh(id);
   }
   function closeCatalog() {
@@ -1013,7 +1160,7 @@ const Maps = (() => {
     toggle(false);
     return true;
   }
-  const online = CurseMaps({call,node,action,size,symbol,installed,render,resetScroll,onSourceChange:()=>{cancelWarm();sheets.delete($("#mapRows"));},
+  const online = CurseMaps({call,node,action,size,symbol,installed,hasMap,render,resetScroll,onSourceChange:()=>{cancelWarm();sheets.delete($("#mapRows"));},
     here:id=>browsing && visible(id) && id===current});
   function connect() {
     online.connect();
@@ -1051,13 +1198,13 @@ const Maps = (() => {
         // Input/change events rebuild the selection synchronously. A page
         // click only consumes it while the source and locale still match.
         if (index && index.list===data.catalog && index.lang===document.documentElement.lang &&
-            index.version===active().version) paintPage(root,index,step);
+            index.version===active().version && index.loader===active().loader) paintPage(root,index,step);
         else showCatalog(data.catalog,root,searchText($("#mapSearch").value.trim()),$("#mapFilter").value,step);
       });
     }
     $("#mapFilter").onchange=localFilter;
     $("#mapSearch").oninput=()=>online.visible()?online.search():localFilter();
-    window.addEventListener("bhLanguage",render);
+    window.addEventListener("bhLanguage",()=>online.visible()?online.language():render());
     // The deferred build-tools bundle may finish after the initial render.
     // Start the same background check even if no new render is necessary.
     sync();

@@ -195,6 +195,93 @@ fn preview_guards_replacement_expiry_and_ambiguous_format() {
 }
 
 #[test]
+fn zip_import_reuses_verified_name_once_and_never_overwrites_namesakes() {
+    let (tmp, data, m) = fixture();
+    let w = work(&data);
+    let src = tmp.path().join("Same.ZIP");
+    let mut slot = None;
+    let mut ids = Vec::new();
+    for bytes in ["first", "second"] {
+        write_archive(&src, &[("blockharbor.json", LEGACY), ("mods/fixture.jar", bytes)]);
+        let plan = w.execute(Op::Local { path: Some(src.clone()) }, &mut slot, None).unwrap();
+        assert_eq!(plan["chooseOptional"], false);
+        let token = plan["token"].as_str().unwrap();
+        let op = Op::Import {
+            token: token.into(),
+            name: plan["name"].as_str().unwrap().into(),
+            optional: false,
+        };
+        let reply = w.execute(op, &mut slot, None).unwrap();
+        assert!(w.execute(launch_import(token), &mut slot, None).is_err());
+        ids.push(reply["id"].as_str().unwrap().to_owned());
+    }
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(m.library(None).unwrap().profiles.len(), 3);
+    for (id, expected) in ids.iter().zip(["first", "second"]) {
+        assert_eq!(fs::read_to_string(data.join("instances").join(id).join("mods/fixture.jar")).unwrap(), expected);
+    }
+}
+
+#[test]
+fn d8_same_zip_and_verified_catalog_archive_install_into_separate_instances() {
+    use sha2::{Digest, Sha512};
+    for catalog in [false, true] {
+        let (tmp, data, m) = fixture();
+        let w = work(&data);
+        let path = tmp.path().join(if catalog { "same.mrpack" } else { "same.zip" });
+        if catalog {
+            write_archive(&path, &[
+                ("modrinth.index.json", INDEX),
+                ("overrides/mods/fixture.jar", "payload"),
+            ]);
+        } else {
+            write_archive(&path, &[("blockharbor.json", LEGACY), ("mods/fixture.jar", "payload")]);
+        }
+        let sha = hex::encode(Sha512::digest(fs::read(&path).unwrap()));
+        let mut ids = std::collections::HashSet::new();
+        let mut original = None;
+        for name in ["Сборка", "Сборка (1)", "Сборка (2)", "Сборка (3)"] {
+            let mut pending = None;
+            let plan = if catalog {
+                // Enter at the catalog's verified-archive boundary, offline.
+                let plan = w.preview(path.clone(), Some(&sha), &mut pending).unwrap();
+                pending.as_mut().unwrap().catalog = Some(("project1".into(), "version1".into()));
+                plan
+            } else {
+                w.execute(Op::Local { path: Some(path.clone()) }, &mut pending, None).unwrap()
+            };
+            let install = Op::Import {
+                token: plan["token"].as_str().unwrap().into(),
+                name: plan["name"].as_str().unwrap().into(),
+                optional: false,
+            };
+            let reply = w.execute(install, &mut pending, None).unwrap();
+            let id = reply["id"].as_str().unwrap();
+            assert!(ids.insert(id.to_owned()));
+            assert_eq!(reply["name"], name);
+            let profile = profiles::get(&data, id).unwrap();
+            assert_eq!(profile.name, name);
+            let root = data.join("instances").join(id);
+            assert_eq!(fs::read(root.join("mods/fixture.jar")).unwrap(), b"payload");
+            assert!(!root.join("saves/fixture").exists());
+            if original.is_none() {
+                fs::create_dir_all(root.join("saves/fixture")).unwrap();
+                fs::write(root.join("saves/fixture/level.dat"), b"world").unwrap();
+                fs::write(root.join("options.txt"), b"custom").unwrap();
+                fs::write(root.join("mods/fixture.jar"), b"changed").unwrap();
+                original = Some((profile, root));
+            }
+        }
+        let (profile, root) = original.unwrap();
+        assert_eq!(profiles::get(&data, &profile.id).unwrap(), profile);
+        assert_eq!(fs::read(root.join("saves/fixture/level.dat")).unwrap(), b"world");
+        assert_eq!(fs::read(root.join("options.txt")).unwrap(), b"custom");
+        assert_eq!(fs::read(root.join("mods/fixture.jar")).unwrap(), b"changed");
+        assert_eq!(m.library(None).unwrap().profiles.len(), 5);
+    }
+}
+
+#[test]
 fn cancelled_import_and_export_publish_nothing_and_allow_retry() {
     let (tmp, data, m) = fixture();
     let mut w = work(&data);
@@ -501,4 +588,93 @@ fn live_dev11_bundled_sync_then_undo() {
         )
         .unwrap();
     assert_eq!(snapshot(), original);
+}
+
+#[test]
+fn manifest_size_conflict_aborts_the_whole_import_and_preserves_existing_world() {
+    use sha2::{Digest, Sha512};
+    let (tmp, data, _manager) = fixture();
+    let before = profiles::state(&data).unwrap();
+    let world = data.join("instances").join(&before.active).join("saves/disposable");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), "original").unwrap();
+    let src = tmp.path().join("fixture.mrpack");
+    let cache = data.join("pack-cache-v1");
+    fs::create_dir_all(&cache).unwrap();
+    let digest = hex::encode(Sha512::digest(b"verified"));
+    fs::write(cache.join(&digest), b"verified").unwrap();
+    let mut index: Value = serde_json::from_str(INDEX).unwrap();
+    index["files"] = json!([{
+        "path": "mods/fixture.jar",
+        "hashes": { "sha512": digest },
+        "fileSize": 9,
+        "downloads": ["https://cdn.modrinth.com/test.jar"]
+    }]);
+    write_archive(&src, &[("modrinth.index.json", &index.to_string())]);
+    let w = work(&data);
+    let mut slot = None;
+    let preview = w.preview(src, None, &mut slot).unwrap();
+    let token = preview["token"].as_str().unwrap();
+    let error = w.execute(launch_import(token), &mut slot, None).unwrap_err();
+    assert!(error.contains("манифесте"), "{error}");
+    assert_eq!(before, profiles::state(&data).unwrap());
+    assert_eq!(fs::read(world.join("level.dat")).unwrap(), b"original");
+    assert_eq!(fs::read(cache.join(&digest)).unwrap(), b"verified");
+    assert_eq!(fs::read_dir(data.join(".bh-import")).unwrap().count(), 0);
+}
+
+#[test]
+#[ignore = "Original v40 archive and first 47 SHA-512 cache entries in BH_D7_FIXTURES"]
+fn d7_bmc2_v40_original_import_rolls_back_and_keeps_verified_objects() {
+    use sha2::{Digest, Sha512};
+    let fixtures = PathBuf::from(std::env::var_os("BH_D7_FIXTURES").unwrap());
+    let src = fixtures.join("M5BnAIQy.mrpack");
+    let sha = concat!(
+        "a9ebbf5132f30fa89907fcb10f7d0a92064b325afbeabf053defdd41a26b5907",
+        "cd709d253046bb43ba9164c3890b100577d822b9b899fe974c56bdfde7c572d9"
+    );
+    let (_tmp, data, _manager) = fixture();
+    let before = profiles::state(&data).unwrap();
+    let world = data.join("instances").join(&before.active).join("saves/disposable");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), b"original").unwrap();
+    let cache = data.join("pack-cache-v1");
+    fs::create_dir_all(&cache).unwrap();
+    // Seed the same authenticated object cache used by the download workers.
+    // The archive, all relative paths and its installation plan stay intact.
+    let mut hashes = Vec::new();
+    for item in fs::read_dir(fixtures.join("d7_bmc_cache")).unwrap() {
+        let item = item.unwrap();
+        let raw = fs::read(item.path()).unwrap();
+        let key = hex::encode(Sha512::digest(&raw));
+        assert_eq!(item.file_name().to_str(), Some(key.as_str()));
+        fs::write(cache.join(&key), raw).unwrap();
+        hashes.push(key);
+    }
+    assert_eq!(hashes.len(), 47);
+    let mut slot = None;
+    let w = work(&data);
+    let preview = w.preview(src, Some(sha), &mut slot).unwrap();
+    assert_eq!(preview["format"], "mrpack");
+    slot.as_mut().unwrap().catalog = Some(("shFhR8Vx".into(), "M5BnAIQy".into()));
+    let token = preview["token"].as_str().unwrap();
+    for attempt in 1..=2 {
+        let err = w.execute(launch_import(token), &mut slot, None).unwrap_err();
+        eprintln!("BMC2 v40 import attempt {attempt}: {err}");
+        assert!(err.contains("манифесте") && err.contains("SHA-512"), "{err}");
+        assert_eq!(before, profiles::state(&data).unwrap());
+        assert_eq!(fs::read(world.join("level.dat")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(data.join(".bh-import")).unwrap().count(), 0);
+        let log: Value = serde_json::from_slice(
+            &fs::read(data.join("pack-install-last-error.json")).unwrap()
+        ).unwrap();
+        assert_eq!(log["manifest"]["catalog"], json!(["shFhR8Vx", "M5BnAIQy"]));
+        assert_eq!(log["manifest"]["archive_sha512"], sha);
+        assert!(log["cache"]["SizeConflict"].is_number());
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), hashes.len());
+        for hash in &hashes {
+            assert_eq!(hex::encode(Sha512::digest(fs::read(cache.join(hash)).unwrap())), *hash);
+        }
+        eprintln!("No new profile, empty staging, disposable world intact, 47 cached files intact");
+    }
 }

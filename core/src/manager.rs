@@ -190,6 +190,9 @@ pub struct Library {
     pub profiles: Vec<Build>,
     pub deleted: Vec<Build>,
     pub active: String,
+    // While a game is running, active remains the previously selected build.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
     pub season: String,
@@ -245,6 +248,21 @@ fn exists(path: &Path) -> bool {
     ensure_real(path).is_ok() && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 fn decorate(data: &Path, p: Profile, deleted: bool) -> Build {
+    decorate_with(data, p, deleted, exists)
+}
+// One library snapshot can contain many profiles using the exact same
+// runtime, vanilla client and metadata. Never share checks with a launch,
+// subsequent snapshot, marker, or another instance's save directory.
+fn snapshot_probe(mut test: impl FnMut(&Path) -> bool) -> impl FnMut(&Path) -> bool {
+    let mut files = std::collections::HashMap::<std::ffi::OsString,bool>::new();
+    move |path| {
+        if let Some(&value) = files.get(path.as_os_str()) { return value; }
+        let value = test(path);
+        files.insert(path.as_os_str().to_owned(),value);
+        value
+    }
+}
+fn decorate_with(data: &Path, p: Profile, deleted: bool, mut exists: impl FnMut(&Path) -> bool) -> Build {
     let game = data.join("game");
     let r = previous(&marker(data, &p, deleted), &p).filter(|r| {
         let v = game.join("versions");
@@ -525,7 +543,7 @@ impl Manager {
     }
     fn lock_tree(data: &Path) -> Result<File> {
         if !data.is_absolute() || data.file_name() != Some("BlockHarbor-4".as_ref()) {
-            return Err("Нужна отдельная папка BlockHarbor 4.".into());
+            return Err("Нужна отдельная папка BlockHarbor.".into());
         }
         let path = data.join("development.lock");
         ensure_real(&path)?;
@@ -538,7 +556,7 @@ impl Manager {
             .open(path)
             .map_err(disk)?;
         lock.try_lock()
-            .map_err(|_| "Другая копия BlockHarbor 4 уже использует папку сборок.")?;
+            .map_err(|_| "Другая копия BlockHarbor уже использует папку сборок.")?;
         migration::recover(data)?;
         Ok(lock)
     }
@@ -628,7 +646,7 @@ impl Manager {
     }
     pub fn library(&self, op: Option<Op>) -> Result<Library> {
         let guard = self.job();
-        let (state, db) = if let Some(op) = op {
+        let (state, db, created_id) = if let Some(op) = op {
             let parallel_create = guard.game().filter(|_| matches!(op, Op::Create { .. }));
             // Editing a different profile must never change the identity of
             // the running JVM or redirect a Steam session to another folder.
@@ -717,7 +735,9 @@ impl Manager {
         } else {
             profiles::operate(&self.data, None, None)?
         };
-        let list = |v: Vec<Profile>, d| v.into_iter().map(|p| decorate(&self.data, p, d)).collect();
+        let mut probe = snapshot_probe(exists);
+        let mut list = |v: Vec<Profile>, d| v.into_iter()
+            .map(|p| decorate_with(&self.data, p, d, &mut probe)).collect();
         let (player, auto_memory) = Player::resolved_from(&db, self.recommended_mb)?;
         Ok(Library {
             network_mode: auth::network_from(&db)?,
@@ -729,6 +749,7 @@ impl Manager {
             profiles: list(state.profiles, false),
             deleted: list(state.deleted, true),
             active: state.active,
+            created_id,
             home: state.home,
             season: state.season,
             // Existing explicit choices survive updates. Do not infer consent from
@@ -948,6 +969,9 @@ impl Manager {
                         .error
                         .as_deref()
                         .is_some_and(crate::diagnostics::history::build_issue);
+                    if let Some(text) = job.error.take() {
+                        job.error = Some(crate::diagnostics::history::preparation_error(text, &job.stage));
+                    }
                 }
                 if let Some(mut live) = job.session.take() {
                     // Preparation of B failed, but A is still observed by its
@@ -1018,6 +1042,23 @@ impl Manager {
 
 #[cfg(test)]
 mod startup_recovery {
+    #[test]
+    fn duplicate_file_probes_are_scoped_to_one_library_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("client.jar");
+        std::fs::write(&file, b"client").unwrap();
+        let mut reads = 0;
+        {
+            let mut exists = super::snapshot_probe(|p| { reads += 1; super::exists(p) });
+            assert!(exists(&file));
+            assert!(exists(&file));
+            assert!(!exists(&dir.path().join("missing.jar")));
+        }
+        assert_eq!(reads, 2);
+        std::fs::remove_file(&file).unwrap();
+        assert!(!super::snapshot_probe(super::exists)(&file));
+        assert!(!super::exists(&file));
+    }
     use super::*;
 
     fn sample(n: usize) -> Profile {

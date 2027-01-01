@@ -46,13 +46,18 @@ const Diagnostics = (() => {
         if (ticket===generation && current===id) list.textContent="Загружаем записи…";
       });
       if(ticket!==generation || current!==id) return;
+      // A cached 4.0.8 history can mix missing catalog tags with real
+      // errors. Never clear a record the player did not actually see.
+      const visible=items.map(item=>({...item,findings:item.findings.filter(f=>
+        f.severity==="error" || !["catalog_game","catalog_loader"].includes(f.id))
+      })).filter(item=>item.findings.length);
       const groups=new Map();
-      for(const item of items) for(const finding of item.findings) {
+      for(const item of visible) for(const finding of item.findings) {
         const key=JSON.stringify([finding.id,finding.title,finding.advice]);
         if(!groups.has(key)) groups.set(key,[]);
         groups.get(key).push({item,finding});
       }
-      records=groups.size ? items : [];
+      records=visible;
       window.Classic?.inventoryCount(id,"diagnostics",groups.size);
       list.replaceChildren(...Array.from(groups.values(),groupCard));
       if(!groups.size) list.append(el("p","Пока нет записанных ошибок.","empty"));

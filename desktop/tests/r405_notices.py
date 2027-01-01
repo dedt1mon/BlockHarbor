@@ -13,6 +13,7 @@ WITH_ISSUES = """() => {
         const read = mock[name];
         mock[name] = async (id, op) => {
             const result = await read(id, op);
+            if (op.action === "datapackTarget") result.locked = op.world === "Island 1";
             if (!['list','installedWorlds','datapacks'].includes(op.action)) return result;
             const rows = result.items || result.worlds || result;
             Object.assign(rows[0], {issues:messages, warnings:messages, warning:messages[0],
@@ -86,6 +87,8 @@ def check_notices(browser):
         expect(q('#dataRows .mod-toggle').first).to_be_disabled()
 
         # Actual read failures must still be actionable.
+        # Simulate external disk change. A warm read serves the frozen snapshot until invalidated.
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
         page.evaluate("""() => {
             const read = mock.mods;
             mock.mods = async (id, op) => {

@@ -69,6 +69,8 @@ impl Manager {
                 | Op::MapCatalog {}
                 | Op::MapIcons { .. }
                 | Op::InstalledWorlds {}
+                | Op::DatapackTarget { .. }
+                | Op::WorldBackups { .. }
                 | Op::Datapacks { .. }
                 | Op::List {}
         ) {
@@ -82,7 +84,7 @@ impl Manager {
             let root = self.data.join("instances").join(id);
             // The shelf never touches saves. Thumbnail reads validate each
             // folder independently and must not replay journals per scroll.
-            if !matches!(op, Op::MapCatalog {} | Op::MapIcons { .. })
+            if !matches!(op, Op::MapCatalog {} | Op::MapIcons { .. } | Op::DatapackTarget { .. })
                 && !job.running
                 && !job.uses(id)
             {

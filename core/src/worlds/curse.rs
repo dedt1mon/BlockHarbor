@@ -142,6 +142,9 @@ fn projects(raw: &Value, offset: u32, page_ref: &MapPage) -> Result<Value> {
         }
     }
     result["categories"] = Value::Array(categories);
+    if let Some(items) = result["items"].as_array_mut() {
+        crate::mods::api::descriptions::register(items, "summary");
+    }
     if page_ref.stop.load(Ordering::Acquire) {
         return Err(OFFLINE.into());
     }
@@ -296,7 +299,34 @@ pub(super) fn install(work: &Work<'_>, project: u32, file: u32) -> Result<Value>
         return Err(INVALID.into());
     }
     work.check()?;
+    let installed = super::scan::maps::installed_curse(work, project)?;
+    if file != 0 && installed.contains(&file) {
+        return Err(super::scan::maps::DUPLICATE.into());
+    }
     let api = Client::new(work.mode, work.stop.clone())?;
+    // "Latest" is not an identity. Resolve it before requesting any archive
+    // if this profile already contains a file from the project.
+    let file = if file == 0 && !installed.is_empty() {
+        let raw = api.page("/v1/maps/files", &json!({
+            "project":project, "offset":0, "compatible":true, "game":work.p.version
+        }))?;
+        let page = files(&raw, 0, &work.p.version)?;
+        let row = page["items"].as_array().ok_or(INVALID)?.iter()
+            .filter(|r| r["allowed"] == true && r["compatible"] == true)
+            .min_by_key(|r| match r["release"].as_u64() {
+                Some(n @ 1..=3) => n,
+                _ => 4,
+            })
+            .ok_or("CURSE_SELECT_FILE")?;
+        let resolved = id(&row["id"])?;
+        if installed.contains(&resolved) {
+            return Err(super::scan::maps::DUPLICATE.into());
+        }
+        resolved
+    } else {
+        file
+    };
+    work.check()?;
     let mut response =
         api.archive(&json!({"project":project,"file":file,"game":work.p.version}))?;
     let record = metadata(response.headers(), project, file)?;
@@ -341,7 +371,8 @@ pub(super) fn install(work: &Work<'_>, project: u32, file: u32) -> Result<Value>
     ticket.verify();
     // Verify the exact handle used for unpacking, including a recheck of SHA-1.
     let installed =
-        super::scan::maps::install_online(work, &path, &record.name, record.size, record.sha1)?;
+        super::scan::maps::install_online(work, &path, &record.name, record.size, record.sha1,
+            project, record.file)?;
     ticket.done();
     Ok(installed)
 }

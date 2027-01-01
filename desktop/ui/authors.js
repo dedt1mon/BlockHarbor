@@ -27,32 +27,41 @@ const Authors = (() => {
   // Reuse only detached, inert metadata. Controls, version pickers, artwork
   // and callbacks always belong to a single query and profile.
   const captions = new WeakMap(), spare={list:[], visual:[], pack:[]};
+  // Reused across all five addon catalogues. The map registry has no
+  // download totals, so omit that field unless the source supplies one.
+  function addonHeading(title,author,downloads) {
+    const line=document.createElement("div"), byline=document.createElement("div");
+    line.className="addon-heading-line";
+    byline.className="addon-byline";
+    title.translate=author.translate=false;
+    byline.append(author);
+    if (downloads) byline.append(downloads);
+    line.append(title,byline);
+    return line;
+  }
   function makeCaption(style) {
     const el = name => document.createElement(name);
     const root=el("div"), title=el("h3"), author=el(style==="list"?"span":"small");
     const description=el("p"), downloads=el("span"), number=document.createTextNode("");
     downloads.append(glyph("download"),number);
-    root.append(title);
-    if (style==="list") {
-      root.className="mod-info";
-      const meta=el("small");
-      meta.className="mod-meta";
-      meta.append(author,downloads);
-      root.append(meta,description);
-    } else if (style==="visual") {
-      const foot=el("div");
-      foot.className="pack-foot";
-      downloads.append(el("b"));
-      foot.append(downloads);
-      root.append(author,description,foot);
-    } else root.append(author,downloads);
-    return {style,root,title,author,description,number};
+    const slot=el("div"), summary=el("div");
+    slot.className="version-slot";
+    summary.className="version-summary";
+    slot.append(summary);
+    summary.append(description);
+    if (style==="pack") root.append(title,author,downloads);
+    else {
+      if (style==="list") root.className="mod-info";
+      if (style==="visual") downloads.append(el("b"));
+      root.append(addonHeading(title,author,downloads),slot);
+    }
+    return {style,root,title,author,description,slot,number};
   }
   function caption(row,hit,style="list") {
     const fields=spare[style].pop() || makeCaption(style);
     fields.title.textContent=hit.title || "";
     fields.author.textContent=hit.author || "";
-    fields.description.textContent=hit.description || "";
+    fields.title.translate=fields.author.translate=false;
     fields.number.data=count.format(hit.downloads);
     captions.set(row,fields);
     return fields;
@@ -114,8 +123,19 @@ const Authors = (() => {
     }
     map.delete(key);
   }
-  // Page identity contains exactly the public compatibility, filter and
-  // pagination inputs. Never send launcher profile IDs, paths or world names.
+  // Keep the full navigation context in memory only. Neither the profile key
+  // nor the UI language is part of the public search request. Artwork bytes
+  // and translations are shared only by asset ID and exact source text.
+  const language=()=>document.documentElement?.lang || "ru";
+  function context(scope) {
+    const current=typeof active==="function" ? active() : null;
+    const id=scope[0]==="pack" ? current?.id : scope[scope[0]==="visual" ? 2 : 1];
+    return [id || "",current?.version || "",current?.loader || "",language()];
+  }
+  // Offline reads can contain only the subset whose exact file compatibility
+  // is provable locally. Such a shelf can have partial=false and three hits.
+  // A short *live* page, on the other hand, can be complete and is valid.
+  const complete=value=>Array.isArray(value?.hits) && !value.offline && !value.partial && !value.preview;
   const warmingPages = new Map(), shelves = new Map(), shelfReads = new Map();
   const bundledImages = new WeakSet();
   const defaults = {query:"",sort:"relevance",category:"",offset:0};
@@ -141,7 +161,7 @@ const Authors = (() => {
           : type === "resource" ? "resourcepack" : "shader"};
     const {query="",sort="relevance",category="",offset=0} = args;
     if (offset || query || category || sort!=="relevance") fields.page={query,sort,category,offset};
-    return {key:JSON.stringify(fields),fields};
+    return {key:JSON.stringify([context(scope),fields]),fields};
   }
   // Both the disk-only and refreshed pages may contain a bounded set of
   // thumbnails. Extract them once, never duplicate them in page history.
@@ -196,51 +216,88 @@ const Authors = (() => {
     // a previous request within one event loop turn. Coalesce those reads
     // before sending IPC. A separate warmup or a requested neighbour stays
     // valid, even after its original foreground result has been superseded.
-    const current=()=>!foreground || visible?.key===key ||
+    const current=()=>visible?.key===key ||
       visible?.neighbors.has(key) || wanted.has(key);
     const local = Promise.resolve().then(()=>current() ? invoke("packs",{op}) : null)
       .then(value=>current() ? unpack(value,key,retained) : null).then(value => {
-      if (value?.hits?.length && !value.partial) store(shelves,key,value,64);
+      if (complete(value)) store(shelves,key,value,48);
       return value;
     }).catch(()=>null).finally(()=>shelfReads.delete(key));
     shelfReads.set(key,local);
     return local;
   }
-  function startPage(entry, query, needed = () => true, deferRefresh=false) {
-    const {key,fields} = entry;
-    const previous = warmingPages.get(key);
-    if (previous) {
-      // The refresh can outlive both caches. Reuse its network promise, but
-      // rehydrate evicted images in one local read even if HTTP is stalled.
-      const local=previous.local.then(saved=>{
-        if (!needsImages(saved)) return saved;
-        return readShelf(entry).then(page=>page || saved);
-      });
-      return {local,live:previous.live};
+  // All non-interactive search IPC shares two slots, including profile
+  // warmup. A click promotes queued work and joins a request already sent.
+  const background=new Map();
+  let readers=0;
+  function runBackground() {
+    if (window.LauncherActivity.hidden) return;
+    while (readers<2 && background.size) {
+      const key=[...background.keys()].find(k=>visible?.neighbors.has(k)) ?? background.keys().next().value;
+      const job=background.get(key);
+      background.delete(key);
+      if (!job.needed()) { job.resolve(null);continue; }
+      readers++;
+      job.run().finally(()=>{readers--;runBackground();});
     }
-    // At a preview boundary a completed disk miss can be reused by the
-    // normal two-slot network queue. A click can still bypass that queue.
-    const local = entry.missing ? Promise.resolve(null) : readShelf(entry);
-    const live = local.then(async saved => {
-      if (saved?.hits && !saved.offline && !saved.partial) return saved;
-      // Fast scrolling through bundled pages should not generate one
-      // request per click. Only revalidate a preview if the user paused.
-      // Resolve the local shelf on input. Coalesce only HTTP while the
-      // user is typing, leaving the snapshot free to paint immediately.
-      const typing=fields.page?.query && !fields.page.offset;
-      if ((typing || deferRefresh) && saved?.hits?.length && !saved.partial)
-        await new Promise(resolve=>setTimeout(resolve,typing ? 90 : 115));
-      if (window.LauncherActivity.hidden || (!needed() && visible?.key!==key)) return null;
-      if (query) return query();
-      return invoke("packs",{op:{action:"warm",...fields}});
-    }).then(value=>unpack(value,key)).then(value => {
-      if (value?.hits?.length && !value.partial && !value.offline) store(recent,key,value,64);
-      return value;
-    }).finally(() => {
-      if (warmingPages.get(key)?.live === live) warmingPages.delete(key);
+  }
+  function startPage(entry, query, needed = () => true) {
+    const {key,fields}=entry;
+    const previous=warmingPages.get(key);
+    if (previous) {
+      if (visible?.key===key && background.has(key)) {
+        const job=background.get(key);
+        background.delete(key);
+        job.run();
+      }
+      return previous;
+    }
+    const relevant=()=>needed() || visible?.key===key || visible?.neighbors.has(key) || wanted.has(key);
+    const local=entry.missing ? Promise.resolve(entry.saved || null) : readShelf(entry);
+    const live=local.then(saved=>{
+      if (complete(saved)) return saved;
+      if (window.LauncherActivity.hidden || !relevant()) return null;
+      const read=()=>query ? query() : invoke("packs",{op:{action:"warm",...fields}});
+      if (visible?.key===key) return read();
+      return new Promise((resolve,reject)=>{
+        const run=()=>Promise.resolve().then(read).then(resolve,reject);
+        background.set(key,{needed:relevant,run,resolve});
+        runBackground();
+      });
+    }).then(value=>{
+      if (!relevant()) return null;
+      const page=unpack(value,key);
+      if (complete(page)) store(recent,key,page,48);
+      return page;
+    }).finally(()=>{
+      if (warmingPages.get(key)?.live===live) warmingPages.delete(key);
     });
-    warmingPages.set(key, {local,live});
-    return {local,live};
+    const reads={local,live};
+    warmingPages.set(key,reads);
+    return reads;
+  }
+  // Reuse the pages already requested by activate. Never issue another
+  // search merely to warm captions, or send local file names for translation.
+  let textRun=0;
+  function prepareText({id,loader,version},kind,valid) {
+    const run=++textRun, lang=language();
+    const relevant=()=>run===textRun && lang===language() && valid();
+    const scopes={mods:["mods",id,loader,version],shader:["visual","shader",id,version],
+      resource:["visual","resource",id,version],worlds:["datapacks",id,version]};
+    const names=loader==="vanilla"?["resource","worlds"]:Object.keys(scopes);
+    const distance=k=>Math.abs(names.indexOf(k)-names.indexOf(kind));
+    for (const name of names.sort((a,b)=>distance(a)-distance(b))) {
+      const {key,fields}=address(scopes[name],defaults);
+      let seen;
+      const prepare=value=>{
+        if (value===seen || !relevant() || !complete(value)) return;
+        seen=value;
+        CatalogCopy.warm(value.hits.slice(0,name===kind?8:5),fields,relevant,name!==kind);
+      };
+      prepare(cachedPage(key) || cachedPage(key,shelves));
+      const reads=warmingPages.get(key);
+      if (reads) for (const read of [reads.local,reads.live]) read.then(prepare).catch(()=>{});
+    }
   }
   function preload(scope, args, query) {
     const entry = address(scope,args);
@@ -254,7 +311,7 @@ const Authors = (() => {
   const wanted=new Set(), iconJobs=new Map();
   let passive=0, failedIcons=0;
   function activate(profile) {
-    const token=profile ? JSON.stringify([profile.version,profile.loader]) : "[]";
+    const token=JSON.stringify([profile?.id,profile?.version,profile?.loader,language()]);
     if (token===activation) return;
     activation=token;
     clearTimeout(activationTimer);
@@ -281,9 +338,8 @@ const Authors = (() => {
   }
   function warmIcons(key,value,priority=0) {
     if (!value?.hits || (!priority && activation && !wanted.has(key))) return;
-    // Distant pages can reuse every bundled image, but limit speculative
-    // downloads there to the first viewport until they get closer.
-    const hits=value.hits.slice(0,priority>0 ? 5 : activation || priority ? 32 : 4);
+    // Pin the entire bounded page. The first visible rows still win the queue.
+    const hits=value.hits.slice(0,priority || activation ? 32 : 4);
     for (const [rank,hit] of hits.entries()) {
       if (!hit.iconAsset) continue;
       const id=hit.id+"/"+hit.iconAsset;
@@ -297,7 +353,7 @@ const Authors = (() => {
     if (window.LauncherActivity.hidden) return;
     // Limit traffic during an outage. A foreground card always has its
     // own path through drain(), independent of this speculative queue.
-    while (passive<6 && iconJobs.size && failedIcons<8) {
+    while (passive<4 && iconJobs.size && failedIcons<8) {
       let selected;
       for (const item of iconJobs) if (!selected || item[1].score<selected[1].score) selected=item;
       const [id,{rank,hit}]=selected;
@@ -308,7 +364,7 @@ const Authors = (() => {
       raster(hit.id,hit.iconAsset).then(src=>{
         if (activation!==token || !valid(src)) return;
         failedIcons=0;
-        if (rank<5) decode(src);
+        if (rank<5 || visible?.neighbors.has(selected[1].key)) decode(src);
       }).catch(()=>{if(activation===token)failedIcons++;})
         .finally(()=>{passive--;warmNext();});
     }
@@ -332,16 +388,20 @@ const Authors = (() => {
   const diskMisses=new Map();
   function leave(group) {
     if (!visible || visible.group!==group) return;
-    // The HTTP request can remain pending during an outage. Release its
-    // references to old rows, filters and encoded covers on navigation.
-    if (!wanted.has(visible.key)) warmingPages.delete(visible.key);
+    // An in-flight request remains joinable on a rapid return. Only one
+    // generation may commit it, and the promise removes itself on settlement.
     visible=undefined;
     cancelWarmups();
     clearTimeout(refillTimer);
     clearTimeout(aheadTimer);
     ahead.clear();
     disk.clear();
+    labelJobs.clear();
     for (const [id,task] of iconJobs) if (!wanted.has(task.key)) iconJobs.delete(id);
+    for (const [key,job] of background) if (!wanted.has(key)) {
+      background.delete(key);
+      job.resolve(null);
+    }
   }
   function navigation(scope,args,key) {
     const list=args.offset ? address(scope,{...args,offset:0}).key : key;
@@ -354,16 +414,21 @@ const Authors = (() => {
     // results immediately, without a competing HTTP refresh per selection.
     const switching=!offset && trail?.group===scope[0] && list!==trail.list && time-trail.time<220;
     trail={list,time,offset,direction,count,group:scope[0]};
-    return {key,group:scope[0],neighbors:new Map(),direction,count,switching};
+    return {key,scope,args,lang:language(),group:scope[0],neighbors:new Map(),direction,count,switching};
   }
   function heat(key,value) {
-    // Crossing into the first two neighbours promotes existing cache hits
-    // without waiting for the foreground click or a second disk read.
-    if (visible?.neighbors.get(key)<=-76) for (const hit of value?.hits || []) {
+    const route=visible;
+    if (!route?.neighbors.has(key) || !value?.hits?.length || route.lang!==language()) return;
+    for (const hit of value.hits) {
       const src=images.get(hit.id+"/"+hit.iconAsset);
-      if (src && src.length<32000) decode(src);
+      if (src) decode(src);
     }
-    if (!visible?.diskOnly && visible?.neighbors.has(key)) warmIcons(key,value,visible.neighbors.get(key));
+    if (route.diskOnly || !complete(value)) return;
+    warmIcons(key,value,route.neighbors.get(key));
+    // A language/filter change invalidates queued speculative translations.
+    if (route.group==="pack") warmLabels(route,key,value.hits);
+    CatalogCopy.warm(value.hits,address(route.scope,defaults).fields,
+      ()=>visible===route && route.neighbors.has(key) && !window.LauncherActivity.hidden);
   }
   function refill() {
     if (window.LauncherActivity.hidden) return;
@@ -385,7 +450,7 @@ const Authors = (() => {
       const failed=()=>{ if (needed()) store(failedBlocks,entry.block,true,32); };
       live.then(value=>{
         if (!needed() || !value) return;
-        if (value.offline || value.partial) return failed();
+        if (!complete(value)) return failed();
         failedBlocks.delete(entry.block);
         for (const [k,miss] of diskMisses) if (miss.value===entry.block) diskMisses.delete(k);
         heat(key,value);
@@ -419,20 +484,19 @@ const Authors = (() => {
       disk.delete(key);
       const known=cachedPage(key) || cachedPage(key,shelves);
       if (known) { heat(key,known); continue; }
-      if (warmingPages.has(key)) continue;
-      const queueNetwork=()=>{
-        if (visible?.neighbors.has(key) && !visible.diskOnly && !warmingPages.has(key)) {
-          ahead.set(key,{...entry,missing:true});
+      const queueNetwork=saved=>{
+        if (visible?.neighbors.has(key) && !visible.diskOnly) {
+          ahead.set(key,{...entry,missing:true,saved});
           refill();
         }
       };
-      if (lookup(diskMisses,key,4000)) { queueNetwork(); continue; }
+      if (warmingPages.has(key) || lookup(diskMisses,key,4000)) { queueNetwork(); continue; }
       diskCount++;
       readShelf(entry).then(saved=>{
-        if (saved?.hits?.length && !saved.partial) heat(key,saved);
+        if (complete(saved) || visible?.diskOnly) heat(key,saved);
         else {
-          store(diskMisses,key,entry.block,48);
-          queueNetwork();
+          if (!saved) store(diskMisses,key,entry.block,48);
+          queueNetwork(saved);
         }
       }).catch(()=>{}).finally(()=>{diskCount--;
         // Let input and image presentation run before another pair of
@@ -442,7 +506,7 @@ const Authors = (() => {
     }
   }
   function prepareWindow(route,scope,args,value) {
-    if (route!==visible || !value?.hits?.length) return value;
+    if (route!==visible || !Array.isArray(value?.hits)) return value;
     // An expired search may be the only available copy during an outage.
     // Read adjacent SQLite pages just like fresh ones, without speculative
     // HTTP for gaps, covers or releases. Explicit clicks can still retry.
@@ -459,29 +523,20 @@ const Authors = (() => {
       if (!covers.has(entry[0])) covers.set(entry[0],entry);
     }
     recentCovers=[...covers.values()];
-    route.diskOnly=value.offline && !value.preview;
+    route.diskOnly=!complete(value);
     if (!route.diskOnly) warmIcons(route.key,value,-128);
     clearTimeout(aheadTimer);
     ahead.clear();
     disk.clear();
     route.neighbors.clear();
-    if (value.partial) return value;
+    if (value.partial || route.lang!==language()) return value;
     const offset=args.offset || 0;
     const total=value.remoteTotal ?? value.total;
-    // A single open warms two pages. Consecutive clicks extend the window
-    // up to two five-page batches, mirrored when navigating backwards.
-    // Always retain one neighbour in the other direction for a quick turn.
-    const direction=route.direction || 1;
-    const steps=[direction,2*direction];
-    if (route.direction) {
-      steps.push(-direction);
-      // Large images consume the byte limit before the entry limit. Keep
-      // headroom for the current page and a turn in the opposite direction.
-      const pageBytes=value.hits.reduce((sum,h)=>sum+(images.get(h.id+"/"+h.iconAsset)?.length || 0),0);
-      const capacity=pageBytes ? Math.max(2,Math.floor(imageBudget/pageBytes)-3) : 10;
-      const span=Math.min(10,4+route.count*2,capacity);
-      for (let n=3;n<=span;n++) steps.push(n*direction);
-    }
+    // A rolling window rather than a speculative scan of ten pages.
+    // On reversal prioritize the previous page. In a forward streak the
+    // third page is useful only when no game is running.
+    const steps=route.direction<0 ? [-1,1,2] : [1,2,-1];
+    if (route.direction===1 && !gameSession()) steps.push(3);
     for (const [i,step] of steps.entries()) {
       const next=offset+step*20;
       if (next<0 || next>=total || next>100000 || (step>0 && value.more===false)) continue;
@@ -500,15 +555,15 @@ const Authors = (() => {
     }
     return value;
   }
-  async function page(scope, args, query, refresh) {
+  async function page(scope,args,query) {
     if (visible) leave(visible.group);
-    const entry = address(scope,args), {key}=entry;
-    const route = visible = navigation(scope,args,key);
+    const entry=address(scope,args), {key}=entry;
+    const route=visible=navigation(scope,args,key);
     if (!route.direction) foregroundUntil=performance.now()+55;
-    const ready = value => {
-      if (scope[0]==="mods" && value?.hits?.length) {
-        value=modPage(scope,value);
-      } else if (unavailable.size && value?.hits?.length) {
+    const ready=value=>{
+      if (visible!==route) return {hits:[],total:0};
+      if (scope[0]==="mods" && value?.hits?.length) value=modPage(scope,value);
+      else if (unavailable.size && value?.hits?.length) {
         const hits=value.hits.filter(h=>h.publisher?.versions?.length ||
           !lookup(unavailable,releaseKey(scope,h.id),300000));
         if (hits.length!==value.hits.length) value={...value,hits};
@@ -516,44 +571,27 @@ const Authors = (() => {
       return prepareWindow(route,scope,args,value);
     };
     failedIcons=0;
-    const old = cachedPage(key);
+    const old=cachedPage(key) || cachedPage(key,shelves);
     if (old) return ready(old);
-    // A live game shares CPU with WebView. While stepping through filters,
-    // avoid a competing network refresh for every intermediate snapshot.
-    // Shelf misses and explicit version/install requests never wait here.
-    const {local,live} = startPage(entry,query,()=>visible===route,route.switching || route.count>=2 || !!gameSession());
-    // A preserved disk snapshot may be shown immediately while a stale
-    // page is revalidated. It is never used as an installation plan.
-    // Publisher-only matches are valid local results even when Modrinth
-    // hasn't replied yet. Keep their actions available during revalidation.
-    const snapshot = local.then(value => {
-      if (value?.hits?.length || (value?.hits && !value.offline && !value.partial)) return value;
-      return live;
-    });
-    try {
-      const firstResult = await Promise.race([live,snapshot]);
-      if (!firstResult) return visible===route ? ready(unpack(await query())) : {hits:[],total:0};
-      if ((firstResult.offline || firstResult.partial) && refresh) {
-        // Let the caller paint the snapshot first, even on an already
-        // resolved transfer. Its late completion cannot target another page.
-        queueMicrotask(() => live.then(value => {
-          if (visible!==route || !value || value===firstResult || value.partial || value.offline) return;
-          value=ready(value);
-          const prefix = {mods:"mod",datapacks:"data",pack:"pack",visual:"visual"}[route.group];
-          const hits = document.getElementById(prefix + "Hits");
-          // Never move targets underneath a click, an open chooser or the
-          // keyboard cursor. The fresh page remains available on reopening.
-          if (!busy() && !hits.scrollTop && !hits.querySelector(
-              'button:hover, [data-picked], [data-project]:focus-within, [aria-expanded="true"]')) refresh(value);
-        }).catch(()=>{}));
-      }
-      return ready(firstResult);
-    } catch (error) {
-      const saved = await local;
-      if (saved?.hits?.length) return ready({...saved,offline:true});
-      if (/отмен/i.test(String(error)) && visible===route && !busy()) return ready(unpack(await query()));
-      throw error;
+    const {local,live}=startPage(entry,query,()=>visible===route);
+    // Never race a locally compatible subset against the authoritative result.
+    // Keep the last committed rows inert and paint exactly once. On a real
+    // outage the verified offline subset remains usable, explicitly labelled.
+    let result,error;
+    try { result=await live; } catch (e) { error=e; }
+    if (visible!==route) return {hits:[],total:0};
+    if (!result && (!error || /отмен/i.test(String(error))) && !busy() && !window.LauncherActivity.hidden) {
+      try {
+        result=unpack(await query(),key);
+        if (visible===route && complete(result)) store(recent,key,result,48);
+      } catch (e) { error=e; }
     }
+    if (complete(result)) return ready(result);
+    const saved=await local;
+    if (saved?.hits?.length && (!result?.hits?.length || saved.hits.length>result.hits.length))
+      return ready({...saved,offline:true});
+    if (result?.hits) return ready({...result,offline:true});
+    throw error || new Error("Каталог временно недоступен.");
   }
 
   // Read project releases from the exact game/loader shelf first. A stale
@@ -565,6 +603,45 @@ const Authors = (() => {
   // when both speculative HTTP slots are occupied. A click or a regular
   // warmup consumes the very same promise. This tiny cache never supplies
   // an installation decision or replaces authoritative freshness checks.
+  // Search hits from the native pack index have no release number.
+  // Read the existing local-only preview for the next tiles. These hints
+  // never confirm a file. resolve() still checks the exact live pin.
+  const labels=new Map(), labelJobs=new Map();
+  let labelReads=0;
+  function packLabel(hit,filters) {
+    if (hit.githubOnly) return hit.publisher?.versions;
+    if (hit.releases?.length) return hit.releases;
+    const key=releaseKey(["pack",filters],hit.id);
+    return lookup(releases,key,300000)?.versions || lookup(labels,key,120000);
+  }
+  function warmLabels(route,key,hits) {
+    const filters=route.scope[1];
+    for (const [rank,hit] of hits.slice(0,12).entries()) {
+      if (!hit.id || hit.githubOnly || packLabel(hit,filters)) continue;
+      const id=releaseKey(route.scope,hit.id);
+      labelJobs.set(id,{key,id,rank,project:hit.id,filters,route});
+    }
+    queueMicrotask(readLabel);
+  }
+  function readLabel() {
+    if (window.LauncherActivity.hidden) return;
+    while (labelReads<2 && labelJobs.size) {
+      const job=[...labelJobs.values()].reduce((best,v)=>best.rank<=v.rank ? best : v);
+      labelJobs.delete(job.id);
+      const {route,key,id,project,filters}=job;
+      if (visible!==route || !route.neighbors.has(key) || route.lang!==language() ||
+          lookup(labels,id,120000) || lookup(releases,id,300000)) continue;
+      labelReads++;
+      const preview=()=>invoke("packs",{op:{action:"versions",project,game:filters.game,
+        loader:filters.loader,preview:true}});
+      Promise.resolve(readVersions(id,null,preview,true).display).then(data=>{
+        if (!data?.versions?.length || !(visible?.key===key || visible?.neighbors.has(key))) return;
+        const choices=InlineVersions.choices(data.versions,{kind:"modpack",...filters});
+        const best=choices.find(v=>v.kind==="release") || choices.find(v=>v.kind==="beta") || choices[0];
+        if (best) store(labels,id,[best],160);
+      }).catch(()=>{}).finally(()=>{labelReads--;readLabel();});
+    }
+  }
   const hints=new Map(), intentTimes=[];
   let inspecting=false;
   function inspect(key,preview) {
@@ -579,7 +656,7 @@ const Authors = (() => {
       .finally(()=>{ inspecting=false; });
     store(hints,key,local,3);
   }
-  function readVersions(key, query, preview) {
+  function readVersions(key, query, preview, localOnly) {
     const old = lookup(releases,key,300000);
     if (old) return {display:old,live:old};
     if (releaseReads.has(key)) return releaseReads.get(key);
@@ -590,6 +667,12 @@ const Authors = (() => {
     hints.delete(key);
     const local=prior ? Promise.resolve(prior) : hint || (preview
       ? Promise.resolve().then(preview).catch(()=>null) : Promise.resolve(null));
+    // Rendering every visible pack must not provoke a separate HTTP request
+    // when the local compatibility index already has a suitable number.
+    if (localOnly) {
+      if (!prior) store(hints,key,local,12);
+      return {display:local.then(saved=>saved || {versions:[]})};
+    }
     const live=local.then(saved => saved?.preview===false && !saved.offline ? saved : query())
       .then(remote => {
         if (!remote.offline && !remote.partial && (remote.versions || remote).length)
@@ -640,6 +723,8 @@ const Authors = (() => {
   }
   const hitAreas={mods:"modHits",datapacks:"dataHits",pack:"packHits",visual:"visualHits"};
   function bind(row, index, hit, scope, query, preview, onUnavailable) {
+    const caption=captions.get(row);
+    if (caption) CatalogCopy.bind(caption.description,hit,address(scope,defaults).fields);
     // Most projects are neither hovered nor clicked. Delay compatibility
     // serialization until the first actual request for that project.
     let key;
@@ -654,14 +739,20 @@ const Authors = (() => {
     const live=scope[0]!=="mods" ? query : async()=>modResult(scope,await query());
     function load(latest=false) {
       return versions(hit, () => {
-        const reads=readVersions(identity(),live,local);
+        const reads=readVersions(identity(),live,local,latest==="preview");
+        if (latest==="preview") return reads.display;
         // Empty *live* lists invalidate only this game + engine. Never infer
         // incompatibility from a failed refresh or an absent local preview.
         Promise.resolve(reads.live).then(result=>{
           if (!result || result.offline || result.partial || result.preview) return;
           const rows=result.versions || result;
           if (!Array.isArray(rows)) return;
-          if (rows.length) { unavailable.delete(identity()); return; }
+          if (rows.length) {
+            if (scope[0]==="pack" && !row.dataset.picked && row.isConnected && prefetch.get(row)===warm)
+              versions(hit,()=>result).then(page=>InlineVersions.suggest(row,page.versions)).catch(()=>{});
+            unavailable.delete(identity());
+            return;
+          }
           if (hit.publisher?.versions?.length && !onUnavailable) return;
           store(unavailable,identity(),true,256);
           presented.delete(identity());
@@ -720,12 +811,6 @@ const Authors = (() => {
       return {versions: pinned, direct: true, partial: true};
     }
   }
-  function options(select, choices, direct, auto) {
-    // An author-only selection always sends an explicit version. An empty
-    // version would incorrectly choose a Modrinth release during planning.
-    if (!direct) choices.unshift(new Option(auto, ""));
-    select.replaceChildren(...choices);
-  }
   // Cards near the viewport can request a missing thumbnail directly.
   // Rust returns bounded raster data, never a remote URL.
   const cards = new WeakMap(), queue = [], images = new Map(), pending = new Map();
@@ -739,7 +824,7 @@ const Authors = (() => {
       if (entry.isIntersecting) queue.push(entry.target);
     }
     drain();
-  }, {rootMargin:"180px"});
+  }, {rootMargin:"180px 0px",scrollMargin:"180px 0px"});
   function valid(src) {
     return typeof src === "string" && src.length <= 700000 &&
       /^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(src);
@@ -762,6 +847,8 @@ const Authors = (() => {
     } else {
       drain();
       if (deferredActivation) activationTimer=setTimeout(deferredActivation,32);
+      runBackground();
+      readLabel();
       readAhead();
       refill();
       warmNext();
@@ -808,29 +895,42 @@ const Authors = (() => {
   // inventory is pending. A change of build/type may not reuse those rows.
   // Retire them only in the task which actually installs the replacement.
   const owners=new WeakMap();
-  function beginPage(prefix,owner) {
+  function beginPage(prefix,owner,args) {
+    const {offset,...filter}=args;
+    const identity=JSON.stringify([owner,filter,language()]);
     const root=document.getElementById(prefix+"Hits");
     const pages=document.getElementById(prefix+"Pages");
-    const keep=owners.get(root)===owner && !!root.firstElementChild;
+    const prior=owners.get(root);
+    const keep=prior?.owner===owner && !!root.firstElementChild;
     if (!keep) {
       clearHits(root);
       pages.hidden=true;
     }
-    owners.set(root,owner);
+    if (!keep) owners.delete(root);
     root.setAttribute("aria-busy","true");
     root.inert=pages.inert=!!keep;
     let pending=true;
     function commit() {
       if (!pending) return;
       pending=false;
+      owners.set(root,{owner,identity,offset});
       clearHits(root);
       root.scrollTop=0;
       root.inert=pages.inert=false;
       root.removeAttribute("aria-busy");
     }
     function fail() {
+      // A failed page turn may restore the previous controls, never an
+      // earlier profile, locale or set of filters. Retry keeps its own target.
       if (!pending) return;
+      if (keep && prior.identity===identity && prior.offset!==offset) {
+        pending=false;
+        root.inert=pages.inert=false;
+        root.removeAttribute("aria-busy");
+        return prior.offset;
+      }
       commit();
+      owners.delete(root);
       pages.hidden=true;
     }
     return {keep,commit,fail};
@@ -848,8 +948,9 @@ const Authors = (() => {
     for (const row of rows) {
       const fields=captions.get(row);
       if (!fields || spare[fields.style].length>=24) continue;
+      InlineVersions.reset(row);
       fields.root.remove();
-      if (fields.style==="pack") fields.description.remove();
+      if (fields.style==="pack") fields.slot.remove();
       captions.delete(row);
       spare[fields.style].push(fields);
     }
@@ -1079,6 +1180,29 @@ const Authors = (() => {
   }
   // Inventories arrive as new immutable snapshots, including after a queued
   // install. Index once, not twice per card on every keystroke in a big pack.
+  // Neither a display name, ZIP name, nor a version label identifies bytes.
+  // Only verified version receipts and full content digests identify a file.
+  // A disabled archive is still installed. Local imports never use this gate.
+  function installLabel(button,local,locked=false,idle="Установить") {
+    button.disabled=!!local || locked;
+    button.classList.toggle("addon-present",!!local);
+    button.textContent=local ? "Установлено" : idle;
+    if (local) button.prepend(glyph("check"));
+  }
+  function installedFile(items, version, project) {
+    if (!Array.isArray(items) || !version) return;
+    const {sha512, size, id, communityVersion}=version;
+    const hashed=typeof sha512==="string" && /^[a-f0-9]{128}$/i.test(sha512);
+    const match=item=>{
+      if (item.folder || (size>0 && (item.size??item.bytes)>0 && (item.size??item.bytes)!==size)) return false;
+      if (hashed && item.sha512)
+        return Number.isSafeInteger(size) && size>0 && (item.size??item.bytes)===size &&
+          typeof item.sha512==="string" && item.sha512.toLowerCase()===sha512.toLowerCase();
+      return !!project && project===item.project && !!item.versionId &&
+        (item.versionId===id || item.versionId===communityVersion);
+    };
+    return items.find(item=>item.enabled && match(item)) || items.find(match);
+  }
   const installedProjects=new WeakMap();
   function installedProject(items,id) {
     if (!items || !id) return;
@@ -1087,13 +1211,16 @@ const Authors = (() => {
       projects=new Map();
       for (const item of items) {
         const key=item.project;
-        if (!key) continue;
+        if (!key) {
+          if (!item.folder && /^[a-f0-9]{128}$/i.test(item.sha512)) projects.set(null,item);
+          continue;
+        }
         const before=projects.get(key);
         if (!before || (!before.enabled && item.enabled)) projects.set(key,item);
       }
       installedProjects.set(items,projects);
     }
-    return projects.get(id);
+    return projects.get(id) || projects.get(null);
   }
   // A pack without local artwork can still have a known catalog asset.
   // Take over observation only after the file lookup has completed.
@@ -1110,5 +1237,5 @@ const Authors = (() => {
     else fallback();
     return node;
   }
-  return {count, short, date, glyph, caption, summary, activate, page, leave, preload, bind, options, cover, installed, remoteFallback, installedProject, clearHits, beginPage};
+  return {count, short, date, glyph, addonHeading, caption, packLabel, summary, activate, page, leave, prepareText, preload, bind, cover, installed, remoteFallback, installLabel, installedProject, installedFile, clearHits, beginPage};
 })();

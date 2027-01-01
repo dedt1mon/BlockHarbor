@@ -170,3 +170,42 @@ pub(crate) fn seed_game(data: &Path, p: &str, loader: &str, req: &[&str], game: 
 pub(in crate::mods) fn asset(url: &str, data: Vec<u8>) {
     CDN.with(|map| map.borrow_mut().as_mut().unwrap().insert(url.into(), data));
 }
+
+// The first required parent accepts the latest Shared version. The other
+// pins Shared1. Shared2 has no transport fixture: even an unnecessary
+// speculative download must fail this test.
+#[test]
+fn descriptor_roots_resolve_shared_transitive_pin_before_any_download() {
+    use crate::mods::{starter::{LITHIUM, SODIUM}, tests, Op};
+    let _offline = offline();
+    tests::fixture("fabric", "1.21.1", |work, tmp| {
+        seed(work.data, LITHIUM, "fabric", &["Shared"]);
+        seed(work.data, SODIUM, "fabric", &["Shared"]);
+        let shared = seed(work.data, "Shared", "fabric", &[]);
+        let cache = Cache::open(work.data).unwrap();
+        let url = versions_url(SODIUM, "1.21.1", &["fabric"]).unwrap();
+        let (mut rows, _) = cache.read::<Vec<Version>>(url.as_str(), META_TTL).unwrap();
+        rows[0].dependencies[0].version_id = Some("Shared1".into());
+        cache.store(url.as_str(), &rows);
+        let url = versions_url("Shared", "1.21.1", &["fabric"]).unwrap();
+        let (mut rows, _) = cache.read::<Vec<Version>>(url.as_str(), META_TTL).unwrap();
+        let mut other = rows[0].clone();
+        other.id = "Shared2".into();
+        other.version_number = "2.0".into();
+        other.date_published = "2026-02-15T16:30:00Z".into();
+        other.files[0].url = "https://cdn.modrinth.com/data/Shared/versions/Shared2/Shared.jar".into();
+        other.files[0].sha512 = "d".repeat(128);
+        rows.push(other);
+        cache.store(url.as_str(), &rows);
+
+        let local = tmp.join("local.jar");
+        tests::jar(&local, "my_local", json!({"lithium":"*", "sodium":"*"}));
+        let mut pending = None;
+        let v = work.execute(Op::Local { path: Some(local) }, &mut pending).unwrap();
+        assert_eq!(v["changes"].as_array().unwrap().len(), 4, "{v}");
+        assert_eq!(v["blocked"], false, "{v}");
+        work.execute(Op::Confirm { token: v["token"].as_str().unwrap().into() }, &mut pending).unwrap();
+        assert_eq!(std::fs::read(work.root.join("mods/Shared.jar")).unwrap(), shared);
+        assert_eq!(work.execute(Op::Check {}, &mut pending).unwrap(), json!([]));
+    });
+}

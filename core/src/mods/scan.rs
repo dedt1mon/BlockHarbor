@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
-const CACHE: &str = "Не удалось обновить индекс модов. Проверь доступ к папке BlockHarbor 4.";
+const CACHE: &str = "Не удалось обновить индекс модов. Проверь доступ к папке BlockHarbor.";
 pub(super) const CHANGED: &str = "Состав модов изменился. Обнови список и повтори действие.";
 pub(super) const MAX_BYTES: u64 = 256 * 1024 * 1024;
 

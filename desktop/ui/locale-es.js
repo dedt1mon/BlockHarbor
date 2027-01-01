@@ -1297,7 +1297,10 @@ BlockHarborLocales.register("es", {
     "La barra lateral se puede reducir a iconos.",
     "BlockHarbor muestra versiones anteriores en las notificaciones y guarda las recibidas en el historial de descargas.",
     "El control de la barra lateral está centrado en el separador.",
-    "Las listas de versiones, categorías y orden tienen una barra de desplazamiento fina sin flechas."
+    "Las listas de versiones, categorías y orden tienen una barra de desplazamiento fina sin flechas.",
+    "BlockHarbor muestra las versiones de los complementos instalados, aunque estén desactivados.",
+    "Elige otra versión en la ficha. Los paquetes de datos solo se instalan en el mundo seleccionado.",
+    "Crea y restaura copias de seguridad desde la lista de mapas. Antes de restaurar, se guarda una copia del mundo actual."
   ],
   "coop": {
     "testing": "Probando el túnel…",

@@ -17,7 +17,9 @@
 .support-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--card-gap); }
 .support-card h3 { display: flex; align-items: center; gap: 10px; margin: 0; }
 .support-card p { margin: 0; }
-.support-card > .btn { margin-top: auto; }
+.support-card > .btn { margin-top:auto; gap:8px; align-items:center; }
+.support-card > .btn > span { min-width:0; }
+.support-card > .btn > i { width:16px; height:16px; flex:none; line-height:0; }
 .settings-card {
   display: flex;
   flex-direction: column;
@@ -316,18 +318,27 @@ html:not([data-pointing]) .appearance-color-square:focus-within .appearance-colo
   }
   :is(select.field, .build-picker select)::picker-icon {
     content: "";
-    flex: 0 0 8px;
-    block-size: 8px;
+    /* Use a single, centred chevron. The browser's independent rotate
+       property would otherwise add its own half-turn on native opening. */
+    flex: 0 0 14px;
+    inline-size: 14px;
+    block-size: 14px;
     margin-inline-start: auto;
     color: var(--muted);
-    border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0;
-    transform: translateY(-2px) rotate(45deg);
-    transition: transform var(--motion-fast), color var(--motion-fast);
+    background: currentColor;
+    border: none;
+    clip-path: polygon(5% 36%,14% 27%,50% 62%,86% 27%,95% 36%,50% 80%);
+    rotate: none;
+    transform-origin: center;
+    transform: rotate(0deg);
   }
-  :is(select.field, .build-picker select):open::picker-icon {
-    transform: translateY(2px) rotate(225deg);
+  :is(select.field, .build-picker select):is(:open,[aria-expanded=true])::picker-icon {
+    rotate: none;
+    transform: rotate(180deg);
     color: var(--focus-ring);
+  }
+  @media (forced-colors:active) {
+    :is(select.field,.build-picker select)::picker-icon {background:ButtonText;forced-color-adjust:none}
   }
   ::picker(select) {
     /* Padding alone leaves the native scrollbar over the rounded corners.

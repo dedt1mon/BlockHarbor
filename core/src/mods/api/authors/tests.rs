@@ -316,7 +316,7 @@ fn mirrors_do_not_duplicate_hits_or_expose_artifacts() {
     assert_eq!(mixed["total"], 1);
     assert_eq!(mixed["hits"].as_array().unwrap().len(), 1);
     assert_eq!(mixed["hits"][0]["publisher"]["versions"][0]["communityVersion"], "iEcXOkz4");
-    assert!(!mixed.to_string().contains("sha512"));
+    assert_eq!(mixed["hits"][0]["publisher"]["versions"][0]["sha512"].as_str().unwrap().len(), 128);
     assert!(!mixed.to_string().contains("https://"));
     assert!(checked(&INDEX.replacen("Lal8mJGR","iEcXOkz4",1)).is_err());
 }
@@ -375,7 +375,7 @@ fn install_verified_author_files_in_empty_instances() {
                         fs::read(dir.join(&r.file.filename)).unwrap());
                     let count = folder.read_dir().unwrap().count();
                     let again = work.execute(plan(), &mut pending)?;
-                    if !again["changes"].as_array().unwrap().is_empty() || pending.is_some() {
+                    if again["changes"].as_array().unwrap().len() != 1 || pending.is_none() {
                         return Err(format!("reinstall {again}"));
                     }
                     assert_eq!(folder.read_dir().unwrap().count(), count);
@@ -417,7 +417,7 @@ fn local_project_uses_its_own_update_channel_without_modrinth() {
 
 #[test]
 #[ignore = "requires the original publisher JARs"]
-fn identical_modrinth_installation_does_not_redownload_or_replace_the_jar() {
+fn publisher_mirror_of_installed_modrinth_jar_is_rejected() {
     use crate::mods::{api::fixture, scan::Cache, tests, Op};
     use std::fs;
     let dir = std::path::PathBuf::from(std::env::var_os("BH_AUTHOR_JARS").unwrap());
@@ -430,14 +430,15 @@ fn identical_modrinth_installation_does_not_redownload_or_replace_the_jar() {
         f.url = format!("https://cdn.modrinth.com/data/{}/versions/{}/{}", p.id, mirror.id, f.filename);
         let path = work.root.join("mods/renamed.jar");
         fs::copy(dir.join(&r.file.filename), &path).unwrap();
+        fixture::asset(&r.file.url, fs::read(&path).unwrap());
         Cache::open(work.data).unwrap().remember(&r.file.sha512, &mirror).unwrap();
         let mut pending = None;
-        let view = work.execute(Op::Plan {
+        let error = work.execute(Op::Plan {
             project: p.id.clone(), version: r.id.clone(),
-        }, &mut pending).unwrap();
+        }, &mut pending).unwrap_err();
+        assert_eq!(error, crate::mods::CATALOG_INSTALLED);
         assert!(pending.is_none());
-        assert_eq!(view["changes"], json!([]));
-        assert!(path.is_file());
+        assert!(path.exists());
         assert_eq!(work.root.join("mods").read_dir().unwrap().count(), 1);
     });
 }

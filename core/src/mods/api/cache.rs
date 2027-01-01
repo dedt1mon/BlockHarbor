@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const BAD_CACHE: &str = "Нет доступа к кэшу Modrinth. Проверь доступ к папке BlockHarbor 4.";
+const BAD_CACHE: &str = "Нет доступа к кэшу Modrinth. Проверь доступ к папке BlockHarbor.";
 const READ: &str = "SELECT created,body FROM responses_v1 WHERE key=?1 AND length(body)<=?2";
 const ROWS: u64 = 8192;
 const BYTES: u64 = 48 * 1024 * 1024;

@@ -199,7 +199,7 @@ fn addons_remain_bound_to_the_drop_profile_and_save() {
         ("wrap/level.dat", level),
         ("wrap/region/r.0.0.mca", b"chunk"),
     ]);
-    for folder in ["Port", "Port (2)"] {
+    for folder in ["Port", "Port (1)", "Port (2)"] {
         assert_eq!(
             send(Kind::Map, "Карта.zip", &map, None).unwrap()["folder"],
             folder
@@ -232,6 +232,7 @@ fn addons_remain_bound_to_the_drop_profile_and_save() {
         assert_eq!(fs::read(root.join(dir).join(name)).unwrap(), bytes);
         assert!(!elsewhere.join(dir).join(name).exists());
     }
+    assert!(!root.join("saves/Port (1)/datapacks/Данные.zip").exists());
     assert!(!root.join("saves/Port (2)/datapacks/Данные.zip").exists());
     assert!(!elsewhere.join("saves/Port").exists());
     let provider = fixture::seed(&m.data, "baselib", "fabric", &[]);

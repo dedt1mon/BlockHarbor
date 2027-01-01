@@ -1297,7 +1297,10 @@ BlockHarborLocales.register("en", {
     "The sidebar can collapse to icons.",
     "BlockHarbor notifications now show previous releases. Downloads retains the versions received on this PC.",
     "The sidebar grip is centered on the divider.",
-    "Version, category and sort menus now have a slim scrollbar without arrows."
+    "Version, category and sort menus now have a slim scrollbar without arrows.",
+    "BlockHarbor shows which add-on versions are installed, even when disabled.",
+    "Choose another version directly on the card. Data packs are installed only in the selected world.",
+    "Create and restore backups from the maps list. The current world is backed up before each restore."
   ],
   "coop": {
     "testing": "Testing tunnel…",

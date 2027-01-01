@@ -199,7 +199,7 @@ impl Work<'_> {
                 let versions:Vec<_>=rows.iter().filter_map(|v|{
                     let file=api::visual::archive(kind,game,&project,v)?;
                     Some(json!({"id":v.id,"name":v.name,"number":v.version_number,"kind":v.version_type,
-                        "date":v.date_published,"loaders":v.loaders,"size":file.size}))
+                        "date":v.date_published,"loaders":v.loaders,"size":file.size,"sha512":file.sha512}))
                 }).collect();
                 Ok(json!({"versions":versions,"offline":offline}))
             }

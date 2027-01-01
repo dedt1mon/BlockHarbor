@@ -40,6 +40,7 @@ pub(super) fn list_url(game: &str, project: &str) -> Result<Url> {
 pub(crate) fn archive<'a>(version: &'a Version, project: &str, game: &str) -> Option<&'a ModFile> {
     if version.project_id != project
         || key(&version.id).is_err()
+        || !version.downloadable()
         || visual::channel(version) == u8::MAX
         || !version.game_versions.iter().any(|g| g == game)
         || !version.loaders.iter().any(|l| l == "datapack")
@@ -101,7 +102,11 @@ impl Api {
     }
     pub(crate) fn data_choices(&self, game: &str, project: &str) -> Result<Value> {
         let (rows, offline) = self.data_versions(game, project)?;
-        let choices=rows.into_iter().map(|v|json!({"id":v.id,"name":v.name,"number":v.version_number,"kind":v.version_type})).collect::<Vec<_>>();
+        let choices = rows.into_iter().filter_map(|v| {
+            let file = archive(&v, project, game)?;
+            Some(json!({"id":v.id, "name":v.name, "number":v.version_number, "kind":v.version_type,
+                "size":file.size, "sha512":file.sha512}))
+        }).collect::<Vec<_>>();
         Ok(json!({"versions":choices,"offline":offline}))
     }
     pub(crate) fn data_file(
@@ -231,6 +236,8 @@ mod tests {
         );
         let choices = api.data_choices(GAME, PROJECT).unwrap();
         assert_eq!(choices["versions"][0]["id"], "Stable");
+        assert_eq!(choices["versions"][0]["sha512"], base.files[0].sha512);
+        assert_eq!(choices["versions"][0]["size"], base.files[0].size);
         assert!(!choices.to_string().contains("https:"));
         let (row, file) = api.data_file(GAME, PROJECT, "").unwrap();
         assert_eq!(row.id, "Stable");

@@ -21,7 +21,7 @@ fn report(label: &str, data: &mut [Duration]) {
 #[ignore = "opt-in local timings with an isolated development tree"]
 fn open_and_refresh() {
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("BlockHarbor-Dev4");
+    let data = dir.path().join("BlockHarbor-4");
     let new = Instant::now();
     let Boot::Open(m, None) = Manager::desktop(data.clone()).unwrap() else {
         panic!("unexpected updater state")

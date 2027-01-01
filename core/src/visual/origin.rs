@@ -42,6 +42,10 @@ pub(super) fn read(
             item.github = v.id.starts_with("BHghV");
             item.project = Some(v.project_id.clone());
             item.version = Some(v.version_number.clone());
+            item.version_id = v.files.iter().any(|f| {
+                (v.files.len() == 1 || f.primary) && f.size == item.size
+                    && f.sha512.eq_ignore_ascii_case(&item.sha512)
+            }).then(|| v.id.clone());
             out.insert(item.sha512.clone(), v);
         }
     }

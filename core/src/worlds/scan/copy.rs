@@ -104,8 +104,8 @@ pub(super) fn destination(saves: &Path, name: &str) -> Result<String> {
     for row in fs::read_dir(saves).map_err(disk)? {
         taken.insert(key(&row.map_err(disk)?.file_name().to_string_lossy()));
     }
-    for i in 1..=10_001 {
-        let folder = if i == 1 {
+    for i in 0..=taken.len() {
+        let folder = if i == 0 {
             stem.clone()
         } else {
             format!("{stem} ({i})")

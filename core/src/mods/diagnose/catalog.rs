@@ -3,46 +3,12 @@
 use super::{provided_project, Entry, Finding, Index, Issues, Profile, Severity};
 use crate::mods::api::Version;
 
-pub(super) fn check(index: &Index<'_>, p: &Profile, e: &Entry, v: &Version, issues: &mut Issues) {
+pub(super) fn check(index: &Index<'_>, _p: &Profile, e: &Entry, v: &Version, issues: &mut Issues) {
     let Some(m) = e.primary().next() else { return };
-    // Catalog tags may lag a loader's own compatibility rules. Only use
-    // them as advice and prefer explicit Minecraft constraints in the JAR.
+    // Discovery requires exact tags, but missing project metadata is not
+    // evidence against an actual JAR. The local loader, game range and
+    // conflicts are checked independently in diagnose::dependency.
     let declared = || e.primary().flat_map(|m| &m.deps);
-    if !v.game_versions.is_empty()
-        && !v.game_versions.contains(&p.version)
-        && !declared().any(|d| d.kind == "required" && d.id == "minecraft")
-    {
-        let mut f = Finding::for_mod(
-            e,
-            m,
-            "catalog_game",
-            Severity::Warning,
-            "Версия игры не заявлена",
-            format!("В карточке Modrinth нет Minecraft {}.", p.version),
-            "Проверь список поддерживаемых версий выпуска.",
-        );
-        f.detail.params.insert("actual".into(), p.version.clone());
-        f.detail
-            .params
-            .insert("projectId".into(), v.project_id.clone());
-        issues.insert(f);
-    }
-    if !v.loaders.is_empty() && !v.loaders.iter().any(|l| l == &p.loader) {
-        let mut f = Finding::for_mod(
-            e,
-            m,
-            "catalog_loader",
-            Severity::Warning,
-            "Загрузчик не заявлен",
-            format!("В карточке Modrinth не указан загрузчик {}.", p.loader),
-            "Проверь поддержку загрузчика в описании выпуска.",
-        );
-        f.detail.params.insert("actual".into(), p.loader.clone());
-        f.detail
-            .params
-            .insert("projectId".into(), v.project_id.clone());
-        issues.insert(f);
-    }
     for dep in &v.dependencies {
         let required = dep.dependency_type == "required";
         if !required && dep.dependency_type != "incompatible" {

@@ -6,12 +6,13 @@ const Worlds = (() => {
   const defaults = () => ({query:"", sort:"relevance", category:"", offset:0});
   const here = id => id && current === id && page === "worlds" && active()?.id === id;
   function destination() {
-    const field=$("#dataWorld"), selected=worlds[field.selectedIndex];
-    return selected && selected.folder===field.value ? selected : undefined;
+    // A browser may select the first option on its own. Only onchange can
+    // establish a destination, never the option index, title or list length.
+    return here(current) && chosen && chosen.folder === $("#dataWorld").value ? chosen : undefined;
   }
   function writable() {
     const world=destination();
-    return !!items && !!world && (!world.locked || !!gameFor(current));
+    return !!items && !!world && !world.locked && !!world.saveId && !interfaceLocked();
   }
   function dropProblem({id,world}) {
     if (!here(id) || (!worlds.length && !$("#dataWorld").options.length))
@@ -19,7 +20,7 @@ const Worlds = (() => {
     if (!worlds.length) return "Добавь карту или создай мир в Minecraft. Затем выбери мир и перетащи сюда ZIP-архив датапака.";
     const target=destination();
     if (!target || target.folder!==world) return "Выбери мир для установки датапака.";
-    if (target.locked && !gameFor(id))
+    if (!writable())
       return "Сейчас нельзя изменить этот мир. Закрой его в Minecraft и повтори попытку.";
     return "";
   }
@@ -27,7 +28,8 @@ const Worlds = (() => {
   const editable = item => !!item.sha512 && !item.folder;
   // Only the empty option is localizable. languages.js protects nonempty save names.
   const noWorld = () => new Option("В этой сборке пока нет миров.", "");
-  let current, picker, timer, catalog = false;
+  let current, picker, timer, chosen, watching, refresh = 0, catalog = false;
+  const sameSave = (a,b) => !!a && !!b && a.folder === b.folder && a.saveId === b.saveId;
   let worlds = [], items, generation = 0, ticket = 0, offset = 0;
 
   function el(tag, text, cls) {
@@ -45,6 +47,7 @@ const Worlds = (() => {
   function status(text) {
     $("#worldStatus p").textContent = text;
     $("#worldStatus").hidden = !text;
+    if (catalog) destinationHint();
   }
   function selection() {
     const canEdit = writable();
@@ -79,6 +82,22 @@ const Worlds = (() => {
     row.append(icon, info, toggle, remove);
     return row;
   }
+  // This message is independent of the catalogue query and survives filters.
+  // Reuse the translated inventory messages, including the locked-save case.
+  function destinationHint() {
+    $("#dataBrowse").disabled = $("#dataAdd").disabled = !writable();
+    const hint = $("#dataRequirement");
+    const target = destination();
+    const message = writable() ? "" :
+      !$("#dataWorld").options.length ? "Загружаем миры…" :
+      !worlds.length ? (!items && $("#worldStatus p").textContent || "В этой сборке пока нет миров.") :
+      !target ? "Выбери мир для установки датапака." :
+      target.locked ? "Сейчас нельзя изменить этот мир. Закрой его в Minecraft и повтори попытку." :
+      $("#worldStatus p").textContent || "Читаем список датапаков…";
+    hint.textContent = message;
+    hint.hidden = !message;
+    $("#dataCount").textContent = target && items ? Authors.count.format(items.length) : "";
+  }
   function renderItems() {
     if (!items) return;
     picked.clear();
@@ -89,7 +108,7 @@ const Worlds = (() => {
     else if (!destination()) status("Выбери мир для установки датапака.");
     else if (!writable()) status("Сейчас нельзя изменить этот мир. Закрой его в Minecraft и повтори попытку.");
     else status("В этом мире пока нет датапаков. Перетащи сюда ZIP-архив датапака.");
-    $("#dataAdd").disabled = !writable();
+    destinationHint();
     for (const row of $("#dataHits").children) mark(row);
   }
   async function loadItems(sameWorld = false) {
@@ -104,17 +123,24 @@ const Worlds = (() => {
       $("#dataRows").replaceChildren();
       status("");
     }
-    $("#dataAdd").disabled = true;
-    $("#dataWorldInfo").textContent = target?.locked ?
-      (gameFor(current) ? "Изменения применятся после выхода из игры." : "Мир открыт в другом процессе.") :
-      "";
+    clearTimeout(watching);
+    $("#dataWorldInfo").textContent = target?.locked ? "Мир открыт в другом процессе." : "";
     $("#dataWorldInfo").hidden = !$("#dataWorldInfo").textContent;
+    destinationHint();
     for (const row of $("#dataHits").children) mark(row);
     try {
+      if (target) {
+        const available = await inspectTarget(id, target);
+        if (!here(id) || seq !== generation || !sameSelection(target)) return;
+        if (!sameSave(available, target)) return invalidateTarget(id, target);
+        chosen.locked = !!available.locked;
+        $("#dataWorldInfo").textContent = chosen.locked ? "Мир открыт в другом процессе." : "";
+        $("#dataWorldInfo").hidden = !chosen.locked;
+      }
       const rows = target ? await readInventory(request(id, "datapacks", {world:target.folder}), () => {
         if (!keepRows && seq === generation && here(id)) status("Читаем список датапаков…");
       }) : [];
-      if (seq !== generation || !here(id)) return;
+      if (seq !== generation || !here(id) || !sameSelection(target)) return;
       items = rows;
       renderItems();
     } catch (e) {
@@ -124,7 +150,10 @@ const Worlds = (() => {
       status(e?.message || String(e));
       report(e);
     } finally {
-      if (seq === generation) $("#dataBatch").inert = $("#dataRows").inert = false;
+      if (seq === generation) {
+        $("#dataBatch").inert = $("#dataRows").inert = false;
+        if (destination()) watching = setTimeout(checkSelected, 4000);
+      }
     }
   }
   function preload() {
@@ -133,65 +162,97 @@ const Worlds = (() => {
       Authors.preload(scope(), args, () => request(id, "search", args));
     }
   }
+  function sameSelection(target) {
+    return target ? sameSave(target, destination()) : !destination();
+  }
   function setTargets(next, previous) {
     worlds = next;
     window.Classic?.inventoryCount(current, "maps", worlds.length);
     const field = $("#dataWorld");
     field.replaceChildren(...worlds.map(w => new Option(
       w.name && w.name !== w.folder ? w.name + " · " + w.folder : w.folder, w.folder)));
-    // Preserve an explicit choice by folder, never by label or list index.
-    // If the selected save disappeared, do not redirect an install to its neighbour.
-    const candidates = worlds.filter(w => !w.locked || gameFor(current));
-    const target = previous !== undefined ? worlds.find(w => w.folder === previous)
-      : worlds.length === 1 ? worlds[0] : candidates.length === 1 ? candidates[0] : null;
+    chosen = worlds.find(w => sameSave(previous, w));
     if (!worlds.length) field.replaceChildren(noWorld());
-    else if (target) field.value = target.folder;
     else {
-      const placeholder = new Option("Выбери мир", "");
-      placeholder.disabled = placeholder.hidden = true;
-      field.append(placeholder);
-      field.value = "";
+      field.prepend(new Option("Выбери мир", ""));
+      field.value = chosen?.folder || "";
     }
     field.disabled = !worlds.length;
   }
-  // A background install can finish while the player is searching for a
-  // datapack. Keep the selected save, query and filters when it still exists.
+  // Do not let late inventory reads resurrect a disappeared save or a
+  // previous profile. An unchanged explicit choice survives list reordering.
   async function reloadTargets(id) {
     if (!here(id)) return;
+    const seq = ++refresh;
     try {
       const data = await request(id, "installedWorlds");
-      if (!here(id)) return;
+      if (!here(id) || seq !== refresh) return;
       const previous = destination();
-      setTargets(data.worlds, previous?.folder ?? (worlds.length ? "" : undefined));
+      setTargets(data.worlds, previous);
       window.Classic?.refreshDatapacks(id);
-      // The picker is hidden in the catalog. If a background change removes
-      // its destination, expose the new selection before another install.
-      if (catalog && previous?.folder !== destination()?.folder) closeCatalog();
-      if (!previous || previous.folder !== destination()?.folder || previous.locked !== destination()?.locked)
-        await loadItems();
-    } catch (error) { if (here(id)) report(error); }
+      if (catalog && (!chosen || chosen.locked)) closeCatalog();
+      if (!chosen || !items || previous.locked !== chosen.locked) await loadItems();
+    } catch (error) {
+      if (!here(id) || seq !== refresh) return;
+      if (catalog) closeCatalog();
+      setTargets([]);
+      await loadItems();
+      report(error);
+    }
+  }
+  async function inspectTarget(id, target) {
+    if (!target.saveId) return undefined;
+    return request(id, "datapackTarget", {world:target.folder});
+  }
+  async function invalidateTarget(id, target) {
+    if (!here(id) || !sameSelection(target)) return;
+    chosen = undefined;
+    $("#dataWorld").value = "";
+    if (catalog) closeCatalog();
+    await loadItems();
+    await reloadTargets(id);
+  }
+  async function checkSelected() {
+    clearTimeout(watching);
+    const target = destination(), id = current, seq = generation;
+    if (!target) return;
+    if (!document.hidden && !interfaceLocked()) {
+      let valid = false;
+      try {
+        const w = await inspectTarget(id, target);
+        valid = sameSave(w,target) && !!target.locked === !!w.locked;
+      } catch { /* A failed check triggers a fresh inventory or a blocked selection. */ }
+      if (!here(id) || seq !== generation || !sameSelection(target)) return;
+      if (!valid) return invalidateTarget(id, target);
+    }
+    clearTimeout(watching);
+    watching = setTimeout(checkSelected, 4000);
   }
   async function load(id) {
     current = id;
+    clearTimeout(watching);
     const seq = ++generation;
     worlds = [];
     items = null;
     $("#dataBatch").hidden = true;
     $("#dataRows").replaceChildren();
     $("#dataWorld").replaceChildren();
-    // Browsing targets a Minecraft release, not a save. Only installation
-    // needs to wait for the local world scan and a writable destination.
+    // Keep prefetch independent of selection. Neither install entry point
+    // may run until an explicit save's inventory has been validated.
+    chosen = undefined;
+    ++refresh;
+    $("#dataCount").textContent = "";
     $("#dataTarget").hidden = $("#dataWorld").hidden = $("#dataTarget label").hidden = false;
     $("#dataWorldInfo").hidden = true;
     $("#dataWorld").disabled = true;
     $("#dataQuery").value = $("#dataCategory").value = "";
     $("#dataOrder").value = "relevance";
     $("#dataAdd").disabled = true;
-    $("#dataBrowse").disabled = false;
+    $("#dataBrowse").disabled = true;
     status("");
     preload();
     try {
-      const data = await readInventory(request(id, "installedWorlds"), () => {
+      const data = await readInventory(AddonInventory.read(id,"worlds"), () => {
         if (seq === generation && here(id)) status("Загружаем миры…");
       });
       if (seq !== generation || !here(id)) return;
@@ -207,7 +268,7 @@ const Worlds = (() => {
   function sync() {
     const id = page === "worlds" ? active()?.id : null;
     if (!id || interfaceLocked()) {
-      if (current) { ++generation; leave(); }
+      if (current) { ++generation; ++refresh; clearTimeout(watching); chosen = undefined; leave(); }
       current = null;
       if (page === "worlds") {
         worlds = [];
@@ -227,15 +288,25 @@ const Worlds = (() => {
     }
   }
   function install(choice,upload) {
-    const id = upload?.id ?? current, world = upload?.world ?? destination()?.folder;
-    // A second drop may arrive while the destination is already selected
-    // but the inventory is refreshing. Only edits need that inventory.
-    if (!world || (!upload && (!here(id) || !writable()))) return;
+    const target = destination(), id = current, world = target?.folder;
+    if (!world || !writable() || (upload && (upload.id !== id || upload.world !== world))) return;
     picker.collapse();
     return queueAddon(id, ["datapack", world, choice, upload?.serial], async () => {
+      // Bind to the original profile and directory even when a queued task
+      // starts after navigation. No fallback to a neighbouring or global save.
+      const verified = await inspectTarget(id, target).catch(() => undefined);
+      if (!sameSave(target, verified) || verified.locked) {
+        await invalidateTarget(id, target);
+        throw Error("Выбери мир для установки датапака.");
+      }
       const discard = token => request(id, "discard", {token});
       const plan = await foreground("worlds", id, choice ? "Скачиваем датапак…" : "Проверяем датапак…",
-        () => upload ? LocalTransfer.consume(upload) : choice ? request(id, "remote", {world,...choice}) : request(id, "local", {world}), discard);
+        () => upload ? LocalTransfer.consume(upload) : choice ? request(id, "remote", {world,saveId:target.saveId,...choice}) : request(id, "local", {world}), discard);
+      if (plan?.token && plan.saveId !== target.saveId) {
+        await discard(plan.token);
+        await invalidateTarget(id, target);
+        throw Error("Выбери мир для установки датапака.");
+      }
       const result = await applyAddon(id, plan, token => foreground("worlds", id, "Устанавливаем датапак…",
         () => request(id, "confirm", {token, backup:false})), discard);
       if (result) {
@@ -264,74 +335,60 @@ const Worlds = (() => {
   }
 
   function mark(row, button=picker.base(row), choose=row.querySelector("[data-versions]")) {
-    const local = Authors.installedProject(items, row.dataset.project);
-    const inactive=local?.enabled===false;
-    button.disabled = !writable() || (!!local && (!inactive || !editable(local)));
-    button.classList.toggle("mod-present", !!local && !inactive);
-    button.textContent = inactive ? "Включить" : local ? "Установлен" : "Установить";
-    button.onclick=()=>local ? picker.review(()=>edit("enable",[local]))
-      : install({project:row.dataset.project,version:""});
-    choose.disabled = !!local;
-    if (choose.getAttribute("aria-expanded")==="true") {
-      picker.install().disabled = button.disabled || $("#dataVersion").disabled;
-    }
+    if (!writable()) button.setAttribute("aria-describedby","dataRequirement");
+    else button.removeAttribute("aria-describedby");
+    InlineVersions.status(row,button,items,!writable());
+    button.onclick=()=>{
+      const target = destination(), id = current;
+      if (!writable()) return;
+      return InlineVersions.install(row,button,v=>{
+        if (row.isConnected && catalog && here(id) && sameSelection(target))
+          return install({project:row.dataset.project,version:v.id});
+      },mark);
+    };
+    choose.disabled = false;
   }
   function hitRow(hit, index) {
     const row = el("article", "", "mod-hit panel");
     row.dataset.project = hit.id;
     const id = current;
+    const {root:info} = Authors.caption(row,hit);
     const load = Authors.bind(row, index, hit, scope(), () => request(id, "versions", {project:hit.id}),null,()=>{
-      if (row.contains($("#dataVersions"))) picker.collapse();
+      InlineVersions.close(false,row);
       row.remove();
       if (!$("#dataHits").childElementCount)
         $("#dataResult").textContent="Для этой версии игры и выбранных фильтров ничего не найдено.";
     });
-    const {root:info} = Authors.caption(row,hit);
     const {group,choose,install:button}=picker.actions(hit.title);
-    choose.onclick = () => versions(hit, choose, load);
     const icon=el("span","","mod-badge");
     icon.setAttribute("aria-hidden","true");
     row.append(Authors.cover(hit,icon,false,"world"), info, group);
+    const game=active().version;
+    InlineVersions.bind(row,choose,load,{kind:"datapack",game},{
+      valid:()=>catalog && here(id) && active().version===game,
+      installed:v=>Authors.installedFile(items,v,row.dataset.project),
+      onPick:()=>mark(row)
+    });
     mark(row,button,choose);
     return row;
   }
-  async function versions(hit, button, load) {
-    if (!picker.expand(button)) return;
-    const field = $("#dataVersion"), save = picker.install(), note = $("#dataChannelHint");
-    const valid = () => button.isConnected && button.getAttribute("aria-expanded") === "true";
-    field.replaceChildren();
-    save.disabled = field.disabled = true;
-    note.textContent = "Загружаем версии…";
-    try {
-      const result = await load();
-      if (!valid()) return;
-      if (!result.versions.length) {
-        note.textContent = "Для этой версии Minecraft нет подходящего ZIP.";
-        return;
-      }
-      const options = result.versions.map(v => new Option((v.name || v.number) + (v.kind === "release" ? "" : " · " + v.kind), v.id));
-      Authors.options(field, options, result.versions.every(v => v.kind === "alpha"), "Автоматически");
-      note.textContent = result.offline ? "Сохранённые результаты" : "";
-      save.disabled = !writable();
-      field.disabled = false;
-      save.onclick = () => { if (valid()) install({project:hit.id,version:field.value}); };
-    } catch (e) { if (valid()) note.textContent = e?.message || String(e); }
-  }
+  let retryOffset=0;
   function search(next = 0, delay = 0) {
     Authors.leave("datapacks");
     picker.collapse();
     clearTimeout(timer);
     const id = current, seq = ++ticket;
-    offset = next;
+    retryOffset = offset = next;
     const args = {query:$("#dataQuery").value.trim(),sort:$("#dataOrder").value,
       category:$("#dataCategory").value,offset};
     $("#dataTryAgain").hidden = true;
-    const transition = Authors.beginPage("data",current);
+    const game=active().version;
+    const transition = Authors.beginPage("data",JSON.stringify([current,game]),args);
     if (!transition.keep) $("#dataResult").textContent = "Ищем датапаки…";
     const run = async () => {
       try {
         const paint = result => {
-          if (seq !== ticket || !here(id)) return;
+          if (seq !== ticket || !here(id) || !catalog || active().version!==game) return;
           picker.collapse();
           transition.commit();
           $("#dataHits").replaceChildren(...result.hits.map(hitRow));
@@ -342,11 +399,11 @@ const Worlds = (() => {
           $("#dataNext").disabled = !hasNext;
           $("#dataPage").textContent = String(1 + offset / 20);
         };
-        const result = await Authors.page(scope(),args,() => request(id, "search", args),paint);
+        const result = await Authors.page(scope(),args,() => request(id, "search", args));
         paint(result);
       } catch (e) {
         if (seq !== ticket || !here(id)) return;
-        transition.fail();
+        offset = transition.fail() ?? next;
         $("#dataResult").textContent = e?.message || String(e);
         $("#dataTryAgain").hidden = false;
       }
@@ -371,7 +428,10 @@ const Worlds = (() => {
   }
   function connect() {
     picker = createAddonCatalog("data", search, closeCatalog, () => catalog && here(current));
+    window.addEventListener("focus", checkSelected);
     $("#dataWorld").onchange = () => {
+      chosen = worlds.find(w => w.folder && w.folder === $("#dataWorld").value);
+      if (catalog) closeCatalog();
       $("#dataRows").scrollTop = 0;
       picker.collapse();
       loadItems();
@@ -381,6 +441,8 @@ const Worlds = (() => {
     $("#dataDisable").onclick = () => edit("disable");
     $("#dataRemove").onclick = () => edit("remove");
     $("#dataBrowse").onclick = () => {
+      if (!writable()) return;
+      destinationHint();
       catalog = true;
       $("#dataTarget").hidden = $("#dataTools").hidden = $("#dataInstalled").hidden = true;
       picker.open();
@@ -391,7 +453,7 @@ const Worlds = (() => {
     $("#dataCategory").onchange = $("#dataOrder").onchange = () => search();
     $("#dataNext").onclick = () => search(offset + 20);
     $("#dataPrev").onclick = () => search(Math.max(0,offset - 20));
-    $("#dataTryAgain").onclick = () => search(offset);
+    $("#dataTryAgain").onclick = () => search(retryOffset);
   }
   return {drop:upload=>install(null,upload), dropProblem, connect, sync, closeCatalog, reloadTargets};
 })();

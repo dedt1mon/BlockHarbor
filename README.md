@@ -4,6 +4,8 @@
 
 **[⬇ Скачать BlockHarbor для Windows x64](https://github.com/dedt1mon/BlockHarbor/releases/latest)** · [Что изменилось в 4.1.0](https://github.com/dedt1mon/BlockHarbor/releases/tag/v4.1.0) · [Все выпуски](https://github.com/dedt1mon/BlockHarbor/releases) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
 
+> **Обновление установщика от 1 января 2027 года.** Исправлен переход со стандартной установки 3.0.1. Если ранее возникала ошибка с кодом 1, скачай установщик заново. Если 4.1.0 уже работает, переустановка не нужна.
+
 ## Установка и первый запуск
 
 1. Открой [последний стабильный выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest). Для 4.1.0 скачай **`BlockHarbor-Setup-4.1.0.exe`** и запусти от своей обычной учётной записи Windows. Путь по умолчанию — `%LOCALAPPDATA%\Programs\BlockHarbor`.
@@ -68,7 +70,7 @@
 | `skin` | Проверка и подготовка текстур |
 | `tools` | Подготовка ресурсов, упаковка и проверка дистрибутива |
 
-Для сборки из исходников используй тег `v4.1.0`, Rust и Cargo, MSVC Build Tools с C++, Windows SDK и WebView2 Runtime. Версии зависимостей зафиксированы в `Cargo.lock`.
+Для сборки из исходников используй архив 4.1.0 с исправленным установщиком, Rust и Cargo, MSVC Build Tools с C++, Windows SDK и WebView2 Runtime. Версии зависимостей зафиксированы в `Cargo.lock`.
 
 ```powershell
 cargo test --locked -p bh_core --lib

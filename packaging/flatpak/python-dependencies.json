@@ -2,7 +2,7 @@
   "name": "python-dependencies",
   "buildsystem": "simple",
   "build-commands": [
-    "python3 -m pip install --no-index --no-deps --no-compile --find-links=. --target=/app/lib/python3.13/site-packages certifi==2026.10.23 charset-normalizer==3.5.2 idna==3.20 minecraft-launcher-lib==8.0 pillow==13.0.0 requests==2.34.2 urllib3==2.8.0"
+    "python3 -m pip install --no-index --no-deps --no-compile --find-links=. --target=/app/lib/python3.13/site-packages certifi==2026.10.23 charset-normalizer==3.5.2 idna==3.20 minecraft-launcher-lib==8.0 pillow==13.1.0 requests==2.34.2 urllib3==2.8.0"
   ],
   "sources": [
     {
@@ -31,9 +31,9 @@
     },
     {
       "type": "file",
-      "url": "https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-      "sha256": "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582",
-      "dest-filename": "pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+      "url": "https://files.pythonhosted.org/packages/36/58/2c4255cc23760a45f76ab61c8b32f44017e14a30ec2ba61f8d8db475a6d4/pillow-13.1.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "1c15209a9b4597e39a83f3a125ffc84cb093b616e34ecd219cd42a37b250e626",
+      "dest-filename": "pillow-13.1.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
     },
     {
       "type": "file",

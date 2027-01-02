@@ -37,10 +37,10 @@
     },
     {
       "name": "pillow",
-      "version": "13.0.0",
-      "file": "pillow-13.0.0-cp313-cp313-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/d7/ed/1b16fb66a37e1b9e41370b93b2c614c7da761a5b2a41dc333f7af4639962/pillow-13.0.0-cp313-cp313-win_amd64.whl",
-      "sha256": "9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42"
+      "version": "13.1.0",
+      "file": "pillow-13.1.0-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/d9/3f/8e8c5009e257e18065f43b93ed319587582a36bc94c9a4ef1a48d670a121/pillow-13.1.0-cp313-cp313-win_amd64.whl",
+      "sha256": "b4c861d3379a21e87035eb0db326a3dc43ecf7b6517807f8263a62238179dd8a"
     },
     {
       "name": "requests",

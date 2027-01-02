@@ -23,7 +23,7 @@ python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbo
 | Go | 1.27.5 | Стандартная библиотека внутри оболочки и компонента удаления данных. BSD-3-Clause, файлы в `runtime/go-notices/`. |
 | NSIS | 3.13 | Установщик и встроенные плагины. Оригинальные уведомления и тексты лицензий находятся в `bundled/installer/NSIS-LICENSE.txt`. |
 | minecraft-launcher-lib | 8.0 | Подготовка Minecraft Java, BSD-2-Clause. |
-| Pillow | 13.0.0 | Обработка изображений скинов. MIT-CMU и лицензии включённых библиотек. |
+| Pillow | 13.1.0 | Обработка изображений скинов. MIT-CMU и лицензии включённых библиотек. |
 | Requests | 2.34.2 | HTTP-клиент, Apache-2.0. |
 | urllib3 | 2.8.0 | HTTP-соединения, MIT. |
 | charset-normalizer | 3.5.2 | Определение кодировок, MIT. |

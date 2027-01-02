@@ -3,7 +3,7 @@
   "python": "3.13.17",
   "architecture": "arm64",
   "minimumMacOS": "15.0",
-  "resolved": "2026-12-03",
+  "resolved": "2027-01-02",
   "packages": [
     {
       "name": "certifi",
@@ -61,13 +61,13 @@
     },
     {
       "name": "pillow",
-      "version": "13.0.0",
+      "version": "13.1.0",
       "wheels": [
         {
-          "file": "pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl",
-          "url": "https://files.pythonhosted.org/packages/98/c8/ccede3dcc4f274b80fb49199eed1ef34ba05566c8b71976b9d1f111da2e3/pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl",
-          "sha256": "f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313",
-          "size": 4852187
+          "file": "pillow-13.1.0-cp313-cp313-macosx_11_0_arm64.whl",
+          "url": "https://files.pythonhosted.org/packages/bb/1f/93924603b00c1d63d854c47f67d1dcd5d483369a6040c0bbc5f61663e560/pillow-13.1.0-cp313-cp313-macosx_11_0_arm64.whl",
+          "sha256": "7359afc9d7a5bd18f36c15388b74650bb07e854d75ea392ab734de83729af5f2",
+          "size": 5049828
         }
       ]
     },

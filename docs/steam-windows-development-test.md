@@ -52,7 +52,7 @@ C++17 и полученный владельцем официальный SDK. �
 
 ```bat
 py -3 -m venv .steam-dev
-.steam-dev\Scripts\python.exe -m pip install pillow==13.0.0
+.steam-dev\Scripts\python.exe -m pip install pillow==13.1.0
 ```
 
 5. Собрать helper; папка результата должна быть новой:

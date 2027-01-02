@@ -9,8 +9,8 @@ idna==3.20 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
 minecraft-launcher-lib==8.0 \
     --hash=sha256:ff17960c62e21ca7e21329303ae56bdefc0246de3bc9a5e1578dfa8df6604746
-pillow==13.0.0 \
-    --hash=sha256:f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313
+pillow==13.1.0 \
+    --hash=sha256:7359afc9d7a5bd18f36c15388b74650bb07e854d75ea392ab734de83729af5f2
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
 urllib3==2.8.0 \

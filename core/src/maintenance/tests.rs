@@ -686,3 +686,67 @@ fn automatic_restart_checks_every_file_and_recovers_failed_handoff() {
     Runtime::default().run(&data, Op::Ready {}, None).unwrap();
     assert_eq!(Ledger::read(&root).unwrap().attempts, 0);
 }
+
+#[test]
+#[ignore="uses the actual signed 4.2.0 Stable package under a simulated earlier version identity"]
+fn stable_420_idle_inbox_preserves_data_and_reports_bytes(){
+    let tmp=tempfile::tempdir().unwrap();
+    let data=tmp.path().join("BlockHarbor-4");
+    let root=data.join("updates");
+    let inbox=root.join("inbox").join(Channel::Development.file());
+    let path=PathBuf::from(std::env::var_os("BH_SETUP_FIXTURE").unwrap());
+    let size=fs::metadata(&path).unwrap().len();
+    fs::create_dir_all(inbox.parent().unwrap()).unwrap();
+    let markers=["profiles/test/saves/temp/level.dat","skins/test/skin.png","prefs-test.json","profiles/other/config/mock"];
+    for name in markers {
+        let file=data.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file,name.as_bytes()).unwrap();
+    }
+    let events=std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record=events.clone();
+    reporting(move|stage,n,max,_|record.borrow_mut().push((stage.to_string(),n,max)));
+    let dir = trial("4.0.8",||{
+        let mut runtime=Runtime::default();
+        let mut ledger=Ledger::new("4.0.8");
+        ledger.automatic=false;
+        ledger.save(&root).unwrap();
+        fs::write(&inbox,b"broken signature").unwrap();
+        runtime.check_idle(&data).unwrap();
+        assert!(events.borrow().is_empty());
+        ledger.automatic=true;
+        ledger.save(&root).unwrap();
+        assert!(startup::launch_target(&root,tmp.path(),false).unwrap().is_none());
+        assert!(events.borrow().is_empty());
+        runtime.check_idle(&data).unwrap();
+        assert_eq!(events.borrow().last().unwrap().0,"error");
+        assert!(Ledger::read(&root).unwrap().pending.is_none());
+        events.borrow_mut().clear();
+        fs::copy(&path,&inbox).unwrap();
+        runtime.check_idle(&data).unwrap();
+        assert_eq!(runtime.online_pending(&data).unwrap().as_deref(),Some(CURRENT));
+        let e=events.borrow();
+        assert_eq!(e.first().unwrap(),&("read".to_owned(),0,size));
+        assert!(e.len()>=4 && e[e.len()-3]==("read".to_owned(),size,size));
+        assert_eq!(e[e.len()-2].0,"verify");
+        assert_eq!(e.last().unwrap().0,"install");
+        let s=Ledger::read(&root).unwrap();
+        let dir=root.join("versions").join(s.pending.as_ref().unwrap().target.id.as_ref().unwrap());
+        runtime.restart_staged(&data,|_|Err("no child".into())).unwrap_err();
+        assert!(Ledger::read(&root).unwrap()==s);
+        let m=Manager::open(data.clone()).unwrap();
+        let guard=m.user_access().unwrap();
+        assert!(m.restart_update(|_|panic!("busy")).is_err());
+        drop(guard);
+        m.restart_update(|slot|{assert_eq!(slot,dir);Ok(())}).unwrap();
+        assert!(m.restart_update(|_|panic!("duplicate")).is_err());
+        dir
+    });
+    assert!(startup::launch_target(&root,&dir,false).unwrap().is_none());
+    Runtime::default().run(&data,Op::Ready{},None).unwrap();
+    let s=Ledger::read(&root).unwrap();
+    assert_eq!(s.active.version,CURRENT);
+    assert_eq!(s.previous.unwrap().version,"4.0.8");
+    assert_eq!(s.attempts,0);
+    for marker in markers {assert_eq!(fs::read(data.join(marker)).unwrap(),marker.as_bytes());}
+}

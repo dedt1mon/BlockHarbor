@@ -45,12 +45,14 @@
   box-sizing: border-box;
 }
 [hidden]:not([hidden="until-found"]) { display: none !important; }
-/* Non-auto scrollbar-width/color make WebView2 ignore the custom parts. */
-::-webkit-scrollbar { width: 9px; height: 9px; background: transparent; }
-::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-::-webkit-scrollbar-track, ::-webkit-scrollbar-track-piece, ::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 2px solid transparent; background-clip: padding-box; border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--scrollbar-thumb) 72%, var(--panel-text, var(--text))); }
+/* Keep native scrolling, snap points, gestures and focus navigation on both
+   axes. No gutter, even on Windows with "always show scrollbars" enabled.
+   These selectors intentionally never target input[type=range] tracks. */
+* {scrollbar-width:none;scrollbar-gutter:auto}
+::-webkit-scrollbar, ::-webkit-scrollbar-button, ::-webkit-scrollbar-track,
+::-webkit-scrollbar-track-piece, ::-webkit-scrollbar-corner, ::-webkit-scrollbar-thumb {
+  display:none;width:0;height:0;background:transparent
+}
 html {
   height: 100%;
   background: #0b0f10;
@@ -176,7 +178,6 @@ main {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 0 clamp(22px, 3.6vw, 70px) 42px;
 }

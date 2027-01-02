@@ -11,7 +11,8 @@ MEASURE = """node => {
     const color = suffix => part(suffix).backgroundColor;
     return {
         scrolls: root.scrollHeight > root.clientHeight,
-        defaults: [css.scrollbarWidth, css.scrollbarColor],
+        defaults: [css.scrollbarWidth, css.scrollbarGutter],
+        gap: root.offsetWidth-root.clientWidth-parseFloat(css.borderLeftWidth)-parseFloat(css.borderRightWidth),
         arrows: [button.display, button.width, button.height],
         transparent: ["", "-track", "-track-piece", "-corner"].map(color),
         thumb: color("-thumb"), width: part("").width,
@@ -27,11 +28,11 @@ def check(browser):
 
     def scroll_style(node, section):
         style = node.evaluate(MEASURE)
-        assert style["defaults"] == ["auto", "auto"], (section, style)
+        assert style["defaults"] == ["none", "auto"], (section, style)
         assert style["arrows"] == ["none", "0px", "0px"], (section, style)
-        assert style["width"] == "9px", (section, style)
+        assert style["width"] == "0px" and abs(style["gap"])<=1, (section, style)
         assert set(style["transparent"]) == {"rgba(0, 0, 0, 0)"}, (section, style)
-        assert style["thumb"] != "rgba(0, 0, 0, 0)"
+        assert style["thumb"] == "rgba(0, 0, 0, 0)"
         return style
 
     try:
@@ -60,6 +61,9 @@ def check(browser):
             ev(SETTLE)
             style = scroll_style(node, section)
             assert style["scrolls"], section
+            if section == "builds":
+                assert abs(ev("""document.querySelector("#packFilter").getBoundingClientRect().right -
+                               document.querySelector("#library > *").getBoundingClientRect().right""")) <= 1
             if section in ("builds", "media"):
                 continue
             for theme in ("winter", "spring", "summer", "autumn", "custom"):
@@ -72,12 +76,12 @@ def check(browser):
                 assert surfaces.setdefault(theme, surface) == surface, (theme, section, surface)
                 line = node.evaluate("n => getComputedStyle(n.children[1]).borderTopColor")
                 if theme == "custom":
-                    assert style["thumb"] == "rgb(84, 84, 84)" and line == "rgb(51, 68, 85)", (section,style["thumb"],line)
+                    assert line == "rgb(51, 68, 85)", (section,style["thumb"],line)
                 else:
                     assert line.startswith("rgba(255, 255, 255,"), line
             ev("AppearanceColors.apply(harborPresets.winter.input)")
         assert not errors, errors
-        print("PASS arrowless scrollbars, transparent tracks, shared palettes, custom thumb and divider")
+        print("PASS hidden scrollbars, no gutter, shared palettes and custom divider")
     finally:
         page.close()
 

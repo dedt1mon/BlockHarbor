@@ -168,8 +168,7 @@ html[data-layout=classic] :is(#modTools,#visualTools,#dataTools).addon-actions {
 #modCatalog #modManage {flex:none}
 #modCatalog #modManage > :not(:last-child), #modTools #modManage > i:last-child {display:none}
 #visualInfo:not(:has(#visualWarning:not(:empty),button:not([hidden]))) {display:none}
-/* Paint the reserved scrollbar gutter with the same surface as the rows.
-   A real border keeps the separator visible under the selection tint. */
+/* A real border keeps the separator visible under the selection tint. */
 :is(#modRows,#visualRows,#dataRows,#mapRows):not(:empty) {
   background:var(--card);color:var(--panel-text);
   border:1px solid var(--line);border-radius:var(--surface-radius);overflow:hidden;margin-top:0

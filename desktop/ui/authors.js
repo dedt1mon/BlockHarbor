@@ -1231,11 +1231,16 @@ const Authors = (() => {
     detailTargets.set(node,entry);
     if (node.firstElementChild instanceof HTMLImageElement) improve(node,entry);
   }
+  function prepareIcon(item) {
+    // Use the existing bounded decoded-raster cache. This is purely local
+    // and never starts a catalog/network request for a speculative row.
+    if (valid(item.icon)) decode(item.icon);
+  }
   function installed(item,node) {
     const fallback = () => cover({id:item.project},node,true);
     if (valid(item.icon)) queueMicrotask(()=>paint(node,item.icon,fallback));
     else fallback();
     return node;
   }
-  return {count, short, date, glyph, addonHeading, caption, packLabel, summary, activate, page, leave, prepareText, preload, bind, cover, installed, remoteFallback, installLabel, installedProject, installedFile, clearHits, beginPage};
+  return {count, short, date, glyph, addonHeading, caption, packLabel, summary, activate, page, leave, prepareText, preload, bind, cover, installed, prepareIcon, remoteFallback, installLabel, installedProject, installedFile, clearHits, beginPage};
 })();

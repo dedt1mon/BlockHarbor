@@ -2,6 +2,8 @@
 //! serializes changes with session creation. The Steam child only receives
 //! compact textures and an isolated room cache, never wardrobe paths.
 mod defaults;
+mod ingame;
+pub(super) use ingame::menu_version;
 mod hd;
 mod io;
 mod projection;
@@ -17,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::MutexGuard;
 pub(super) use store::Wardrobe;
-const MAX_ITEMS: usize = 128;
+const MAX_ITEMS: usize = 4096; // resource guard on untrusted local indexes
 const NO_BRIDGE: &str = "Не удалось подключить скины игроков к этому окну Minecraft.";
 const STALE: &str = "Профиль изменился. Открой гардероб заново.";
 const BUSY: &str = "Дождись завершения операции или выйди из игры.";
@@ -184,9 +186,9 @@ pub(super) fn local_wardrobe(data: &std::path::Path, player: &Player) -> Result<
 fn validation_error(s: String) -> String {
     match s.as_str() {
         "SKIN_TOO_LARGE" => "Размер скина больше 32 МиБ.",
-        "SKIN_DIMENSIONS" => "Размер скина должен быть 64×64 или 64×32, допустим целый масштаб до 32×, а также ширина 1000 или 2000 пикселей.",
+        "SKIN_DIMENSIONS" => "Нужна развёртка скина шириной 16–2048 пикселей. Квадратная подходит для Classic и Slim, 2:1 только для Classic.",
         "ANIMATED_SKIN" => "Выбери статичный PNG без анимации.",
-        _ => "Не удалось прочитать скин. Проверь, что это целый статичный PNG до 2048×2048.",
+        _ => "Не удалось прочитать скин. Выбери статичный PNG либо несжатый BMP или TGA до 2048×2048.",
     }
     .into()
 }
@@ -267,7 +269,9 @@ impl Manager {
         // Never consult another window's game directory here.
         render::remove_stale(root)?;
         let vanilla = p.loader == "vanilla" && render::supports_vanilla(&p.version);
-        if !vanilla && !projection::allowed(p) {
+        let direct = main && projection::mapped_player(p) && render::direct_available(root)
+            && self.chat_for(&p.id).is_some_and(|c| c.enable_direct_player().is_ok());
+        if !vanilla && !direct && !projection::allowed(p) {
             return Ok((None, None));
         }
         let attach = || -> Result<Option<render::Lease>> {
@@ -282,8 +286,8 @@ impl Manager {
                 defaults::installed(&self.data, &p.version);
             }
             let active = w.active()?;
-            if vanilla {
-                if main && projection::widget(p) {
+            if vanilla || direct {
+                if main && (direct || projection::widget(p)) {
                     let _lock = self.wardrobe_lock();
                     let mut w = self.wardrobe(Some(&w.key.account))?;
                     let mut display = Projection::new(self, p, &w);
@@ -301,7 +305,7 @@ impl Manager {
                 let Some((png, model)) = active else {
                     return Ok(None);
                 };
-                if projection::widget(p) {
+                if direct || projection::widget(p) {
                     // Never fall back to a global default skin for a supported
                     // client when this session's private channel is unavailable.
                     return Err(NO_BRIDGE.into());
@@ -349,6 +353,9 @@ impl Manager {
         }
     }
     pub fn skins(&self, op: Op) -> Result<Value> {
+        self.apply_skins(op, None)
+    }
+    fn apply_skins(&self, op: Op, revision: Option<u64>) -> Result<Value> {
         // Do not hold a game or wardrobe lock while the native picker is open.
         // Validate account ownership after the picker returns, even on cancel.
         // A selected HD sheet never needs to make a round trip through
@@ -364,7 +371,7 @@ impl Manager {
             Op::StandardSkins {} => return Ok(defaults::preview(&self.data)),
             Op::Pick {} => return io::pick(),
             Op::Input { png, name } => {
-                let image = bh_skin::with_preview_base64(&png).map_err(validation_error)?;
+                let image = bh_skin::local_base64(&png, false).map_err(validation_error)?;
                 return Ok(candidate(&name, &image));
             }
             Op::WardrobePreview { account, id } => {
@@ -382,7 +389,7 @@ impl Manager {
             Op::SetCape { account, png } => {
                 let image = match png {
                     Value::Null => None,
-                    Value::String(raw) => Some(bh_skin::with_preview_base64(&raw).map_err(|_| store::CAPE_FORMAT)?),
+                    Value::String(raw) => Some(bh_skin::local_base64(&raw, true).map_err(|_| store::CAPE_FORMAT)?),
                     _ => return Err(store::CAPE_FORMAT.into()),
                 };
                 Prepared::Cape(account, image)
@@ -395,16 +402,16 @@ impl Manager {
                 None => Prepared::Cancelled(account),
             },
             Op::DropWear { account, name, model, png } => {
-                let image = bh_skin::with_preview_base64(&png).map_err(validation_error)?;
+                let image = bh_skin::local_base64(&png, false).map_err(validation_error)?;
                 let shape = if legacy(&image.canonical) { Model::Classic } else { model };
                 Prepared::Skin(account, store::suggestion(&name), shape, image, true)
             }
             Op::Add { account, name, model, png } => {
-                let image = bh_skin::with_preview_base64(&png).map_err(validation_error)?;
+                let image = bh_skin::local_base64(&png, false).map_err(validation_error)?;
                 Prepared::Skin(account, name, model, image, false)
             }
             Op::Wear { account, name, model, png } => {
-                let image = bh_skin::with_preview_base64(&png).map_err(validation_error)?;
+                let image = bh_skin::local_base64(&png, false).map_err(validation_error)?;
                 Prepared::Skin(account, name, model, image, true)
             }
             other => Prepared::Other(other),
@@ -433,6 +440,9 @@ impl Manager {
             return Err(BUSY.into());
         }
         let gate = self.wardrobe_lock();
+        if revision.is_some_and(|v| v != self.wardrobe_revision()) {
+            return Err(STALE.into());
+        }
         let mut w = self.wardrobe(expected)?;
         let builds = profiles::state(&self.data)?;
         let active = builds.active;
@@ -457,6 +467,7 @@ impl Manager {
                     | Op::Delete { .. }
                 )
         );
+        let action_kind = matches!(&action, Prepared::Skin(..) | Prepared::Other(Op::Keep { .. }));
         match action {
             Prepared::Cancelled(_) | Prepared::Other(Op::Status {}) => {}
             Prepared::Skin(_, name, model, image, wear) => w.import(&name, &image, model, wear)?,
@@ -496,6 +507,9 @@ impl Manager {
                 render::configure(&root, enable)?;
             }
             _ => return Err(STALE.into()),
+        }
+        if refresh || action_kind {
+            self.outfit_revision.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
         let mut display_error = None;
         if refresh {
@@ -537,10 +551,9 @@ impl Manager {
             display_error = Some(CLEANUP.into());
         }
         drop(job);
+        if revision.is_some() { return Ok(Value::Null); }
         let mut state = w.view();
-        // Effective room policy for older status readers. Keep the v1 record intact.
-        state["send"] = json!(true);
-        state["receive"] = json!(true);
+        state["wardrobeRevision"] = json!(self.wardrobe_revision());
         state["instance"] = json!(active);
         state["renderAvailable"] = json!(available);
         state["render"] = json!(enabled);

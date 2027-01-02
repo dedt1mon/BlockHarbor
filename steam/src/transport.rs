@@ -79,6 +79,14 @@ pub trait Transport {
     fn owner(&self, lobby: u64) -> Peer;
     fn host(&mut self, info: &HostInfo, private: bool) -> Result<()>;
     fn join(&mut self, lobby: u64) -> Result<()>;
+    fn join_invited(&mut self, lobby: u64, _sender: Peer) -> Result<()> {
+        self.join(lobby)
+    }
+    // Zero = no guest support (old host) or admissions closed.
+    fn referral_epoch(&self, _lobby: u64) -> u64 { 0 }
+    fn set_invitations(&mut self, _lobby: u64, _open: bool) -> Result<()> {
+        Err("NOT_ALLOWED".into())
+    }
     fn leave(&mut self);
     fn invite(&mut self, lobby: u64, peer: Option<Peer>, repeat: bool) -> Result<()>;
     fn listen(&mut self) -> Result<()>;

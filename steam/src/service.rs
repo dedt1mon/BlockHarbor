@@ -1,6 +1,7 @@
 //! Single owner of the social session. Only an authenticated transport peer
 //! can be admitted. The port, policy and local player never come from the wire.
 mod lan;
+mod referrals;
 mod skins;
 use crate::transport::*;
 use bh_sync::Game;
@@ -49,6 +50,10 @@ pub enum Request {
     },
     Skins {
         skins: skins::Config,
+    },
+    SetInvitations {
+        lobby: String,
+        open: bool,
     },
     Invite {
         lobby: Option<String>,
@@ -116,6 +121,7 @@ impl Channel {
 struct Room {
     host: bool,
     private: bool,
+    admissions: referrals::Admissions,
     inviter: Option<Peer>,
     // Positive serial from an explicit acceptance, stable across redials.
     // A Rich Presence listing, a code and an invitation alone never arm it.
@@ -151,6 +157,7 @@ impl Room {
         Self {
             host,
             private: false,
+            admissions: referrals::Admissions::new(),
             inviter: None,
             accepted_join: None,
             game,
@@ -182,7 +189,7 @@ impl Room {
     // Count pending and reconnecting lobby members too, not only tunnels with
     // a visible row. The Steam member count includes the owner.
     fn full(&self, members: &HashSet<Peer>) -> bool {
-        self.channels.len() >= self.limit || members.len() > self.limit
+        (self.host && self.channels.len() >= self.limit) || members.len() > self.limit
     }
     fn eligible(&self, peer: Peer, members: &HashSet<Peer>) -> bool {
         self.owner != 0
@@ -241,7 +248,7 @@ impl Room {
         if self.lobby == 0
             || peer == 0
             || peer == net.me()
-            || !net.is_friend(peer)
+            || !self.authorized(net, peer)
             || !net.member(self.lobby, peer)
             || net.owner(self.lobby) != self.owner
             || !net.member(self.lobby, net.me())
@@ -281,6 +288,7 @@ impl Room {
             .ok_or("FULL")?;
         self.skins.attach(&mut link,slot);
         net.accept(conn)?;
+        self.admissions.admit(peer, !net.is_friend(peer));
         // The invitation was consumed. Allow a new explicit invitation
         // if this player subsequently disconnects from the world.
         self.invitations.remove(&peer);
@@ -337,13 +345,20 @@ impl Room {
         self.started = Instant::now();
         true
     }
-    fn detach(&mut self, conn: Conn) -> Option<Channel> {
+    fn detach(&mut self, conn: Conn, reason: &str) -> Option<Channel> {
         let ch = self.channels.remove(&conn)?;
+        self.admissions.detach(conn, &ch);
+        // The tunnel's explicit Leave can reach us before the SDK close,
+        // which will then have no channel to detach. Retain the short seat
+        // only for the same transient failures that the guest can redial.
+        if self.host && !matches!(reason, "DISCONNECTED" | "CONNECTION_FAILED" | "TIMEOUT") {
+            self.admissions.forget(ch.peer);
+        }
         self.skins.detach(ch.slot);
         Some(ch)
     }
     fn remove(&mut self, net: &mut impl Transport, conn: Conn, reason: &str) {
-        if let Some(ch) = self.detach(conn) {
+        if let Some(ch) = self.detach(conn, reason) {
             if ch.connected {
                 let _ = net.send(conn, &bh_tunnel::reject(reason));
             }
@@ -351,6 +366,9 @@ impl Room {
         }
     }
     fn receive(&mut self, net: &impl Transport, conn: Conn, data: &[u8]) -> Result<()> {
+        if data.starts_with(referrals::PREFIX) {
+            return self.receive_referral(net, conn, data);
+        }
         // Recheck the authenticated peer at Hello, not only at transport
         // acceptance. No Steam lookup on the hot path of game traffic.
         if self.host {
@@ -368,7 +386,7 @@ impl Room {
             && ch.link.phase() == Phase::Waiting
             && (!self.private
                 || self.allowed.contains(&ch.peer)
-                || self.overlay.is_some_and(|at| at.elapsed() < INVITE_TTL))
+                || self.overlay.is_some_and(|at| at.elapsed() < INVITE_TTL) && net.is_friend(ch.peer))
         {
             ch.link.approve()?;
         }
@@ -404,6 +422,7 @@ impl Room {
             if net.owner(self.lobby) != self.owner || !net.member(self.lobby, net.me()) {
                 return Err(LOST.into());
             }
+            self.admissions.expire(net, self.lobby);
             let gone: Vec<_> = self
                 .channels
                 .iter()
@@ -451,6 +470,8 @@ impl Room {
                 }
             }
         }
+        self.resolve_offers(net, Instant::now());
+        self.admissions.flush(net, self.lobby);
         self.skins.sync(self.host, &mut self.channels);
         let mut failed = vec![];
         for (&conn, ch) in &mut self.channels {
@@ -529,6 +550,7 @@ impl<T: Transport> Service<T> {
                 room.remove(&mut self.net, c, reason);
             }
             if room.host {
+                room.admissions.close_early(&mut self.net, reason);
                 self.net.unlisten();
             }
             self.net.leave();
@@ -539,7 +561,18 @@ impl<T: Transport> Service<T> {
         self.error = Some(e);
     }
     pub fn tick(&mut self) -> Result<()> {
-        for event in self.net.poll()? {
+        let mut events = self.net.poll()?;
+        // Steam dispatches incoming connections before draining the existing
+        // peers' reliable messages. Process a simultaneous sponsor grant
+        // before evaluating that request. Cross-poll arrivals use the bounded
+        // unaccepted queue in referrals, never an implicit authorization.
+        if self.room.as_ref().is_some_and(|r| r.host)
+            && events.iter().any(|e| matches!(e, Event::Incoming { .. }))
+            && events.iter().any(|e| matches!(e, Event::Message {data, ..} if data.starts_with(referrals::PREFIX)))
+        {
+            events.sort_by_key(|event| matches!(event, Event::Incoming { .. }));
+        }
+        for event in events {
             if let Err(e) = self.event(event) {
                 self.fail(e);
             }
@@ -554,7 +587,7 @@ impl<T: Transport> Service<T> {
     fn event(&mut self, event: Event) -> Result<()> {
         let net = &mut self.net;
         if let Event::OverlayOpened = event {
-            if let Some(room) = self.room.as_mut().filter(|r| r.host) {
+            if let Some(room) = self.room.as_mut().filter(|r| r.host && r.admissions.open) {
                 room.overlay_opened = true;
             }
             return Ok(());
@@ -597,7 +630,7 @@ impl<T: Transport> Service<T> {
                 .room
                 .as_mut()
                 .ok_or_else(|| DENY.to_string())
-                .and_then(|r| r.incoming(net, conn, peer));
+                .and_then(|r| r.offer(net, conn, peer));
             if let Err(e) = result {
                 net.close(conn, &e);
             }
@@ -619,9 +652,16 @@ impl<T: Transport> Service<T> {
                 net.listen()?;
             }
             Event::Joined { lobby, owner, info } if !r.host && r.lobby == lobby && r.owner == 0 => {
-                if r.inviter.is_some_and(|peer| peer != owner) {
-                    return Err(DENY.into());
+                if let Some(sender) = r.inviter.filter(|&sender| sender != owner) {
+                    // Neither a code nor Rich Presence is a delegated invitation.
+                    if r.accepted_join.is_none() || !net.is_friend(sender)
+                        || !net.member(lobby, sender) || net.referral_epoch(lobby) == 0
+                    {
+                        return Err(DENY.into());
+                    }
+                    r.admissions.delegated = true;
                 }
+                r.limit = info.limit as usize;
                 r.owner = owner;
                 if !compatible(&info.game, &r.game) {
                     return Err("VERSION_MISMATCH".into());
@@ -660,7 +700,7 @@ impl<T: Transport> Service<T> {
                 };
                 if channel.peer != peer || r.permitted(net, peer).is_err() {
                     net.close(conn, DENY);
-                    r.detach(conn);
+                    r.detach(conn, DENY);
                     if !r.host {
                         return Err(DENY.into());
                     }
@@ -676,10 +716,11 @@ impl<T: Transport> Service<T> {
                     }
                 }
             }
-            Event::Closed { conn, reason }
-                if r.detach(conn).is_some() && !r.host && !r.reconnect(&reason) =>
-            {
-                return Err(reason);
+            Event::Closed { conn, reason } => {
+                r.admissions.cancel_early(conn);
+                if r.detach(conn, &reason).is_some() && !r.host && !r.reconnect(&reason) {
+                    return Err(reason);
+                }
             }
             _ => {}
         }
@@ -704,7 +745,7 @@ impl<T: Transport> Service<T> {
         let room = self
             .room
             .as_mut()
-            .filter(|r| r.host && r.lobby == lobby && r.owner == owner)
+            .filter(|r| r.host && r.admissions.open && r.lobby == lobby && r.owner == owner)
             .ok_or(DENY)?;
         if peers.is_empty()
             || peers.len() > bh_tunnel::MAX_GUESTS as usize
@@ -806,6 +847,9 @@ impl<T: Transport> Service<T> {
                     .map(|(n, _)| n);
                 return Ok(
                     json!({"accepted":accepted,"guestPort":guest_port,"acceptedJoin":join,
+                    "canInvite":room.is_some_and(|r| r.can_invite(&self.net)),
+                    "guestPlaying":guest_port.is_some() && room.is_some_and(|r|
+                        r.channels.values().any(|ch| ch.connected && ch.link.play_stream().is_some())),
                     "lobby":room.filter(|r|r.lobby!=0).map(|r|r.lobby.to_string()),
                     "overlay":room.is_some_and(|r|r.overlay_opened),"automatic":room.is_some_and(|r|r.inviter.is_some()),"phase":room.map(|r|r.phase()),"host":room.is_some_and(|r|r.host),
                     "connection":room.map(|r|r.connection),"token":room.map(|r|r.token.as_str())}),
@@ -900,7 +944,11 @@ impl<T: Transport> Service<T> {
                     room.accepted_join = Some((self.accepted_serial, Instant::now()));
                 }
                 room.skins.configure(skins.unwrap_or_default())?;
-                self.net.join(lobby)?;
+                if let Some(sender) = room.inviter.filter(|_| room.accepted_join.is_some()) {
+                    self.net.join_invited(lobby, sender)?;
+                } else {
+                    self.net.join(lobby)?;
+                }
                 self.room = Some(room);
                 self.error = None;
                 self.invite = None;
@@ -910,6 +958,16 @@ impl<T: Transport> Service<T> {
                 room.skins.configure(skins)?;
                 room.skins.sync(room.host, &mut room.channels);
             }
+            Request::SetInvitations { lobby, open } => {
+                let room = self.room.as_mut().ok_or(DENY)?;
+                room.set_invitations(&mut self.net, number(&lobby)?, open)?;
+            }
+            Request::Invite { lobby: Some(lobby), peer: Some(peer) }
+                if self.room.as_ref().is_some_and(|r| !r.host) =>
+            {
+                let room = self.room.as_mut().ok_or(DENY)?;
+                room.invite_friend(&mut self.net, number(&lobby)?, number(&peer)?)?;
+            }
             Request::Reinvite { lobby, peer } => {
                 let lobby = number(&lobby)?;
                 let peer = number(&peer)?;
@@ -918,10 +976,10 @@ impl<T: Transport> Service<T> {
                 let room = self
                     .room
                     .as_mut()
-                    .filter(|r| r.host && r.lobby == lobby)
+                    .filter(|r| r.host && r.admissions.open && r.lobby == lobby)
                     .ok_or(DENY)?;
                 room.permitted(&self.net, peer)?;
-                if room.waiting_for_reply(peer)
+                if !self.net.is_friend(peer) || room.waiting_for_reply(peer)
                     || !room
                         .channels
                         .values()
@@ -948,7 +1006,7 @@ impl<T: Transport> Service<T> {
                 let room = self
                     .room
                     .as_ref()
-                    .filter(|r| r.host && r.lobby != 0)
+                    .filter(|r| r.host && r.admissions.open && r.lobby != 0)
                     .ok_or(DENY)?;
                 let lobby = room.lobby;
                 // The host may have switched worlds while a button was visible.
@@ -1019,6 +1077,7 @@ impl<T: Transport> Service<T> {
                     .map(|(&id, _)| id)
                     .ok_or(DENY)?;
                 r.allowed.remove(&peer);
+                r.admissions.forget(peer);
                 if reason == "BANNED" {
                     if r.banned.len() >= 1024 {
                         return Err("FULL".into());
@@ -1094,7 +1153,7 @@ impl<T: Transport> Service<T> {
                     Phase::Syncing | Phase::Matched => "syncing",
                     Phase::Ready => "ready",
                 };
-                guests.push(json!({"id":ch.peer.to_string(),"name":self.net.name(ch.peer),"phase":stage,"stats":metrics,"streams":ch.link.streams(),"canReinvite":ch.can_reinvite()}));
+                guests.push(json!({"id":ch.peer.to_string(),"name":self.net.name(ch.peer),"phase":stage,"stats":metrics,"streams":ch.link.streams(),"canReinvite":room.admissions.open && ch.can_reinvite() && self.net.is_friend(ch.peer)}));
             }
         }
         let invite = self
@@ -1106,8 +1165,9 @@ impl<T: Transport> Service<T> {
             .map(|room| self.net.members(room.lobby))
             .unwrap_or_default();
         let host = r.filter(|r| r.host);
-        let full = host.is_some_and(|room| room.full(&members));
-        let roster = self.net.contacts(host.is_some());
+        let inviting = r.filter(|room| room.can_invite(&self.net));
+        let full = r.is_some_and(|room| room.full(&members));
+        let roster = self.net.contacts(inviting.is_some());
         let mut friends = Vec::with_capacity(roster.len());
         let mut contacts = Vec::with_capacity(roster.len());
         for friend in roster.iter() {
@@ -1123,7 +1183,7 @@ impl<T: Transport> Service<T> {
             };
             contacts.push(json!({"id":friend.id,"name":friend.name,"status":status,
                 "member":members.contains(&peer)}));
-            if host.is_none_or(|room| {
+            if inviting.is_none_or(|room| {
                 !full && room.lobby != 0 && friend.online && room.eligible(peer, &members)
             }) {
                 friends.push(friend);
@@ -1134,6 +1194,7 @@ impl<T: Transport> Service<T> {
             .filter(|p| *p > 0)
             .unwrap_or_else(|| self.net.me());
         json!({"connected":true,"phase":phase,"role":role,"name":self.net.name(owner),
+        "canInvite":inviting.is_some(),"invitationsOpen":host.is_some_and(|room|room.admissions.open),
         "private":r.is_some_and(|r|r.private),"token":r.map_or("",|r|r.token.as_str()),"lobby":r.filter(|r|r.lobby!=0).map(|r|r.lobby.to_string()).unwrap_or_default(),
         "port":r.filter(|r|r.host || phase=="ready").map(|r|r.port),"stats":stats,"invite":invite,
         "removed":host.map(|room|room.revoked.iter().chain(room.banned.iter()).map(u64::to_string).collect::<Vec<_>>()).unwrap_or_default(),

@@ -137,19 +137,23 @@ impl Ledger {
         }
     }
     fn check_inbox(&mut self, root: &Path) {
-        if self.auto_stage(root).is_err() {
+        if let Err(error)=self.auto_stage(root) {
+            report("error",0,0,&error);
             self.notice = Some(Notice::AutoFailed);
         }
     }
     fn auto_stage(&mut self, root: &Path) -> Result<()> {
         if let Some(path) = inbox(root, self.channel)? {
-            let b = Bundle::from_path(&path)?;
+            let b = Bundle::from_inbox(&path)?;
             if self.channel != b.channel {
                 return Err(BAD.into());
             }
             if newer(&b.version, &self.active.version) {
+                report("install",0,0,&b.version);
                 self.prepare(root, &b)?;
                 self.notice = Some(Notice::Staged);
+            } else {
+                report("clear",0,0,"");
             }
         }
         Ok(())
@@ -165,7 +169,16 @@ pub(crate) fn managed(root: &Path, current: &Path) -> bool {
                 .is_some_and(|(a, b)| a == b)
     })
 }
+// Do not consume a new inbox package before the UI and its observers
+// exist. Activation and rollback of already staged slots still run now.
+pub(crate) fn launch_target(root: &Path, current: &Path, busy: bool) -> Result<Option<PathBuf>> {
+    select_impl(root,current,busy,false)
+}
+#[cfg(test)]
 pub(crate) fn select(root: &Path, current: &Path, busy: bool) -> Result<Option<PathBuf>> {
+    select_impl(root,current,busy,true)
+}
+fn select_impl(root: &Path, current: &Path, busy: bool, scan:bool) -> Result<Option<PathBuf>> {
     let version = running_version();
     let versions = root.join("versions");
     let mut s = Ledger::read(root)?;
@@ -206,7 +219,7 @@ pub(crate) fn select(root: &Path, current: &Path, busy: bool) -> Result<Option<P
     }
     // The inbox can already contain a package before the first settings
     // change creates a journal. Leave an empty profile untouched.
-    if !busy && !had_pending && s.automatic && s.attempts <= 1 {
+    if scan && !busy && !had_pending && s.automatic && s.attempts <= 1 {
         s.check_inbox(root);
     }
     if s != before {

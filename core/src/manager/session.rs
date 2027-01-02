@@ -254,7 +254,7 @@ impl Manager {
     }
 
     pub(super) fn play(
-        &self,
+        self: &Arc<Self>,
         ctx: &Ctx,
         p: &Profile,
         player: &Player,
@@ -329,6 +329,7 @@ impl Manager {
         }
         drop(job);
         self.writer_done.notify_all();
+        self.start_outfits(runtime, player, _invite.as_ref(), None);
         self.monitor(proc, s, 0, skin_lease);
         Ok(())
     }

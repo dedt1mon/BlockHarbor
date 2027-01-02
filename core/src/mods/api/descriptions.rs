@@ -42,10 +42,33 @@ struct Budget {
     used: VecDeque<(Instant, usize)>,
     busy: usize,
     pause: Option<Instant>,
+    failures: u8,
 }
 static BUDGET: LazyLock<Mutex<Budget>> = LazyLock::new(Default::default);
 const DAY: Duration = Duration::from_secs(86_400);
 impl Budget {
+    fn finish(&mut self, reply: Result<Value,Duration>, text:&str) -> Option<String> {
+        self.busy -= 1;
+        let delay = match reply {
+            Ok(reply) if reply["quotaFinished"] == true || reply["responseStatus"] == 429 => DAY,
+            Ok(reply) => {
+                self.failures = 0;
+                return parse(&reply, text);
+            }
+            Err(backoff) if backoff >= DAY => backoff,
+            Err(backoff) => {
+                // A slow caption must not silence *all* catalogues. Only a
+                // run of transport failures indicates a broken connection.
+                self.failures = self.failures.saturating_add(1);
+                if self.failures < 3 { return None; }
+                backoff.min(Duration::from_secs(3 << (self.failures - 3).min(5)))
+            }
+        };
+        let now=Instant::now();
+        self.pause=Some(self.pause.unwrap_or(now).max(now+delay));
+        None
+    }
+
     fn reserve(&mut self, chars: usize) -> bool {
         let now = Instant::now();
         self.used.retain(|(at, _)| now.duration_since(*at) < DAY);
@@ -95,15 +118,7 @@ pub(crate) fn translate(mode: NetworkMode, token: &str, from: &str, to: &str) ->
         return None;
     }
     let result = http::public_translation(mode, &text, &format!("{from}|{to}"));
-    let mut rate = BUDGET.lock().ok()?;
-    rate.busy -= 1;
-    let delay = match result {
-        Ok(reply) if reply["quotaFinished"] == true || reply["responseStatus"] == 429 => DAY,
-        Ok(reply) => return parse(&reply, &text),
-        Err(backoff) => backoff,
-    };
-    rate.pause = Some(rate.pause.unwrap_or_else(Instant::now).max(Instant::now() + delay));
-    None
+    BUDGET.lock().ok()?.finish(result,&text)
 }
 
 #[cfg(test)]
@@ -124,6 +139,27 @@ mod tests {
         assert_eq!(translate(NetworkMode::Auto, &"X".repeat(32), "en", "ru"), None);
         assert!(serde_json::from_value::<crate::packs::Op>(json!({"action":"translate",
             "token":token,"source":"en","target":"ru","text":"private"})).is_err());
+    }
+
+    #[test]
+    fn one_timeout_does_not_disable_other_captions_and_quota_stays_global() {
+        let mut rate=Budget::default();
+        for n in 1..=3 {
+            assert!(rate.reserve(20));
+            assert_eq!(rate.finish(Err(Duration::from_secs(60)),"Test"), None);
+            assert_eq!(rate.busy,0);
+            assert_eq!(rate.pause.is_some(),n==3);
+        }
+        assert!(!rate.reserve(20));
+        rate.pause=None;
+        assert!(rate.reserve(20));
+        assert_eq!(rate.finish(Ok(json!({"responseStatus":200,"responseData":{"match":1,"translatedText":"Проба"}})), "Test").as_deref(),Some("Проба"));
+        assert_eq!(rate.failures,0);
+        assert!(rate.reserve(20));
+        assert!(rate.reserve(20));
+        rate.finish(Err(DAY),"Test");
+        rate.finish(Ok(json!({"responseStatus":200})), "Test");
+        assert!(!rate.reserve(20));
     }
 
     #[test]

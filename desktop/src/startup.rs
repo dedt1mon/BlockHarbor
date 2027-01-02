@@ -142,9 +142,16 @@ pub fn confirm(service: Arc<Manager>, window: tauri::WebviewWindow) -> Result<se
                 let service = Arc::clone(&service);
                 tauri::async_runtime::spawn_blocking(move || {
                     let other = window.clone();
+                    let sink=window.clone();
                     service.observe_updates(
                         move |version| update_event(&window, "start", version),
                         move |version| update_event(&other, "ready", version),
+                        move |stage,done,total,text| {
+                            let detail=serde_json::json!({"stage":stage,"done":done,"total":total,"text":text});
+                            let _=sink.eval(format!(
+                                "window.dispatchEvent(new CustomEvent('bh-update-progress',{{detail:{detail}}}))"
+                            ));
+                        },
                     );
                     crate::system::relocation::finish();
                 });

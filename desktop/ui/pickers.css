@@ -19,10 +19,9 @@
     height:auto;
     max-height:calc(12px + var(--picker-rows,5) * var(--picker-step));
     scroll-padding:0;
-    scrollbar-gutter:auto;
+    scrollbar-gutter:auto;scrollbar-width:none;
   }
-  /* Keep the native popup and its six-pixel borders. The inner scroller
-     inherits the same transparent track and 9px scrollbar as every page. */
+  /* Keep the native popup borders. Only the inner list scrolls. */
   select:not([multiple]) > .picker-list {
     max-height:calc(var(--picker-rows,5) * var(--picker-step));
     min-width:0;

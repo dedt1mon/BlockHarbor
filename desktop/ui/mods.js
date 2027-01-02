@@ -159,16 +159,21 @@ function addonSelection(prefix, items, selected, options = {}) {
 // physical-pixel variants only for visible rows in the current profile.
 // The backend caches by file identity, not just by archive name.
 const InstalledIcons = (() => {
-  const queue = new Map(), watches = new WeakMap();
+  const queue = new Map(), watches = new WeakMap(), attach = new WeakMap();
   let activeJobs = 0;
   const prefix = "data:image/png;base64,";
   const lists = ["#modRows", "#visualRows", "#dataRows"];
   const removed = new MutationObserver(changes => {
+    for (const change of changes) for (const row of change.addedNodes) {
+      const node=row.querySelector?.(".visual-icon,.mod-badge");
+      if (node?.isConnected && !watches.has(node)) attach.get(node)?.();
+    }
     for (const change of changes) for (const row of change.removedNodes) {
       if (row.isConnected || !row.querySelector) continue;
       const node = row.querySelector(".visual-icon,.mod-badge");
       if (node) {
         watches.get(node)?.();
+        watches.delete(node);
         queue.delete(node);
       }
     }
@@ -197,10 +202,11 @@ const InstalledIcons = (() => {
     return read;
   }
   function mount(item, node, id, kind, world) {
-    Authors.installed(item,node);
-    if (!id || !item.file || !window.HarborImages) return node;
+    // A prebuilt row can stay detached for a long time. Observe it only
+    // while mounted. Reattach at its previous resolution after a tab switch.
+    if (!id || !item.file || !window.HarborImages) return Authors.installed(item,node);
     let wanted = 0, loaded = 0;
-    const watch = HarborImages.watch(node, tier => {
+    const upgrade = tier => {
       const edge = Math.min(tier,512);
       if (loaded >= edge) return;
       wanted = edge;
@@ -219,8 +225,11 @@ const InstalledIcons = (() => {
         node.classList.add("catalog-cover");
       });
       pump();
-    },true);
-    watches.set(node,watch);
+    };
+    attach.set(node,()=>{
+      if (!node.querySelector("img")) Authors.installed(item,node);
+      watches.set(node,HarborImages.watch(node,upgrade,true));
+    });
     return node;
   }
   return {mount};
@@ -507,7 +516,7 @@ const Mods = (() => {
     const filter = $("#modFilter").value.toLowerCase().trim();
     visible = items.filter(m =>
       !filter || [m.name, m.file, m.version, ...m.ids].some(s => s.toLowerCase().includes(filter)));
-    $("#modRows").replaceChildren(...visible.map(modRow));
+    AddonInventory.display($("#modRows"),visible,modRow);
     selection();
     if (visible.length) empty("");
     else if (items.length || filter) empty("Модов с такими параметрами нет.");
@@ -524,7 +533,11 @@ const Mods = (() => {
       (mode === "remove" || m.enabled === (mode === "disable"))).map(m => m.file);
     if (files.length) prepare("edit", {files, mode});
   }
-  function modRow(m) {
+  AddonInventory.builder("mods",modRow);
+  AddonInventory.listen((id,changes)=>{
+    if (current===id && changes.has("mods")) list();
+  });
+  function modRow(m,id=current) {
     const row = el("div", "", "mod-row");
     row.classList.toggle("disabled", !m.enabled);
     const info = el("div", "", "mod-info");
@@ -548,7 +561,7 @@ const Mods = (() => {
     const icon = el("span", "", "visual-icon");
     icon.replaceChildren(Authors.glyph("puzzle"));
     icon.setAttribute("aria-hidden", "true");
-    row.append(InstalledIcons.mount(m,icon,current,"mod"));
+    row.append(InstalledIcons.mount(m,icon,id,"mod"));
     const version = el("small", m.version || "Локальный файл", "addon-version");
     if (m.source) version.append(el("small", m.source));
     row.append(info, version, el("small", bytes(m.size), "addon-size"), toggle, remove);

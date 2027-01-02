@@ -466,7 +466,7 @@ impl Manager {
         )?;
         let scratch = scratch_for_jvm(&mut prepared.plan.args)?;
         let use_widget = p.loader == "vanilla" && skins::widget_version(&p.version);
-        let widget = if !use_widget {
+        let widget = if !use_widget && !skins::menu_version(p) {
             None
         } else if slot == 0 {
             coop::chat::attach(self, p, &prepared.dir, &mut prepared.plan.args)
@@ -489,6 +489,9 @@ impl Manager {
             .ok_or("Недопустимый путь Java.")?
             .replace('\\', "/");
         let (tx, rx) = std::sync::mpsc::channel::<(Running, Session)>();
+        let outfit_player = player;
+        let outfit_profile = p.clone();
+        let private_root = (slot != 0).then(|| prepared.dir.clone());
         let watcher = self.clone();
         thread::Builder::new()
             .name(format!("minecraft-{slot}"))
@@ -496,6 +499,7 @@ impl Manager {
                 let _scratch = scratch;
                 let _widget = widget;
                 if let Ok((proc, session)) = rx.recv() {
+                    watcher.start_outfits(&outfit_profile, &outfit_player, _widget.as_ref(), private_root);
                     watcher.monitor(proc, session, slot, skin_lease);
                 }
             })

@@ -176,7 +176,7 @@ main.map-browser #maps #mapRows .map-entry.cf-project {padding-block:9px}
 }
 .inline-versions {
   position:relative;overflow:hidden auto;overscroll-behavior:contain;overflow-anchor:none;
-  min-width:0;padding:0;scrollbar-gutter:stable;font-size:.83rem;
+  min-width:0;padding:0;font-size:.83rem;
   border-radius:var(--control-radius);color:var(--panel-text);outline-offset:-2px;
   font-variant-numeric:tabular-nums;
 }

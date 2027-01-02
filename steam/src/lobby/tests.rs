@@ -91,17 +91,19 @@ fn consumed_invite_no_longer_blocks_a_fresh_invitation_to_the_same_lobby() {
                 accepted: true,
                 since: Instant::now(),
                 reported: true,
+                ambiguous: false,
             },
         );
     }
-    assert!(state.track(0, Request::Join(LOBBY)).is_err());
+    assert!(state.track(0, Request::Join(LOBBY, None)).is_err());
     assert!(state.invites.contains_key(&LOBBY));
-    state.track(42, Request::Join(LOBBY)).unwrap();
+    state.track(42, Request::Join(LOBBY, None)).unwrap();
     assert!(!state.invites.contains_key(&LOBBY));
     assert!(state.invites.contains_key(&(LOBBY + 1)));
     assert!(state.joining(LOBBY));
     state.calls.remove(&42);
     state.waiting = Some(AwaitingData {
+        inviter: None,
         lobby: LOBBY,
         owner: sender,
         since: Instant::now(),
@@ -109,6 +111,7 @@ fn consumed_invite_no_longer_blocks_a_fresh_invitation_to_the_same_lobby() {
     assert!(state.joining(LOBBY));
     state.waiting = None;
     state.active = Some(Active {
+        delegated: false,
         lobby: LOBBY,
         owner: sender,
         count: 2,
@@ -118,6 +121,29 @@ fn consumed_invite_no_longer_blocks_a_fresh_invitation_to_the_same_lobby() {
     state.active = None;
     assert!(!state.joining(LOBBY));
     assert!(!state.invites.contains_key(&LOBBY));
+}
+
+#[test]
+fn missing_click_sender_requires_one_fresh_unambiguous_offer() {
+    let sender = 76561198000000002;
+    let offer = || Invite { sender, reported: true, accepted: false,
+                            ambiguous: false, since: Instant::now() };
+    let mut same = offer();
+    same.notice(0, true);
+    assert!(same.accepted && !same.reported && same.sender == sender);
+    same.reported = true;
+    same.notice(0, true);
+    assert!(same.reported); // No repeat on duplicate Steam callbacks.
+    let mut multiple = offer();
+    multiple.notice(sender+1, false);
+    multiple.notice(0, true);
+    assert!(!multiple.accepted);
+    multiple.notice(sender+1, true);
+    assert!(multiple.accepted && multiple.sender == sender+1);
+    let mut expired = offer();
+    expired.since = Instant::now()-OFFER_TTL;
+    expired.notice(0, true);
+    assert!(!expired.accepted);
 }
 
 #[test]
@@ -131,6 +157,7 @@ fn active_guest_receives_the_owners_new_notification_and_click_without_a_second_
         utils: std::ptr::null_mut(),
         me: owner - 1,
         active: Some(Active {
+            delegated: false,
             lobby: LOBBY,
             owner,
             count: 2,

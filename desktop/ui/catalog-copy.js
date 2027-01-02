@@ -1,11 +1,14 @@
 "use strict";
 
-// Only public search results are bound here. Installed files, user inputs,
-// profile names and paths never enter the translation pipeline.
+// Only public search results have a native translation token. Installed
+// summaries can reuse local answers, but never start IPC or persist text.
 // Install observers and allocate translation tables only on the first
 // catalogue binding. No startup language change should scan hidden shelves.
 let catalogEngine;
 const CatalogCopy = {
+  installed(node,description) {
+    return this.bind(node,{description},{installed:true});
+  },
   bind(...args) { return (catalogEngine ??= createCatalogEngine()).bind(...args); },
   warm(...args) { return (catalogEngine ??= createCatalogEngine()).warm(...args); },
   version(...args) { return catalogEngine?.version(...args); }
@@ -65,6 +68,24 @@ function createCatalogEngine() {
       "مئة يوم من غزو الزومبي. إعادة تقديم سيناريو نهاية العالم بالزومبي من Forge Labs في إصدارات Minecraft الأحدث."
     ]]
   ]);
+  // Frequent public first-page captions, available even if the translation
+  // service reaches its limit. An author edit can't inherit the old answer.
+  const ruCaptions=new Map([
+    ["displays a map of the nearby world terrain, players, mobs, entities in the corner of your screen. lets you create waypoints which help you find the locations you've marked.", "Показывает в углу экрана карту местности, игроков, мобов и другие объекты. Путевые точки помогают вернуться к отмеченным местам."],
+    ["adds a full screen world map which shows you what you have explored in the world. works great together with xaero's minimap.", "Полноэкранная карта исследованных территорий. Хорошо сочетается с мини-картой Xaero."],
+    ["a high-performance rendering engine replacement for minecraft, which greatly improves frame rates and reduces micro-stutter.", "Высокопроизводительная замена движка отрисовки Minecraft, которая заметно повышает частоту кадров и уменьшает микрозадержки."],
+    ["a modern shader pack loader for minecraft intended to be compatible with existing optifine shader packs", "Современный загрузчик шейдеров для Minecraft, рассчитанный на совместимость с существующими шейдерами OptiFine."],
+    ["preserving the elements of minecraft with exceptional quality, detail, and performance.", "Сохраняет облик Minecraft с высоким качеством изображения, детализацией и производительностью."],
+    ["transforming the visuals of minecraft with exceptional quality, detail, and performance.", "Преображает графику Minecraft с высоким качеством изображения, детализацией и производительностью."],
+    ["shaderpack for minecraft: java edition. it's bright, colorful, and distinct.", "Яркие и красочные шейдеры с узнаваемым стилем для Minecraft: Java Edition."],
+    ["🌙 the dark mode resource pack for minecraft: java edition", "🌙 Ресурс-пак с тёмной темой для Minecraft: Java Edition."],
+    ["dramatic skys is an add on pack that will make the skies in your game hd with realistic clouds and lighting. this pack works with any other resource pack, just simply add it over any other pack on the selection screen!", "Dramatic Skys добавляет небо высокого разрешения с реалистичными облаками и освещением. Совместим с любыми ресурс-паками, если поставить его выше них в списке."],
+    ["hostile mobs dig out of the ground or poof into existence when they spawn!", "При появлении враждебные мобы выкапываются из земли или возникают в клубах дыма."],
+    ["supported entities and items such as torches, lanterns, or enchanted gear emit light! server-side!", "Поддерживаемые сущности и предметы, включая факелы, фонари и зачарованное снаряжение, излучают свет. Работает на сервере."],
+    ["a client-side optimization modpack with a few extra tweaks.", "Клиентская сборка для оптимизации с несколькими дополнительными улучшениями."],
+  ]);
+  const reviewedFor=(raw,lang)=>reviewed.get(raw.toLowerCase().replace(/\s+/g," "))?.[languages.indexOf(lang)]
+    || (lang==="ru" && ruCaptions.get(raw.toLowerCase()));
   const language = () => languages.includes(document.documentElement.lang) ? document.documentElement.lang : "ru";
   const code = lang => lang === "zh-Hans" ? "zh-CN" : lang;
   const bindings = new WeakMap(), visible = new WeakSet(), pending = new Map(), queue = new Set();
@@ -78,8 +99,13 @@ function createCatalogEngine() {
     try {
       const items=JSON.parse(localStorage.getItem(storageKey) || "[]");
       if (Array.isArray(items)) for (const pair of items.slice(-384)) {
-        if (Array.isArray(pair) && typeof pair[0]==="string" && pair[0].length<=1000 && valid(pair[1]))
-          recent.set(pair[0],pair[1]);
+        if (Array.isArray(pair) && typeof pair[0]==="string" && pair[0].length<=1000 && valid(pair[1])) {
+          // D2 could persist an unchanged source as a successful answer.
+          let source;
+          try { source=JSON.parse(pair[0]); } catch { continue; }
+          if (Array.isArray(source) && languages.includes(source[0]) && typeof source[1]==="string"
+              && source[1].trim()!==pair[1].trim()) recent.set(pair[0],pair[1]);
+        }
       }
     } catch { /* in-memory only */ }
   }
@@ -166,10 +192,10 @@ function createCatalogEngine() {
         return owner && [...owner.cards].some(s=>s.node && current(s) && s.token);
       });
       if (visibleJob<0 && remoteWarm) return;
-      const {state,source,target,resolve}=waiting.splice(Math.max(0,visibleJob),1)[0];
+      const {state,source,target,resolve,task}=waiting.splice(Math.max(0,visibleJob),1)[0];
       const owner=pending.get(state.key);
       const live=owner && [...owner.cards].find(s=>s.token && current(s) && (visibleJob<0 || s.node));
-      if (!live || (!live.node && (live.rank>=6 || live.raw.length>remaining))) { resolve(null); continue; }
+      if (task!==owner || !live || (!live.node && (live.rank>=6 || live.raw.length>remaining))) { resolve(null); continue; }
       if (!live.node) { remaining-=live.raw.length;remoteWarm++; }
       remoteActive++;
       Promise.resolve().then(()=>invoke("packs",{op:{action:"translate",source,target,token:live.token}}))
@@ -180,20 +206,25 @@ function createCatalogEngine() {
         });
     }
   }
-  async function local(state) {
+  // Time spent waiting behind another card is not inference time. The
+  // native worker owns its own deadline, starting when it actually runs.
+  async function local(state,task) {
     const {raw,lang}=state;
     const source=await detect(raw);
+    if (pending.get(state.key)!==task || task.expired) return;
     if (![...pending.get(state.key)?.cards || []].some(current)) return;
     const target=code(lang);
-    if (source===target) return raw;
+    if (source===target) return sameLanguage;
     const options={sourceLanguage:source,targetLanguage:target};
     try {
       const output=await using(window.Translator,options,source+":"+target,model=>model.translate(raw));
-      if (valid(output)) return output;
+      if (valid(output) && output.trim()!==raw) return output;
     } catch {}
     const requests=pending.get(state.key)?.cards;
+    if (pending.get(state.key)!==task || task.expired) return;
     if (state.token || requests && [...requests].some(s=>s.token && current(s))) return new Promise(resolve=>{
-      waiting.push({state,source,target,resolve});
+      clearTimeout(task.timeout);
+      waiting.push({state,source,target,resolve,task});
       sendNext();
     });
   }
@@ -209,7 +240,9 @@ function createCatalogEngine() {
     const caption=text && text.length<100 && facts ? text+"\n"+facts : text || facts || "";
     if (node.textContent!==caption) node.textContent=caption;
     node.hidden=!caption;
+    if (state.scope.installed && node.hasAttribute("title")) node.title=caption;
   }
+  const sameLanguage=Symbol();
   let scheduled=false;
   function drain() {
     scheduled=false;
@@ -226,21 +259,24 @@ function createCatalogEngine() {
       if ((failed.get(key)||0)>Date.now()) continue;
       if (active>=4 || (!state.node && backgroundActive>=2)) {queue.add(state);continue;}
       if (!state.node) backgroundActive++;
-      let timeout;
+
       const task={cards:new Set([state])};
       active++;
       pending.set(key,task);
-      Promise.race([local(state),new Promise(resolve=>{timeout=setTimeout(resolve,9000);})])
+      Promise.race([local(state,task),new Promise(resolve=>{task.timeout=setTimeout(()=>{task.expired=true;resolve(null);},9000);})])
         .catch(()=>null).then(value=>{
-          if (valid(value)) {
+          if (value===sameLanguage) return;
+          if (valid(value) && value.trim()!==state.raw) {
             remember(key,value);
             for (const card of task.cards) if (current(card)) paint(card,value);
-          } else if (state.node && [...task.cards].some(s=>s.node && current(s))) {
-            failed.set(key,Date.now()+60000);
+          } else if ([...task.cards].some(s=>s.node && s.token && current(s))) {
+            // A transient failure must be recoverable on re-entry. Don't
+            // mutate the source text or refresh an idle page in a loop.
+            failed.set(key,Date.now()+3500);
             if (failed.size>256) failed.delete(failed.keys().next().value);
           }
         }).finally(()=>{
-          clearTimeout(timeout);
+          clearTimeout(task.timeout);
           pending.delete(key);
           active--;
           if (!state.node) backgroundActive--;
@@ -258,7 +294,7 @@ function createCatalogEngine() {
     for (const state of queue) if (!state.node && !current(state)) queue.delete(state);
     for (const [rank,hit] of hits.slice(0,24).entries()) {
       const raw=(hit.description || hit.summary || "").trim();
-      if (!raw || reviewed.has(raw.toLowerCase().replace(/\s+/g," "))) continue;
+      if (!raw || reviewedFor(raw,lang)) continue;
       const key=JSON.stringify([lang,raw]);
       if (recent.has(key) || (failed.get(key)||0)>Date.now()) continue;
       // Neighbour inventories may use on-device translation without
@@ -274,6 +310,7 @@ function createCatalogEngine() {
     const state=bindings.get(node);
     if (!state || !state.raw || state.reviewed) return;
     if (recent.has(state.key)) { paint(state,recent.get(state.key)); return; }
+    if (state.scope.installed) return;
     if (!visible.has(node)) return;
     const task=pending.get(state.key);
     if (task) { task.cards.add(state);return; }
@@ -285,7 +322,10 @@ function createCatalogEngine() {
       coverage.set(entry.target,entry.intersectionRatio);
       if (entry.isIntersecting) {
         visible.add(entry.target);
-        schedule(entry.target);
+        const state=bindings.get(entry.target);
+        if (state && (state.scope.installed || state.lang!==language()))
+          bind(entry.target,state.hit,state.scope);
+        else schedule(entry.target);
       } else {
         visible.delete(entry.target);
         queue.delete(bindings.get(entry.target));
@@ -300,7 +340,7 @@ function createCatalogEngine() {
     const lang=language(), index=languages.indexOf(lang);
     const raw=(hit.description || hit.summary || "").trim();
     const key=JSON.stringify([lang,raw]);
-    const reviewedText=reviewed.get(raw.toLowerCase().replace(/\s+/g," "))?.[index];
+    const reviewedText=reviewedFor(raw,lang);
     const details=[];
     // Only modpack cards use the additional compatibility summary.
     // Never strip any part of the author's own (possibly translated) text.
@@ -317,7 +357,7 @@ function createCatalogEngine() {
     node.dataset.catalogDescription="";
     node.translate=false;
     node.dir="auto";
-    paint(state,reviewedText || recent.get(key) || raw);
+    paint(state,recent.get(key) || reviewedText || raw);
     if (!old) observer.observe(node);
     schedule(node);
   }

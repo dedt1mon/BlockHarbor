@@ -97,6 +97,9 @@ window.addEventListener("resize", () => {
 });
 let closingWindow = false;
 let handingOff = false, updateStarted = -Infinity;
+window.addEventListener("bh-update-progress", ({detail})=>{
+  if (detail?.stage==="read" && !detail.done) updateStarted=performance.now();
+});
 window.addEventListener("bh-update-start", event => {
   updateStarted = event.detail?.version ? performance.now() : -Infinity;
 });
@@ -121,7 +124,9 @@ window.addEventListener("bh-update-ready", async event => {
       // No path, version or command comes from the webview.
       accepted = await invoke("desk", {op:{kind:"restartUpdate"}}) === true;
     }
-  } catch { /* A busy or unavailable native worker will retry later. */ }
+  } catch (error) {
+    DownloadDock.warn(String(error?.message||error),"launcherUpdate");
+  }
   finally { handingOff = accepted; }
 });
 const thisBarControls = $("#windowBar .window-controls");

@@ -31,6 +31,9 @@ const Coop = (() => {
   const invitedUntil = new Map();
   const hosting = () => state.connected && state.role === "host" &&
     state.phase === "hosting" && /^\d{1,20}$/.test(state.lobby);
+  const canInvite = () => hosting() ? state.invitationsOpen !== false :
+    state.connected && state.role === "guest" && state.phase === "ready" &&
+    state.canInvite === true && validCode(state.lobby);
   const full = () => !!state.full || state.guests.length >= players - 1;
   let timer, revision = 0, pending = "", error = "", drawn, seen;
   const t = key => coopText[lang]?.[key] || coopText.ru[key];
@@ -540,7 +543,7 @@ const Coop = (() => {
         }
       } else {
         apply(await call(action, fields));
-        if (["invite", "reinvite"].includes(action) && fields.peer && hosting() && fields.lobby === state.lobby)
+        if (["invite", "reinvite"].includes(action) && fields.peer && canInvite() && fields.lobby === state.lobby)
           invitedUntil.set(fields.peer, performance.now() + 12000);
         if (action === "inviteGroup" && hosting() && fields.lobby === state.lobby && fields.owner === state.selfId)
           team.result(state.inviteResult, fields.peers);
@@ -794,7 +797,7 @@ const Coop = (() => {
         next.push(retain(cache,f.id,[f.name,sent,team.contact(f.id),team.pinKey(f.id),
           state.removed?.includes(f.id),pending],()=>{
           const control = button("Invite" + f.id, t(sent ? "invited" : "invite"), () => {
-            if (!control.isConnected || !hosting() || state.lobby !== lobby || full() ||
+            if (!control.isConnected || !canInvite() || state.lobby !== lobby || full() ||
                 invitedUntil.has(f.id) || !state.friends.some(peer => peer.id === f.id && peer.online) ||
                 state.guests.some(guest => guest.id === f.id)) return;
             send("invite", {lobby, peer: f.id});
@@ -926,9 +929,19 @@ const Coop = (() => {
       status.setAttribute("role", "status");
       card.append(status);
     }
-    card.append(button("Leave", t("stop"), () => {
+    const stop = button("Leave", t("stop"), () => {
       if (card.isConnected && state.role === "host" && state.lobby === lobby) send("leave");
-    }, "", "btn danger"));
+    }, "", "btn danger");
+    if (hosting()) {
+      const open = state.invitationsOpen === false;
+      const change = button("Admissions", t(open ? "openInvites" : "closeInvites"), () => {
+        if (change.isConnected && hosting() && state.lobby === lobby &&
+            open === (state.invitationsOpen === false)) send("setInvitations", {lobby, open});
+      });
+      const actions = row(change, stop);
+      actions.classList.add("coop-host-actions");
+      card.append(actions);
+    } else card.append(stop);
     return card;
   }
   let readyKey = "", readyDifferences = [];
@@ -1110,7 +1123,7 @@ const Coop = (() => {
   let visitItems = [], visitRequest = 0, visitKey = null, visitFailed = false, clearing = false;
   const team=createCoopTeam({el,row,reconcile,retain,prune,button,person,t,dialog,call,send,switchRoom,renderVisits,
     invitedUntil,refresh:()=>{drawn=null;sync();},
-    get:()=>({state,pending,hosting:hosting(),full:hosting() && full(),target:target(),poll})});
+    get:()=>({state,pending,hosting:hosting(),full:hosting() && (!canInvite() || full()),target:target(),poll})});
   const visitCache=new Map();
   let historyOwner="";
   function renderVisits() {
@@ -1282,7 +1295,7 @@ const Coop = (() => {
     const guest = state.connected && state.role === "guest";
     const identity=[state.selfId,target(),state.connected,state.role,state.lobby,state.token];
     const controls=[...identity,pending,!!waiting,canAttempt()];
-    const left=retain(blocks,"host",[...controls,hosting(),!!instance()],()=>{
+    const left=retain(blocks,"host",[...controls,hosting(),state.invitationsOpen,!!instance()],()=>{
       const card=host ? hostRoom() : hostForm();
       if (host && state.profile && !instance()) card.append(el("p", t("switchProfile"), "coop-error"));
       return card;
@@ -1313,14 +1326,15 @@ const Coop = (() => {
         reconcile(members,[members.firstElementChild,...rows]);
         sections.push(members);
       } else guestRows.clear();
+    } else {
+      guestRows.clear();
+      blocks.delete("peers");
+    }
+    if (canInvite()) {
       const friendsCard=retain(blocks,"friends",identity,friends);
       friendsCard.syncFriends();
       sections.push(friendsCard);
-    } else {
-      guestRows.clear();
-      blocks.delete("friends");
-      blocks.delete("peers");
-    }
+    } else blocks.delete("friends");
     sections.push(team.surface,visits);
     reconcile(details,sections);
     reconcile(panel,[heading,forms,details]);
@@ -1418,7 +1432,7 @@ const Coop = (() => {
     // Changing only ping/loss must not disrupt typing, focus or file details.
     const key = JSON.stringify([lang, state, team.presenceVersion(), pending, !!waiting, !!waiting?.show, error, pollError, p, choices().map(v=>[v.id,v.name]), needsProfile(), busy(), playing(), canAttempt(), gameFor(target())?.lanPatch],
       (k, v) => k === "stats" || k==="contacts" || k==="inviteResult" || k === "invite" || k === "skins" || k === "png"
-        ? undefined : k === "friends" && !hosting() ? openLobbies() : v);
+        ? undefined : k === "friends" && !canInvite() ? openLobbies() : v);
     if (drawn !== key) {
       drawn = key;
       draw();
@@ -1459,11 +1473,13 @@ const Coop = (() => {
       if (attempt !== presentation) return;
       if (!pending && model) await poll();
       if (attempt !== presentation || pending === "leave") return;
-      const matching=openRooms().find(r=>r.role==="host" && r.lobby===id);
+      // Guest referrals must use this picker's exact target. Opening Steam's
+      // generic overlay would not tell the owner which friend was invited.
+      const matching=openRooms().find(r=>r.lobby===id && (r.role==="host" || r.role==="guest"));
       if (matching && !pending && matching.profile!==target()) await switchRoom(matching.profile);
       if (attempt!==presentation) return;
-      if (!pending && hosting() && model) {
-        if (id == null || id===state.lobby) break;
+      if (!pending && canInvite() && model) {
+        if (id == null ? hosting() : id===state.lobby) break;
       }
       if (id == null || retry === 11) return;
       await new Promise(resolve => setTimeout(resolve, 180));
@@ -1473,7 +1489,7 @@ const Coop = (() => {
     drawn = null;
     show("coop");
     requestAnimationFrame(() => {
-      if (page !== "coop" || !hosting() || (id != null && id !== state.lobby)) return;
+      if (page !== "coop" || !canInvite() || (id != null && id !== state.lobby)) return;
       const control = panel.querySelector(".coop-friend") || $("#coopFriendsToggle");
       control?.scrollIntoView({block: "center"});
       control?.focus({preventScroll: true});

@@ -11,10 +11,12 @@ pub(super) const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAmE
 
 const HOST: Peer = 76_561_198_000_000_001;
 const GUEST: Peer = HOST + 1;
+const THIRD: Peer = HOST + 1_000;
 const LOBBY: u64 = 109_775_245_000_000_011;
 
 #[derive(Default)]
 struct Network {
+    epoch: u64,
     lobby: u64,
     info: Option<HostInfo>,
     listed: bool,
@@ -99,7 +101,7 @@ impl Transport for Fake {
     }
     fn is_friend(&self, peer: Peer) -> bool {
         self.friend
-            && (self.other == peer || self.id == HOST && (GUEST..GUEST + 64).contains(&peer))
+            && (self.other == peer || self.id == GUEST && peer == THIRD || self.id == HOST && (GUEST..GUEST + 64).contains(&peer))
     }
     fn member(&self, lobby: u64, peer: Peer) -> bool {
         lobby == self.network.borrow().lobby && self.network.borrow().members.contains(&peer)
@@ -127,10 +129,18 @@ impl Transport for Fake {
             self.id,
             Event::Joined {
                 lobby,
-                owner: self.other,
+                owner: if self.id == THIRD { HOST } else { self.other },
                 info,
             },
         );
+        Ok(())
+    }
+    fn referral_epoch(&self, lobby: u64) -> u64 {
+        if self.member(lobby, self.id) { self.network.borrow().epoch } else { 0 }
+    }
+    fn set_invitations(&mut self, lobby: u64, open: bool) -> Result<()> {
+        if self.owner(lobby) != self.id { return Err(DENY.into()); }
+        self.network.borrow_mut().epoch = if open { 202 } else { 0 };
         Ok(())
     }
     fn leave(&mut self) {
@@ -557,6 +567,7 @@ fn friend_invite_auto_admission_and_manifest_gate_real_bidirectional_tcp() {
 #[test]
 fn visit_reports_agree_on_host_and_guest_only_after_game_traffic() {
     let mut pair = Pair::new("fabric");
+    pair.host.net.network.borrow_mut().epoch = 101;
     pair.join();
     let port = pair.ready();
     let mut client =
@@ -567,6 +578,7 @@ fn visit_reports_agree_on_host_and_guest_only_after_game_traffic() {
     world.write_all(&[2; 1000]).unwrap();
     pair.pump();
     std::thread::sleep(Duration::from_millis(2050));
+    assert_eq!(pair.guest.request(Request::Activity).unwrap()["guestPlaying"], false);
     for snapshot in [pair.host.state(), pair.guest.state()] {
         assert_eq!(snapshot["_visits"], json!([]));
     }
@@ -590,6 +602,10 @@ fn visit_reports_agree_on_host_and_guest_only_after_game_traffic() {
         assert_eq!(snapshot["_visits"][0]["name"], format!("Test {remote}"));
     }
     assert_eq!(pair.host.state()["guests"][0]["canReinvite"], false);
+    let activity = pair.guest.request(Request::Activity).unwrap();
+    assert_eq!(activity["guestPlaying"], true);
+    assert_eq!(activity["canInvite"], true);
+    assert_eq!(pair.host.request(Request::Activity).unwrap()["guestPlaying"], false);
     let again = || Request::Reinvite {
         lobby: LOBBY.to_string(),
         peer: GUEST.to_string(),
@@ -599,6 +615,7 @@ fn visit_reports_agree_on_host_and_guest_only_after_game_traffic() {
     drop(world);
     pair.pump();
     assert_eq!(pair.host.state()["guests"][0]["canReinvite"], true);
+    assert_eq!(pair.guest.request(Request::Activity).unwrap()["guestPlaying"], false);
     pair.host.request(again()).unwrap();
     pair.pump();
     assert_eq!(pair.guest.state()["invite"]["accepted"], false);
@@ -792,6 +809,7 @@ fn explicit_refusal_does_not_retry_and_repeated_disconnects_stop() {
 }
 
 mod invitations;
+mod referrals;
 mod parked;
 mod sharing;
 mod simultaneous;

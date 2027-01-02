@@ -1,4 +1,4 @@
-//! One optional Ctrl+Shift+I registration scoped to a verified host JVM.
+//! One optional Ctrl+Shift+I registration scoped to a tracked game JVM.
 //! Windows delivers just WM_HOTKEY. No global hooks or input polling.
 //! Each Steam room owns a different mailbox. Dropping it disarms the worker.
 use super::*;
@@ -17,6 +17,11 @@ impl Shortcut {
         else {
             return Self::default();
         };
+        Self::for_game(pid)
+    }
+
+    pub(super) fn for_game(pid: u32) -> Self {
+        if pid == 0 { return Self::default(); }
         let mailbox = Arc::new(Mailbox::default());
         let weak = Arc::downgrade(&mailbox);
         let _ = std::thread::Builder::new()
@@ -103,7 +108,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_registration_for_dedicated_server_or_guest() {
+    fn no_registration_for_dedicated_server_or_untracked_jvm() {
+        assert!(Shortcut::for_game(0).0.is_none());
         assert!(Shortcut::for_host(None).0.is_none());
         let ep = Endpoint {
             pid: Some(123),

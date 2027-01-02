@@ -132,7 +132,7 @@ def legacy(dest):
 
 
 def compile_java(dest, *sources):
-    subprocess.run(["javac", "--release", "8", "-g:none", "-encoding", "UTF-8",
+    subprocess.run(["javac", "--release", "8", "-g:lines", "-encoding", "UTF-8",
                     "-Xlint:all,-options", "-Werror", "-proc:none", "-classpath", dest, "-d", dest,
                     *sources], check=True)
 
@@ -140,7 +140,7 @@ def compile_java(dest, *sources):
 def build():
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)
-        compile_java(dest, HERE/"ChatButton.java", HERE/"LiveJoin.java", HERE/"LegacyChat.java", HERE/"LegacySkins.java", HERE/"Skins1201.java", HERE/"NamedSkins.java")
+        compile_java(dest, HERE/"ChatButton.java", HERE/"LiveJoin.java", HERE/"LegacyChat.java", HERE/"LegacySkins.java", HERE/"Skins1201.java", HERE/"NamedSkins.java", HERE/"WardrobeMenu.java", HERE/"OutfitModel.java", HERE/"OutfitCanvas.java")
         legacy(dest)
         with zipfile.ZipFile(HERE/"chat-button.zip", "w") as out:
             out.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF"),
@@ -149,6 +149,7 @@ def build():
             out.writestr(zipfile.ZipInfo("org/blockharbor/widget/screen.tsv"), BINDINGS.read_bytes())
             out.writestr(zipfile.ZipInfo("org/blockharbor/widget/legacy.tsv"), (HERE/"legacy.tsv").read_bytes())
             out.writestr(zipfile.ZipInfo("org/blockharbor/widget/skins.tsv"), (HERE/"skins.tsv").read_bytes())
+            out.writestr(zipfile.ZipInfo("org/blockharbor/widget/wardrobe.tsv"), (HERE/"wardrobe.tsv").read_bytes())
             for f in sorted(dest.rglob("*.class")):
                 out.writestr(zipfile.ZipInfo(f.relative_to(dest).as_posix()), f.read_bytes())
 

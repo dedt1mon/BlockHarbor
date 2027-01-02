@@ -1,28 +1,96 @@
 "use strict";
 
-// Only inventories are shared. A cached row never authorizes a write.
+// Only snapshots are shared. A cached row never authorizes a write.
 // Worlds and datapacks share the list of saves, never a selected destination.
 const AddonInventory=(()=>{
-  const cache=new Map();
+  const cache=new Map(), listeners=[], builders=new Map();
+  let rows=new WeakMap();
   let context, timer, generation=0, workers=0, queue=[];
-  function reset() {
+  let watchTimer, revision, checking, deferred=new Set();
+  const hidden=()=>window.LauncherActivity?.hidden ?? document.hidden;
+  const inside=()=>["mods","visual","worlds","maps"].includes(page);
+  function reset(restart=true) {
+    const monitored=context;
     context=null;
-    generation++;
+    const token=++generation;
+    rows=new WeakMap();
     clearTimeout(timer);
+    clearTimeout(watchTimer);
+    checking=watchTimer=revision=null;
     queue=[];
     cache.clear();
+    deferred.clear();
+    // A native edit can return a complete refreshed list directly. In that
+    // case no new read starts the monitor, so resume after state is committed.
+    if (restart && monitored) queueMicrotask(()=>{
+      if (token!==generation || !inside() || hidden() || !active()) return;
+      context=signature(active());
+      check(token);
+    });
   }
   function signature(profile) {
     return JSON.stringify([profile?.id,profile?.loader,profile?.version,document.documentElement.lang]);
   }
-  function fetchList(id,kind) {
+  function valid(token) {
+    return token===generation && !hidden() && context===signature(active()) &&
+      inside() && !interfaceLocked();
+  }
+  // One bounded, read-only native metadata scan per active workspace. No
+  // polling during launch, in the background or outside the add-on pages.
+  async function check(token) {
+    if (checking || token!==generation || !context || !inside() || hidden()) return;
+    if (interfaceLocked()) {schedule(token);return;}
+    const id=active()?.id;
+    if (!id || !valid(token)) return;
+    checking=true;
+    try {
+      const next=await invoke("mods",{id,op:{action:"inventoryRevision"}});
+      if (!valid(token) || typeof next?.mods!=="string") return;
+      if (revision) {
+        for (const key of ["mods","shader","resource","worlds","data"])
+          if (revision[key]!==next[key]) deferred.add(key);
+      }
+      revision=next;
+      if (deferred.has("mods")) deferred.add("shader");
+      if (deferred.has("worlds")) deferred.add("data");
+      if (!deferred.size) return;
+      const changed=deferred;
+      deferred=new Set();
+      for (const key of changed) cache.delete(key);
+      for (const listener of listeners) {
+        // Never interrupt an in-place rename or an open backup panel.
+        if (listener(id,changed)===false) for (const key of changed) deferred.add(key);
+      }
+    } catch {
+      // A transient filesystem error is not an empty profile. Retain the
+      // current display, but require a real scan on the next visit.
+      if (token===generation) cache.clear();
+    } finally {
+      if (token===generation) {checking=false;schedule(token);}
+    }
+  }
+  function schedule(token) {
+    clearTimeout(watchTimer);
+    watchTimer=setTimeout(()=>check(token),3000);
+  }
+  function resume() {
+    if (hidden() || !context || !inside()) return;
+    clearTimeout(watchTimer);
+    check(generation);
+  }
+  function pause() {
+    const prior=revision, scope=context;
+    reset(false);
+    // Invalidate all prepared reads immediately. Compare with the last
+    // known revisions on focus, even if the user stays in the same list.
+    context=scope;
+    revision=prior;
+  }
+  function fetchList(id,kind,target) {
     if (kind==="worlds") return invoke("worlds",{id,op:{action:"installedWorlds"}});
+    if (kind==="data") return invoke("worlds",{id,op:{action:"datapacks",world:target.folder}});
     if (kind==="mods") return invoke("mods",{id,op:{action:"list"}});
     return invoke("visual",{id,op:{kind,action:"list"}});
-  }
-  function valid(token) {
-    return token===generation && !document.hidden && context===signature(active()) &&
-      ["mods","visual","worlds","maps"].includes(page) && !interfaceLocked();
   }
   function pump() {
     while (workers<2 && queue.length) {
@@ -32,43 +100,80 @@ const AddonInventory=(()=>{
       read(id,kind,true).catch(()=>{}).finally(()=>{workers--;pump();});
     }
   }
-  function cached(kind) {
+  function cached(kind,save) {
     const entry=cache.get(kind);
-    return entry && performance.now()<entry.until && entry.promise;
+    return entry && entry.save===save && performance.now()<entry.until && entry.promise;
   }
-  function read(id,kind,speculative=false) {
+  // Local files/icons are immutable within a single scan. Reuse that scan's
+  // nodes (including decoded thumbnails), never rows keyed just by filename.
+  function row(item,build) {
+    if (!rows.has(item)) rows.set(item,build(item));
+    return rows.get(item);
+  }
+  function display(root,items,build) {
+    const nodes=items.map(item=>row(item,build));
+    if (nodes.length===root.childElementCount && nodes.every((node,i)=>root.children[i]===node)) return;
+    // A single commit. Avoid document fragments that would first detach
+    // still-visible nodes individually when a filter changes.
+    root.replaceChildren(...nodes);
+  }
+  function prepare(id,kind,items,entry) {
+    const build=builders.get(kind), token=generation;
+    if (!build || !window.requestIdleCallback) return;
+    let index=0;
+    const run=deadline=>{
+      if (!valid(token) || cache.get(kind)!==entry) return;
+      const end=Math.min(items.length,160);
+      let count=0;
+      while (index<end && count++<8 && deadline.timeRemaining()>2) {
+        const item=items[index++];
+        if (index<=16) Authors.prepareIcon(item);
+        row(item,entry=>build(entry,id,kind));
+      }
+      if (index<end) requestIdleCallback(run);
+    };
+    requestIdleCallback(run);
+  }
+  function read(id,kind,speculative=false,target) {
     const profile=active();
-    if (id!==profile?.id || interfaceLocked() || document.hidden) return fetchList(id,kind);
+    if (id!==profile?.id || interfaceLocked() || hidden()) return fetchList(id,kind,target);
     const scope=signature(profile);
-    if (scope!==context) {reset();context=scope;}
+    if (scope!==context) {reset(false);context=scope;}
     if (!speculative) {
       const token=generation;
+      if (!watchTimer && !checking) check(token);
       clearTimeout(timer);
       // Run only inside the add-ons workspace, after the user's request.
       const types=profile.loader==="vanilla"?["resource","worlds"]:["mods","shader","resource","worlds"];
-      const distance=k=>Math.abs(types.indexOf(k)-types.indexOf(kind));
+      const origin=kind==="data"?"worlds":kind;
+      const distance=k=>Math.abs(types.indexOf(k)-types.indexOf(origin));
       timer=setTimeout(()=>{
         if (!valid(token)) return;
-        queue=types.filter(k=>k!==kind).sort((a,b)=>distance(a)-distance(b)).map(k=>[token,id,k]);
+        queue=types.filter(k=>k!==origin).sort((a,b)=>distance(a)-distance(b)).map(k=>[token,id,k]);
         pump();
-        Authors.prepareText(profile,kind,()=>valid(token));
+        if (kind!=="data") Authors.prepareText(profile,kind,()=>valid(token));
       },24);
     }
-    const known=cached(kind);
+    const save=target && JSON.stringify([target.folder,target.saveId,!!target.locked]);
+    const known=cached(kind,save);
     if (known) return known;
-    const entry={promise:fetchList(id,kind),until:Infinity};
+    const entry={promise:fetchList(id,kind,target),until:Infinity,save};
     cache.set(kind,entry);
     const drop=()=>{if (cache.get(kind)===entry) cache.delete(kind);};
     entry.promise.then(value=>{
-      if (!Array.isArray(value?.[kind==="worlds"?"worlds":"items"])) return drop();
-      entry.until=performance.now()+12000;
+      if (cache.get(kind)!==entry) return;
+      const items=kind==="data"?value:value?.[kind==="worlds"?"worlds":"items"];
+      if (!Array.isArray(items)) return drop();
+      entry.until=performance.now()+(revision?60000:12000);
+      if (speculative) prepare(id,kind,items,entry);
     },drop);
     return entry.promise;
   }
-  window.addEventListener("blur",reset);
-  window.addEventListener("bhLanguage",reset);
-  document.addEventListener("visibilitychange",reset);
-  return {read,reset};
+  window.addEventListener("blur",pause);
+  window.addEventListener("focus",resume);
+  window.addEventListener("bhLanguage",()=>reset());
+  window.addEventListener("bh-activity",({detail:parked})=>parked?pause():resume());
+  return {read,reset,display,listen:fn=>listeners.push(fn),builder:(kind,fn)=>builders.set(kind,fn)};
 })();
 
 // Start each read immediately. Only slow requests get a visible status.

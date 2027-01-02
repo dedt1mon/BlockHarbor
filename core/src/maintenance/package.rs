@@ -170,6 +170,31 @@ pub(super) struct Bundle {
 // Installation, online downloads and subsequent boots share one persistent
 // signing identity. No one-use setup identity is trusted by this release.
 impl Bundle {
+    pub(super) fn from_inbox(path:&Path)->Result<Self> {
+        if !path.is_absolute() || !path.extension().is_some_and(|s|s.eq_ignore_ascii_case("bhupdate")) {
+            return Err(BAD.into());
+        }
+        let size=checked_length(path,MAX)?;
+        let mut reader=fs::File::open(path).map_err(disk)?.take(size+1);
+        let mut bytes=Vec::with_capacity(size as usize+1);
+        let mut chunk=vec![0u8;256*1024];
+        super::report("read",0,size,"");
+        let mut last=0;
+        loop {
+            let count=reader.read(&mut chunk).map_err(disk)?;
+            if count==0 {break;}
+            bytes.extend_from_slice(&chunk[..count]);
+            let done=bytes.len() as u64;
+            if done>size {return Err(CHANGED.into());}
+            if done==size || done-last>=1024*1024 {
+                super::report("read",done,size,"");
+                last=done;
+            }
+        }
+        if bytes.len() as u64!=size {return Err(CHANGED.into());}
+        super::report("verify",0,0,"");
+        Self::authenticated(&bytes)
+    }
     pub fn from_path(path: &Path) -> Result<Self> {
         if !path.is_absolute() || !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("bhupdate")) {
             return Err(BAD.into());

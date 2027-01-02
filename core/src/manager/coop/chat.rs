@@ -145,6 +145,17 @@ impl Channel {
         self.temp.path()
     }
 
+    pub(in crate::manager) fn direct_player(&self) -> bool {
+        matches!(files::read(&self.dir().join("local-player"), 0), Ok(Some(_)))
+    }
+
+    pub(in crate::manager) fn enable_direct_player(&self) -> Result<()> {
+        if files::read(&self.dir().join(WIDGET_FILE), WIDGET.len() as u64)?.as_deref() != Some(WIDGET) {
+            return Err("Не удалось проверить адаптер игрока.".into());
+        }
+        files::create(&self.dir().join("local-player"), &[])
+    }
+
     pub(super) fn menu_ready(&self) -> Result<bool> {
         Ok(files::read(&self.dir().join("join-ready"), 0)?.is_some())
     }
@@ -189,7 +200,15 @@ impl Channel {
     }
 
     pub(super) fn poll(&self, lobby: Option<&str>) -> Result<bool> {
-        let path = self.dir().join("ready");
+        self.poll_file("ready", lobby)
+    }
+
+    pub(super) fn poll_guest(&self, lobby: Option<&str>) -> Result<bool> {
+        self.poll_file("guest-invite", lobby)
+    }
+
+    fn poll_file(&self, signal: &str, lobby: Option<&str>) -> Result<bool> {
+        let path = self.dir().join(signal);
         let id = lobby.filter(|l| {
             l.parse::<u64>().is_ok_and(|id| id > 0)
                 && l.len() <= 20
@@ -201,6 +220,12 @@ impl Channel {
                 fs::remove_file(&path).map_err(crate::disk)?;
             }
             if let Some(id) = id {
+                // Discard any delayed click left between disarm and rearm,
+                // including a reconnect to the very same lobby.
+                let stale = self.dir().join(format!("invite.{id}"));
+                if files::read(&stale, 0)?.is_some() {
+                    fs::remove_file(stale).map_err(crate::disk)?;
+                }
                 files::create(&path, id.as_bytes())?;
             }
             return Ok(false);
@@ -261,6 +286,9 @@ impl Drop for Lease {
 }
 
 impl Lease {
+    pub(in crate::manager) fn outfit_channel(&self) -> Option<std::sync::Weak<Channel>> {
+        (self.file.file_name()? == WIDGET_FILE).then(|| Arc::downgrade(&self._channel))
+    }
     pub(in crate::manager) fn skin_dir(&self) -> &Path {
         self._channel.dir()
     }
@@ -269,7 +297,7 @@ impl Lease {
 // This channel is private to a secondary JVM. Do not advertise a second
 // invite endpoint or change which game owns the Steam lobby.
 pub(in crate::manager) fn isolated_skin(p: &Profile, args: &mut Vec<String>) -> Option<Lease> {
-    if p.loader != "vanilla" || !super::super::skins::widget_version(&p.version) {
+    if !super::super::skins::menu_version(p) && (p.loader != "vanilla" || !super::super::skins::widget_version(&p.version)) {
         return None;
     }
     let temp = tempfile::Builder::new().prefix("bh-skin-").tempdir().ok()?;
@@ -402,6 +430,33 @@ mod tests {
         assert!(!c.dir().join("ready").exists());
     }
     #[test]
+    fn guest_picker_is_distinct_from_host_and_preserves_entry_and_lan() {
+        let c = Channel {
+            profile: "p".into(),
+            legacy_lan: true,
+            temp: tempfile::tempdir().unwrap(),
+        };
+        c.set_lan(Some(40123)).unwrap();
+        c.enter(40123).unwrap();
+        let slot = c.dir().join("guest-invite");
+        let click = c.dir().join("invite.109775245000000011");
+        let id = Some("109775245000000011");
+        assert!(!c.poll_guest(id).unwrap());
+        assert_eq!(fs::read_to_string(&slot).unwrap(), id.unwrap());
+        assert!(!c.dir().join("ready").exists());
+        fs::write(&click, []).unwrap();
+        assert!(c.poll_guest(id).unwrap());
+        assert!(!c.poll_guest(id).unwrap());
+        assert!(!c.poll_guest(None).unwrap());
+        assert!(!slot.exists());
+        fs::write(&click, []).unwrap();
+        assert!(!c.poll_guest(id).unwrap());
+        assert!(!c.poll_guest(id).unwrap());
+        assert!(!click.exists());
+        assert!(c.dir().join("join").exists());
+        assert_eq!(fs::read_to_string(c.dir().join("lan")).unwrap(), "40123");
+    }
+    #[test]
     fn never_hide_or_remove_user_files_by_name_alone() {
         let temp = tempfile::tempdir().unwrap();
         let file = temp.path().join(FORGE.name);
@@ -526,11 +581,22 @@ mod tests {
             "org/blockharbor/widget/NamedSkins$Entry.class",
             "org/blockharbor/widget/NamedSkins.class",
             "org/blockharbor/widget/skins.tsv",
+            "org/blockharbor/widget/wardrobe.tsv",
+            "org/blockharbor/widget/OutfitModel.class",
+            "org/blockharbor/widget/OutfitCanvas.class",
+            "org/blockharbor/widget/WardrobeMenu.class",
+            "org/blockharbor/widget/WardrobeMenu$Outfit.class",
         ];
         assert_eq!(zip.len(), expected.len());
         for path in expected {
             assert!(zip.by_name(path).is_ok(), "Missing widget resource {path}");
         }
+        let mut wardrobe = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("org/blockharbor/widget/wardrobe.tsv").unwrap(), &mut wardrobe,
+        ).unwrap();
+        assert_eq!(wardrobe, include_str!("chat/wardrobe.tsv"));
+        assert!(wardrobe.lines().all(|line| line.split('\t').count() == 16));
         let mut layout = String::new();
         std::io::Read::read_to_string(
             &mut zip.by_name("org/blockharbor/widget/screen.tsv").unwrap(),

@@ -13,15 +13,30 @@ const SkinPreview = (() => {
   // Rust verifies the complete PNG. Before handing a status reply to the
   // browser, also bound the encoded length and IHDR without allocating pixels.
   const maxBytes = 32 * 1024 * 1024;
-  function header(bytes, cape = false, importFile = false) {
+  function header(bytes, cape = false, importFile = false, ext = "png") {
     if (bytes.length < 24) return "INVALID_SKIN";
-    const view = new DataView(bytes.buffer,bytes.byteOffset,24);
-    if (view.getUint32(0)!==0x89504e47 || view.getUint32(4)!==0x0d0a1a0a ||
-        view.getUint32(8)!==13 || view.getUint32(12)!==0x49484452) return "INVALID_SKIN";
-    const width=view.getUint32(16), height=view.getUint32(20);
+    const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    let width, height;
+    if (importFile && ext === "bmp") {
+      if (bytes.length < 54 || view.getUint16(0) !== 0x424d) return "INVALID_SKIN";
+      width = view.getUint32(18,true);
+      height = Math.abs(view.getInt32(22,true));
+    } else if (importFile && ext === "tga") {
+      if (bytes[1] !== 0 || bytes[2] !== 2) return "INVALID_SKIN";
+      width = view.getUint16(12,true);
+      height = view.getUint16(14,true);
+    } else {
+      if (view.getUint32(0)!==0x89504e47 || view.getUint32(4)!==0x0d0a1a0a ||
+          view.getUint32(8)!==13 || view.getUint32(12)!==0x49484452) return "INVALID_SKIN";
+      width = view.getUint32(16);
+      height = view.getUint32(20);
+    }
+    // Raw imports go only to Rust. The canvas only decodes verified,
+    // integral-grid PNGs from the current profile.
     const grid=width>=64 && width<=2048 && width%64===0;
-    const snap=importFile && (width===1000 || width===2000);
-    if (!(grid || snap) || !(height*2===width || !cape && height===width)) return "SKIN_DIMENSIONS";
+    const raw=importFile && width>=16 && width<=2048;
+    if (raw && cape && width%22===0 && width<=22*32 && height===width/22*17) return "";
+    if (!(grid || raw) || !(height*2===width || !cape && height===width)) return "SKIN_DIMENSIONS";
     return "";
   }
   async function texture(png,cape=false) {

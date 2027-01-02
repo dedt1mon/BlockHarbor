@@ -146,9 +146,15 @@ async fn get(
     }
     let validator = validator(res.headers());
     let mut bytes = Vec::with_capacity(res.content_length().unwrap_or(0) as usize);
+    let mut last=0;
     while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
         if chunk.len() > limit as usize - bytes.len() { return Err(BAD.into()); }
         bytes.extend_from_slice(&chunk);
+        let done=bytes.len() as u64;
+        if url!=INDEX && (done==limit || done-last>=256*1024) {
+            super::report("download",done,limit,"");
+            last=done;
+        }
     }
     Ok(Some(Response { bytes, validator }))
 }
@@ -232,6 +238,7 @@ impl Poll {
         self.condition = None;
         let url = format!("https://github.com{PREFIX}download/v{version}/{}", asset.name);
         let response = request(mode, &url, asset.size, None, &mut self.throttle)?.ok_or(BAD)?;
+        super::report("verify",0,0,"");
         validate(&version, &asset, &response.bytes).map(Download)
     }
 }
@@ -240,6 +247,7 @@ impl Poll {
 pub(crate) struct Installed(Slot);
 impl Download {
     pub(crate) fn install(self, data: &Path) -> Result<Installed> {
+        super::report("install",0,0,&self.0.version);
         self.0.install(&data.join("updates/versions"))?;
         Ok(Installed(Slot { version: self.0.version, id: Some(self.0.id) }))
     }

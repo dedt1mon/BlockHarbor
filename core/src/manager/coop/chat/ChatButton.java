@@ -13,7 +13,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * A native Minecraft Button, only inside the host's open chat screen.
+ * A native Minecraft Button inside the active host or invited guest chat.
  * No transformers, agents, input hooks, chat reads, commands or network calls.
  * The extension is optional. The normal client runs even on an unknown GUI.
  */
@@ -28,17 +28,17 @@ public final class ChatButton {
     private static final String COMPONENT = "net.minecraft.network.chat.Component";
     private static final String FAB = "net.minecraft.class_";
     // Same columns as screen.tsv, in runtime (not development) namespaces.
-    private static final String[] NAMED = {
+    static final String[] NAMED = {
         "official", MC+"Minecraft", "getInstance", "hasSingleplayerServer", "screen",
         SCREEN, CHAT, "width", "children", "addRenderableWidget", EVENT, "removeWidget",
         BTN, BTN+"$OnPress", COMPONENT, "literal", "-", "builder", "bounds", "build"
     };
-    private static final String[] SRG = {
+    static final String[] SRG = {
         "srg", MC+"Minecraft", "m_91087_", "m_91090_", "f_91080_",
         SCREEN, CHAT, "f_96543_", "m_6702_", "m_142416_", EVENT, "m_169411_",
         BTN, BTN+"$OnPress", COMPONENT, "m_237113_", "-", "m_253074_", "m_252987_", "m_253136_"
     };
-    private static final String[] INTERMEDIARY = {
+    static final String[] INTERMEDIARY = {
         "intermediary", FAB+"310", "method_1551", "method_1496", "field_1755",
         FAB+"437", FAB+"408", "field_22789", "method_25396", "method_37063",
         FAB+"364", "method_37066", FAB+"4185", FAB+"4185$class_4241",
@@ -67,10 +67,12 @@ public final class ChatButton {
         String folder = System.getProperty("blockharbor.steam.chat", "");
         if (!folder.isEmpty()) {
             Thread launch = Thread.currentThread();
-            // The named GUI entry is also used by mod loaders. Those clients
-            // have their own texture provider and must never run two renderers.
             if (args[0].equals("net.minecraft.client.main.Main"))
                 LegacySkins.start(launch, version, folder);
+            else if (Files.isRegularFile(Paths.get(folder, "local-player"), LinkOption.NOFOLLOW_LINKS))
+                LegacySkins.start(launch, "loader", folder);
+            try { WardrobeMenu.start(launch, version, folder); }
+            catch (RuntimeException | LinkageError ignored) { /* optional menu */ }
             // On 1.9–1.12 the native LAN observer presents the host picker.
             // 1.12.2 also has a verified in-menu connector for the guest.
             boolean nativePicker = version.matches("1[.](9|10|11|12)([.][0-9]+)?");
@@ -101,7 +103,12 @@ public final class ChatButton {
     }
 
     private static String current(Path folder) {
-        return decimal(folder.resolve("ready"), 20);
+        String host=decimal(folder.resolve("ready"),20);
+        if (!host.isEmpty()) return host;
+        String guest=decimal(folder.resolve("guest-invite"),20);
+        // Keep the role in the local binding so a stale button is invalidated
+        // even if the same lobby reopens in a different role.
+        return guest.isEmpty() ? "" : "g"+guest;
     }
 
     private static String decimal(Path file, int digits) {
@@ -135,9 +142,21 @@ public final class ChatButton {
         throw new IOException("Unknown release");
     }
 
+    // Called only on the dedicated bridge daemons. They were created
+    // before ModLauncher/Knot installed the game's loader, and therefore
+    // inherited the bootstrap TCCL. Forge's event transformer consults the
+    // thread context when resolving parent event classes during reflection.
+    static ClassLoader clientLoader(Thread launch) {
+        ClassLoader loader=launch.getContextClassLoader();
+        if (loader==null) loader=ChatButton.class.getClassLoader();
+        Thread own=Thread.currentThread();
+        if (own!=launch && own.isDaemon() && own.getContextClassLoader()!=loader)
+            own.setContextClassLoader(loader);
+        return loader;
+    }
+
     private static ChatButton connect(Thread launch, String version, Path folder) throws Exception {
-        ClassLoader loader = launch.getContextClassLoader();
-        if (loader == null) loader = ChatButton.class.getClassLoader();
+        ClassLoader loader = clientLoader(launch);
         if (version.equals("1.8") || version.startsWith("1.8.")) {
             LegacyChat gui = new LegacyChat(loader, vanilla("legacy.tsv", version));
             return gui.ready() ? new ChatButton(gui, folder) : null;
@@ -240,10 +259,12 @@ public final class ChatButton {
     }
 
     private Object activeChat() throws ReflectiveOperationException {
-        if (legacy != null) return legacy.active();
+        boolean guest = room.startsWith("g");
+        if (legacy != null) return legacy.active(guest);
         Object current = screen.get(minecraft);
         if (getScreen != null) current = getScreen.invoke(current);
-        return chat.isInstance(current) && Boolean.TRUE.equals(hosting.invoke(minecraft)) ? current : null;
+        return chat.isInstance(current) && Boolean.TRUE.equals(hosting.invoke(minecraft)) != guest
+                ? current : null;
     }
 
     private boolean refresh(String lobby, String guest) throws ReflectiveOperationException {
@@ -273,7 +294,7 @@ public final class ChatButton {
         try {
             if (!failed && source == widget && !id.isEmpty() && id.equals(room)
                     && attachedTo == activeChat() && id.equals(current(folder))) {
-                Files.createFile(folder.resolve("invite." + id));
+                Files.createFile(folder.resolve("invite." + (id.startsWith("g") ? id.substring(1) : id)));
             }
         } catch (Exception | LinkageError ignored) {}
     }

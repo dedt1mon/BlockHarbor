@@ -66,6 +66,10 @@ pub enum Op {
         peer: String,
     },
     Leave {},
+    SetInvitations {
+        lobby: String,
+        open: bool,
+    },
     Reinvite {
         lobby: String,
         peer: String,
@@ -678,6 +682,7 @@ impl Manager {
             }
             action => {
                 let req = match action {
+                    Op::SetInvitations { lobby,open } => json!({"action":"setInvitations","lobby":lobby,"open":open}),
                     Op::Reinvite { lobby,peer } => json!({"action":"reinvite","lobby":lobby,"peer":peer}),
                     Op::Invite { lobby,peer } => json!({"action":"invite","lobby":lobby,"peer":peer}),
                     Op::Reject { peer } => {

@@ -3,6 +3,8 @@
 //! layouts. Local HD artwork is kept separately from the compact, canonical
 //! PNG used for compatibility and the room protocol.
 mod validate;
+mod local;
+pub use local::{local, local_base64};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use png::{BitDepth, ColorType, Decoder, Encoder};
@@ -38,6 +40,8 @@ pub fn import_base64(encoded: &str) -> Result<Vec<u8>, String> {
 pub struct Imported {
     pub canonical: Vec<u8>,
     pub preview: Option<Vec<u8>>,
+    /// Raw local artwork only. Not a texture for clients or the room.
+    pub original: Option<Vec<u8>>,
 }
 pub fn with_preview(bytes: &[u8]) -> Result<Imported, String> {
     decode(bytes, true, true)
@@ -159,10 +163,10 @@ fn decode(bytes: &[u8], importing: bool, keep_hd: bool) -> Result<Imported, Stri
     let mut writer = encoder.write_header().map_err(|_| INVALID)?;
     writer.write_image_data(&rgba).map_err(|_| INVALID)?;
     writer.finish().map_err(|_| INVALID)?;
-    Ok(Imported { canonical: result, preview })
+    Ok(Imported { canonical: result, preview, original: None })
 }
 
-/// Only non-grid 1000 and 2000 px sources need to be rewritten. A streaming
+/// Non-grid sources are expanded locally. A streaming
 /// encoder needs one output row rather than another decoded 16 MiB image.
 fn resample(
     width: usize,

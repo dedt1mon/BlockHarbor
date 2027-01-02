@@ -108,9 +108,6 @@ html[data-layout=classic] main:not([data-single-flow]):has(
     flex:0 1 auto;
     min-block-size:0;
     overflow:auto;
-    /* Keep the same inner width with one row or a full scrollport.
-       Overlay scrollbars need no space and remain native. */
-    scrollbar-gutter:stable;
     overscroll-behavior:contain;
     scroll-padding-block:var(--space-2);
   }

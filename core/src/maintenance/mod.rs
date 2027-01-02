@@ -404,7 +404,7 @@ impl Runtime {
     }
 }
 
-pub(crate) use startup::{managed, select as launch_target};
+pub(crate) use startup::{managed, launch_target};
 
 /// Stage the fixed inventory only after both release signatures, version,
 /// archive members and hashes have been checked. The installer owns `root`.
@@ -426,4 +426,19 @@ pub fn verify_distribution(dir: &Path, update: &Path) -> Result<()> {
         return Err(BAD.into());
     }
     Ok(())
+}
+
+// Bound to the single bh-update worker only. Other reads (manual verification,
+// startup slot checks, manual export) can never claim the download dock.
+type Reporter = Box<dyn Fn(&str,u64,u64,&str)>;
+thread_local! {
+    static REPORT: std::cell::RefCell<Option<Reporter>> = const {std::cell::RefCell::new(None)};
+}
+pub(crate) fn reporting(callback: impl Fn(&str,u64,u64,&str)+'static) {
+    REPORT.with(|slot| *slot.borrow_mut() = Some(Box::new(callback)));
+}
+pub(crate) fn report(stage:&str,done:u64,total:u64,detail:&str) {
+    REPORT.with(|slot| {
+        if let Some(send)=slot.borrow().as_ref() {send(stage,done,total,detail);}
+    });
 }

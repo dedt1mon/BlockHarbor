@@ -69,7 +69,6 @@ html[data-scene-button-ink] #characterCard :where(#characterModel,.skin-controls
 #skinStage .skin-controls {
   display:grid; grid-template-columns:repeat(2,minmax(0,119px)); justify-content:center;
   gap:var(--action-gap); width:100%; padding:var(--space-3);
-  background:color-mix(in srgb,var(--scene-background,var(--card)) 50%,transparent);
 }
 #skinStage .skin-controls .btn {
   min-height:var(--control-compact); height:auto; white-space:normal; gap:6px;
@@ -121,4 +120,36 @@ html[data-scene-button-ink] #characterCard :where(#characterModel,.skin-controls
 }
 @media (max-width:720px) {
   #skinStage { min-height:160px; }
+}
+
+/* Keep the header outside the scrolling gallery. With too little height
+   the existing single-flow fallback keeps every action reachable. */
+html[data-layout=classic] body main:not([data-single-flow]) > #skins:not([hidden]) {
+  display:flex; flex-direction:column; min-height:0; overflow:clip;
+  & .wardrobe-panel {display:flex;flex-direction:column;flex:1 1 0;min-block-size:0;gap:0}
+  & .wardrobe-heading {flex:none}
+  & .wardrobe-scroll {flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
+}
+/* Short monitors keep the model next to the controls. The instruction
+   remains available to assistive technology even at the smallest size. */
+@media (max-height:650px), (max-width:829px) {
+  html[data-layout=classic] #identity #characterCard {
+    grid-template-columns:minmax(124px,.38fr) minmax(0,1fr);
+    & .character-fields {gap:6px}
+    & .character-tools {margin-inline-start:0}
+    & .character-tools .btn {padding:5px 7px}
+    & #skinStage {min-height:0}
+    & .skin-controls {padding:4px;gap:4px}
+    & .skin-controls .btn {padding:3px;gap:3px}
+    & #characterModel {margin-top:3px}
+    & #characterModel .btn {padding:5px}
+  }
+}
+@media (max-height:590px) {
+  html[data-layout=classic] #identity :is(#skinTurnHint,.page-head,.profile-heading h3) {
+    position:absolute;inline-size:1px;block-size:1px;overflow:clip;clip-path:inset(50%);white-space:nowrap;margin:0
+  }
+  html[data-layout=classic] #characterCard .character-tools {display:grid;grid-template-columns:1.15fr 1fr auto;width:100%}
+  html[data-layout=classic] #characterCard .character-tools .btn {min-height:34px}
+  html[data-layout=classic] #characterCard #skinStage:has(#characterPreview:not([hidden])) {grid-template-rows:minmax(92px,1fr) auto}
 }

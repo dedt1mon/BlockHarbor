@@ -229,7 +229,7 @@ const Visual = (() => {
     const q = $("#visualFilter").value.trim().toLocaleLowerCase();
     visible = inventory.items.filter(item => !q ||
       [item.file, item.name, item.description].some(s => s?.toLocaleLowerCase().includes(q)));
-    $("#visualRows").replaceChildren(...visible.map(localRow));
+    AddonInventory.display($("#visualRows"),visible,localRow);
     selection();
     if (visible.length) empty("");
     else if (inventory.items.length || q) empty("Ничего не найдено.", "visualReset");
@@ -246,7 +246,12 @@ const Visual = (() => {
       .map(({file, sha512}) => ({file, sha512}));
     if (files.length) return prepare("edit", {mode, files});
   }
-  function localRow(item) {
+  AddonInventory.builder("shader",localRow);
+  AddonInventory.builder("resource",localRow);
+  AddonInventory.listen((id,changes)=>{
+    if (here(id) && changes.has(kind)) refresh(true,scan(id,kind));
+  });
+  function localRow(item,id=owner,type=kind) {
     const row = el("article", "", "mod-row");
     row.classList.toggle("disabled", !item.enabled);
     const info = el("div", "", "mod-info");
@@ -261,11 +266,12 @@ const Visual = (() => {
     if (item.description && item.description !== item.name) {
       const preview = el("p", item.description);
       preview.title = item.description;
+      CatalogCopy.installed(preview,item.description);
       info.append(preview);
     }
     const version = el("small", [item.folder && "Папка", item.project && (item.github ? "GitHub" : "Modrinth"),
       item.version].filter(Boolean).join(" · ") || "Локальный файл", "addon-version");
-    row.append(InstalledIcons.mount(item,badge(null,item.folder),owner,kind), info, version, el("small", bytes(item.size), "addon-size"));
+    row.append(InstalledIcons.mount(item,badge(null,item.folder),id,type), info, version, el("small", bytes(item.size), "addon-size"));
     if (editable(item)) {
       const toggle = button(item.enabled ? "Доступен" : "Выключен", "mod-toggle",
         () => edit(item.enabled ? "disable" : "enable", [item]));

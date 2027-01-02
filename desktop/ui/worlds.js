@@ -63,6 +63,7 @@ const Worlds = (() => {
       // Legacy pack.mcmeta text may contain in-game colour codes.
       const description = el("p", item.description.replace(/§[0-9a-fk-orx]/gi, "").trim());
       description.dataset.userText = "";
+      CatalogCopy.installed(description,description.textContent);
       info.append(description);
     }
     const enabled = item.enabled !== false;
@@ -101,7 +102,7 @@ const Worlds = (() => {
   function renderItems() {
     if (!items) return;
     picked.clear();
-    $("#dataRows").replaceChildren(...items.map(installed));
+    AddonInventory.display($("#dataRows"),items,installed);
     selection();
     if (items.length) status("");
     else if (!worlds.length) status("Добавь карту или создай мир в Minecraft. Затем выбери мир и перетащи сюда ZIP-архив датапака.");
@@ -137,7 +138,8 @@ const Worlds = (() => {
         $("#dataWorldInfo").textContent = chosen.locked ? "Мир открыт в другом процессе." : "";
         $("#dataWorldInfo").hidden = !chosen.locked;
       }
-      const rows = target ? await readInventory(request(id, "datapacks", {world:target.folder}), () => {
+      const rows = target ? await readInventory(sameWorld ? request(id, "datapacks", {world:target.folder}) :
+          AddonInventory.read(id,"data",false,chosen), () => {
         if (!keepRows && seq === generation && here(id)) status("Читаем список датапаков…");
       }) : [];
       if (seq !== generation || !here(id) || !sameSelection(target)) return;
@@ -166,7 +168,7 @@ const Worlds = (() => {
     return target ? sameSave(target, destination()) : !destination();
   }
   function setTargets(next, previous) {
-    worlds = next;
+    worlds = next.map(world=>({...world}));
     window.Classic?.inventoryCount(current, "maps", worlds.length);
     const field = $("#dataWorld");
     field.replaceChildren(...worlds.map(w => new Option(
@@ -181,7 +183,12 @@ const Worlds = (() => {
   }
   // Do not let late inventory reads resurrect a disappeared save or a
   // previous profile. An unchanged explicit choice survives list reordering.
-  async function reloadTargets(id) {
+  AddonInventory.listen((id,changes)=>{
+    if (!here(id)) return;
+    if (changes.has("worlds")) reloadTargets(id,true);
+    else if (changes.has("data") && destination()) loadItems(true);
+  });
+  async function reloadTargets(id,refreshItems=false) {
     if (!here(id)) return;
     const seq = ++refresh;
     try {
@@ -192,6 +199,7 @@ const Worlds = (() => {
       window.Classic?.refreshDatapacks(id);
       if (catalog && (!chosen || chosen.locked)) closeCatalog();
       if (!chosen || !items || previous.locked !== chosen.locked) await loadItems();
+      else if (refreshItems) await loadItems(true);
     } catch (error) {
       if (!here(id) || seq !== refresh) return;
       if (catalog) closeCatalog();

@@ -59,6 +59,8 @@ html[data-layout=classic] main #coop > #coopHeading.page-head {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
 }
 .coop-row { justify-content: space-between; }
+#coop .coop-host-actions { gap:var(--action-gap); }
+#coop .coop-host-actions > .btn { flex:1 1 11rem; white-space:normal; overflow-wrap:anywhere; }
 #networkPlay i { position:relative }
 #networkPlay[data-incoming] i::after {
   content:""; position:absolute; inset:-3px -4px auto auto; width:8px; height:8px;

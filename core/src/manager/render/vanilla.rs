@@ -133,6 +133,19 @@ fn images<'a>(
     Ok(images)
 }
 
+// A menu preview carries only a single canonical 64x64 skin and, if
+// selected, a 64x32 cape. Never send a PNG, path or HD allocation request.
+pub(in crate::manager) fn outfit_pixels(row: Texture<'_>) -> Result<Vec<u8>> {
+    let slim = row.model == Model::Slim;
+    let (body, cape) = images(&[row], true)?.pop().ok_or(INVALID)?;
+    let mut bytes = vec![u8::from(slim) | (u8::from(cape.is_some()) << 1)];
+    for (scale, pixels) in std::iter::once(body).chain(cape) {
+        if scale != 1 { return Err(INVALID.into()); }
+        bytes.extend_from_slice(&pixels);
+    }
+    Ok(bytes)
+}
+
 // The widget never parses PNG. BHS2 extends the session-private BHS1
 // snapshot with one scale per actual texture. Empty/compact snapshots keep
 // the previous format and revoke all previously uploaded details.

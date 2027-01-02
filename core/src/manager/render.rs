@@ -4,9 +4,9 @@ pub(super) mod files;
 mod runtime;
 mod vanilla;
 pub(crate) use runtime::managed;
-pub(super) use runtime::{begin, provisioned, remove_stale, temporary, Lease};
+pub(super) use runtime::{begin, direct_available, provisioned, remove_stale, temporary, Lease};
 pub(super) use vanilla::{
-    begin as begin_vanilla, legacy_skins, prewarm, project, supported as supports_vanilla, Prepared,
+    begin as begin_vanilla, legacy_skins, outfit_pixels, prewarm, project, supported as supports_vanilla, Prepared,
 };
 pub(crate) use vanilla::{clean_seed, private_pack};
 const HASH: &str = "043d0828483746391209f948d36bed8d14b86b7aece87dca83e60fec6d802a6c";

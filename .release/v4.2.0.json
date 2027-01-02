@@ -1,0 +1,84 @@
+{
+  "BlockHarbor-Setup-4.2.0.exe": {
+    "size": 67965363,
+    "sha256": "58aa7a312a2aa9412ce671775f7d17a84f553f582ed3440a0649bd3dc5504f62",
+    "blobs": [
+      "00eaa16eba63f5ed654f690354c7146ee2348fac",
+      "3270b50c33c4b2a62d1041d1013c8bdb0e8f5e8a",
+      "7579f611f9ac3aa2d61ebce255c439b2f90f1493",
+      "eac10ec523acbaffc50e22f3b19ba34074a9f0d5",
+      "766a997a815661a6aad0add884ace47b7462d7e2",
+      "8a08b471d3d0e6b029e8f95fbb99d959c3298849",
+      "28dfdcf7e20955ac0245f54a600bc9d0e633222c",
+      "9e627e91bec701f6096174ce68f6bf55729fe427",
+      "08ce3837743fe4ea3005b2f05ba0feeace1fd1b5",
+      "fb06d31173af7912b4bdb51ea4310812729f94ae",
+      "b8576ea9624bfb7db541557fb93ac93767fac72d",
+      "164b9d7b86cfa2adcd9bdf094ea647d087b5e86a",
+      "7f36dc8205b581fe3577dc4afe53612e47629ace",
+      "36f7bed5f9e8bd6e078c2228ed523666490f6331",
+      "ea14e71106913e233b7f23828648f2516ca04729",
+      "de1ef5e208e527d6a517be28fd950379fa60b800",
+      "e0cefa9786500a393003b8311879f90657cb81bd"
+    ]
+  },
+  "BlockHarbor-4.2.0-Win64.zip": {
+    "size": 46900763,
+    "sha256": "ba4b66158deab3803915284c6e6f8771747f878a8df7be0aa1993f6414de036a",
+    "blobs": [
+      "2de7a2f4b920fc7f80665d007d5ae21974cbb871",
+      "d64fd28870a618a52d326ca6f05479140ce3b748",
+      "88aa97813b3d24b3b6a43feb6eb9086d7c61da4e",
+      "52e00459ddca74d82c17596b86fb66a1d99f0d51",
+      "ee16fa7cc4cf89e6beba4d60d544fcd8c656db6f",
+      "cf8b245e168e089e7b19f9f821b8f49450a08850",
+      "b88ed433074bb921d1bf19892d54b557a0f8a2da",
+      "dedbbe6c9efe22d068151e7302902fc0a92e2441",
+      "de9d63295268b3231f1111a576c2061b43b6d1e9",
+      "d6b4e57e89593027bdf0bbcf56bde446eefb0113",
+      "1853831dd51f52e2552aa5ccae957de8bb0fdf34",
+      "679cac9c1450098c4d6484e5e4f5152d7a4c923f"
+    ]
+  },
+  "BlockHarbor-4.2.0.bhupdate": {
+    "size": 46771758,
+    "sha256": "3648071e63f03ffc2af400a1f428489dd2bc1d17f3e61d96631a222e141f6461",
+    "blobs": [
+      "1733e67e727376de956f38f39888d5aed9361e22",
+      "90b1e56d8774fd7168c106892b9885ce3b7a0286",
+      "fc64261728eeaa2033a28c0ddc2f1bfa0ba145e9",
+      "53f451e15446fa1496ab7b0ee8cd21f47f651cbf",
+      "e968d7e489a85eacb74faa1a6516ec96ace2331a",
+      "a9e6f60347da6fd79d2fa6aa7d9369cacda85f1b",
+      "a607a86ec050a0c0720c8c6c28e23dcb5e8a1358",
+      "9efd16dfbb1193bd5d97e535d2e113adb56619ae",
+      "a4297aac9e225fbdd91651bdcafaa965316ffdc8",
+      "71e62381f853b5036dde9376c5778a80918bc60b",
+      "66860c4c576c283af437a73a6f10e06c41fddf00",
+      "bfdce0151f047a752a16671ae79ea390b6ee6951"
+    ]
+  },
+  "BlockHarbor-4.2.0-Source.zip": {
+    "size": 38164016,
+    "sha256": "c1d371b480d8e13f1632ec658fefdd914c11836638da5d17c5faafe54b5dc25b",
+    "blobs": [
+      "fd99add7155e65efc7811fcd8459116c4bdcdfbc",
+      "931ed5206163551611c7f17dfeb3c2341646efae",
+      "4fd0e3c4edbdd29605b748df6786f19700d3ab7b",
+      "b3c28cda31846316383e2f75488a23bb8c240010",
+      "f109eb2ea92cca7308d9dec9cc00afa9095fb412",
+      "9a664df79317b3cb4f32d6262ed5ced7bf7fe68b",
+      "5624add9738dfda1a216e22c6928b2f1cc19d696",
+      "15da8a309f82b1ae72e6be9f75efba6f8565e05b",
+      "b39d27367ca438ede639ef6df05ba61e1fb62c4d",
+      "b3b56d671a9354e025380f788679c4f779f46e2d"
+    ]
+  },
+  "BlockHarbor-update.json": {
+    "size": 461,
+    "sha256": "d1c91ca11600e50ecb8adf15a0df51169bc2e714663091262e78f47ccb79fc36",
+    "blobs": [
+      "806624910db81c1749f7e4fd80cbf83f74d35f8b"
+    ]
+  }
+}

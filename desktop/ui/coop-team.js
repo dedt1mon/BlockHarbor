@@ -192,7 +192,7 @@ function createCoopTeam({el, row, reconcile, retain, prune, button, person, t, d
       const selected=recipients(ids);
       if (room && !now.full && selected.length) dispatch(selected);
       else if (!room && selected.length) pick(selected,previous);
-    },sent?"check":group?"users":"share","btn",!!batch || !available.length || (hosting && full));
+    },sent?"check":group?"users":"share","btn",!!batch || !available.length || (hosting && full) || state.role==="guest");
     control.classList.add("coop-team-invite");
     return control;
   }
@@ -278,13 +278,13 @@ function createCoopTeam({el, row, reconcile, retain, prune, button, person, t, d
   }
   function inviteState(ids) {
     const {state,pending,hosting,full}=get();
-    return [owner,pending,hosting,full,state.lobby,!!batch,ids.map(peerKey)];
+    return [owner,pending,hosting,full,state.role,state.lobby,!!batch,ids.map(peerKey)];
   }
   function paintRecent() {
     // The host already has a live list with pin and invite controls. Never
     // repeat those rows, or connected guests, in the recent players panel.
     const {state,hosting}=get();
-    const shown=new Set(hosting?state.friends.filter(f=>f.online).map(f=>f.id):[]);
+    const shown=new Set(hosting || state.canInvite?state.friends.filter(f=>f.online).map(f=>f.id):[]);
     const list=recentRows().filter(([id])=>!shown.has(id) && !inRoom(id));
     if (surface.hidden===!!list.length) surface.hidden=!list.length;
     if (!list.length) {

@@ -54,8 +54,7 @@ final class LiveJoin {
                     for (StackTraceElement frame : launch.getStackTrace()) {
                         String name = frame.getClassName();
                         if (!type.equals(name) && !(vanilla == null && name.equals(FAB+"310"))) continue;
-                        ClassLoader loader = launch.getContextClassLoader();
-                        if (loader == null) loader = LiveJoin.class.getClassLoader();
+                        ClassLoader loader = ChatButton.clientLoader(launch);
                         Class<?> game = loader.loadClass(name);
                         if (vanilla == null && !name.equals(FAB+"310")) {
                             try { game.getMethod("getInstance"); type = "official"; }

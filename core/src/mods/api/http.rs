@@ -545,7 +545,8 @@ pub(super) fn public_translation(mode: NetworkMode, caption: &str, pair: &str) -
     api.runtime.block_on(async {
         let mut url = Url::parse("https://api.mymemory.translated.net/get").map_err(|_| MINUTE)?;
         url.query_pairs_mut().append_pair("q", caption).append_pair("langpair", pair);
-        let mut reply = route.client.get(url).timeout(Duration::from_secs(5))
+        // Translation is background-only. Cold TLS plus inference can exceed 5 s.
+        let mut reply = route.client.get(url).timeout(Duration::from_secs(10))
             .send().await.map_err(|_| MINUTE)?;
         if reply.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(Duration::from_secs(86400));

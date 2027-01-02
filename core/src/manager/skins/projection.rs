@@ -36,6 +36,13 @@ fn supports(loader: &str, version: &str) -> bool {
 pub(super) fn widget(p: &Profile) -> bool {
     p.loader == "vanilla" && super::widget_version(&p.version)
 }
+pub(in crate::manager) fn mapped_player(p: &Profile) -> bool {
+    matches!(p.loader.as_str(), "forge" | "fabric" | "neoforge")
+        && matches!(p.version.as_str(), "1.19.3" | "1.19.4" | "1.20" | "1.20.1"
+            | "26.1" | "26.1.1" | "26.1.2" | "26.2" | "26.3" | "26.4" | "26.4.1")
+        && super::menu_version(p)
+}
+
 pub(super) fn allowed(p: &Profile) -> bool {
     supports(&p.loader, &p.version)
 }
@@ -223,8 +230,9 @@ impl Projection {
         if valid_nick(&w.key.name) {
             if allowed(p) && render::provisioned(&root) {
                 s.root = Some(root);
-            } else if widget(p) {
-                if let Some(ch) = manager.chat_for(&p.id).filter(|c| c.profile == p.id) {
+            } else if let Some(ch) = manager.chat_for(&p.id).filter(|c| c.profile == p.id) {
+                if widget(p) || (mapped_player(p) && ch.direct_player()) {
+                    s.is_widget = true;
                     s.channel = Arc::downgrade(&ch);
                 }
             }
@@ -236,7 +244,7 @@ impl Projection {
         self.last = None;
         self.receive = w.in_room();
         self.nick = w.key.name.clone();
-        let share = self.room.is_some() && w.in_room();
+        let share = self.room.is_some() && w.may_share();
         self.own = (self.attached() || share).then_some(()).and_then(|_| {
             let (png,model) = w.active().ok()??;
             let cape = w.cape().ok().flatten();

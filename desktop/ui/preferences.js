@@ -378,7 +378,14 @@ function bindSettings() {
   const font = $("#uiFont"), ram=$("#ram"), sidebarArt=$("#sidebarArt");
   const resolution=$("#windowResolution"), dimensions=$("#windowDimensions");
   const width=$("#windowWidth"), height=$("#windowHeight");
-  let lastSize;
+  const sizeKey="bh.launcherSize.420";
+  let launcherSize={width:0,height:0};
+  try {
+    const saved=JSON.parse(localStorage.getItem(sizeKey));
+    if (saved && Number.isInteger(saved.width) && Number.isInteger(saved.height)
+        && saved.width>=640 && saved.width<=16384 && saved.height>=360 && saved.height<=8640) launcherSize=saved;
+  } catch {}
+  let lastSize, resizeQueue=Promise.resolve(), change=0;
   function syncResolution(size) {
     const key=size?.width ? size.width+"x"+size.height : "auto";
     if(lastSize===key) return;
@@ -392,7 +399,22 @@ function bindSettings() {
   }
   function storeSize(w,h) {
     lastSize=w ? w+"x"+h : "auto";
-    changeAppearance({windowSize:{width:w,height:h}},true);
+    const id=++change, next={width:w,height:h};
+    resizeQueue=resizeQueue.then(async()=>{
+      if (change!==id) return;
+      try {
+        await invoke("desk",{op:{kind:"launcherSize",...next}});
+        launcherSize=next;
+        if(w) localStorage.setItem(sizeKey,JSON.stringify(next));
+        else localStorage.removeItem(sizeKey);
+        DownloadDock.clearAlert("resolution");
+      } catch(error) {
+        if(change!==id) return;
+        lastSize=null;
+        syncResolution(launcherSize);
+        DownloadDock.warn(String(error?.message||error),"resolution");
+      }
+    });
   }
   resolution.onchange=()=>{
     dimensions.hidden=resolution.value!=="manual";
@@ -511,7 +533,7 @@ function bindSettings() {
     if(family && ![...font.options].some(o=>o.value===family)) font.add(new Option(family,family));
     font.value=family;
     sidebarArt.value=pref.sidebarArt===false ? "hide" : "show";
-    syncResolution(pref.windowSize);
+    if(!lastSize) syncResolution(launcherSize);
   }
   function fonts(names) {
     const known=new Set([...font.options].map(o=>o.value));

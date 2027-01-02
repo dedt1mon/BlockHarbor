@@ -22,9 +22,11 @@ const OPEN_TTL: Duration = Duration::from_secs(30);
 const REFRESH: Duration = Duration::from_millis(250);
 const JOIN_TTL: Duration = Duration::from_secs(6);
 const INVITE_TTL: Duration = Duration::from_secs(10);
+const OFFER_TTL: Duration = Duration::from_secs(180);
 const MAX_INVITES: usize = 32;
 const MAX_CALLS: usize = 8;
 const MAX_MEMBERS: i32 = bh_tunnel::MAX_PLAYERS as i32;
+const REFERRAL_KEY: &CStr = c"bh_guest_invite_v1";
 const VERSION_KEY: &CStr = c"bh_protocol";
 const INFO_KEY: &CStr = c"bh_session";
 const SLOT_KEY: &CStr = c"bh_slot";
@@ -55,7 +57,7 @@ fn local_slot() -> String {
 
 enum Request {
     Host(HostInfo, bool),
-    Join(u64),
+    Join(u64, Option<Peer>),
 }
 struct Call {
     request: Request,
@@ -63,12 +65,14 @@ struct Call {
     cancelled: bool,
 }
 struct AwaitingData {
+    inviter: Option<Peer>,
     lobby: u64,
     owner: u64,
     since: Instant,
 }
 #[derive(Clone, Copy)]
 struct Active {
+    delegated: bool,
     lobby: u64,
     owner: u64,
     count: i32,
@@ -79,6 +83,35 @@ struct Invite {
     sender: u64,
     since: Instant,
     reported: bool,
+    ambiguous: bool,
+}
+
+impl Invite {
+    // GameLobbyJoinRequested can lack the inviter ID. Only bind such a click
+    // to the single, still-live LobbyInvite for this exact lobby. No code,
+    // lobby owner guess, stale notification or unrelated friend can stand in.
+    fn notice(&mut self, sender: Peer, accepted: bool) {
+        if self.accepted || self.since.elapsed() >= OFFER_TTL { return; }
+        if !accepted {
+            if sender != self.sender {
+                self.ambiguous = true;
+            } else if self.reported && self.since.elapsed() >= INVITE_TTL {
+                // A new invitation after dismissal is a new notification.
+                self.reported = false;
+                self.since = Instant::now();
+            }
+            return;
+        }
+        if sender == 0 {
+            if self.ambiguous { return; }
+        } else {
+            // The caller checked the explicitly named friend against Steam.
+            self.sender = sender;
+        }
+        self.accepted = true;
+        self.reported = false;
+        self.since = Instant::now();
+    }
 }
 
 pub(crate) struct Lobby {
@@ -313,6 +346,55 @@ impl Lobby {
             )
         }
     }
+    pub(crate) fn referral_epoch(&self, lobby: u64) -> u64 {
+        if self.active.is_none_or(|a| a.lobby != lobby || self.owner(lobby) != a.owner) {
+            return 0;
+        }
+        self.read(lobby, REFERRAL_KEY).parse::<u64>().unwrap_or_default()
+    }
+
+    fn announce_invitations(&self, lobby: u64, open: bool) -> bool {
+        // Only a capability marker changes on Steam. Recipients are never
+        // listed in lobby or friend metadata. Rotate on every reopening.
+        let epoch = if open { (uuid::Uuid::new_v4().as_u128() as u64).max(1) } else { 0 };
+        self.write(lobby, REFERRAL_KEY, &epoch.to_string())
+    }
+
+    pub(crate) fn set_invitations(&mut self, lobby: u64, open: bool) -> Result<()> {
+        if self.active.is_none_or(|a| a.lobby != lobby || a.owner != self.me)
+            || self.owner(lobby) != self.me || !self.member(lobby, self.me) {
+            return Err(DENIED.into());
+        }
+        // SAFETY: the live local owner changes admission on its own Steam
+        // lobby. SetLobbyJoinable(false) includes outstanding invitations.
+        if !unsafe { s::SteamAPI_ISteamMatchmaking_SetLobbyJoinable(self.matchmaking, lobby, open) } {
+            return Err(UNAVAILABLE.into());
+        }
+        if !self.announce_invitations(lobby, open) && open {
+            // SAFETY: fail closed if the fresh epoch could not be published.
+            unsafe { s::SteamAPI_ISteamMatchmaking_SetLobbyJoinable(self.matchmaking, lobby, false); }
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(())
+    }
+
+    // Only candidates. The service must still authorize each specific peer
+    // before ISteamNetworkingSockets::AcceptConnection and again at Hello.
+    pub(crate) fn candidate(&self, peer: Peer) -> bool {
+        self.is_friend(peer) || self.active.is_some_and(|a|
+            (a.owner == self.me || (a.delegated && a.owner == peer))
+                && self.owner(a.lobby) == a.owner && self.member(a.lobby, peer)
+                && self.member(a.lobby, self.me))
+    }
+
+    // The local matchmaking cache and NetworkingSockets callbacks are not
+    // synchronized. Refuse an unseen identity without accepting its socket,
+    // but allow the existing bounded redial only while the host is open.
+    pub(crate) fn awaiting_membership(&self, peer: Peer) -> bool {
+        self.active.is_some_and(|a| a.owner == self.me && self.referral_epoch(a.lobby) != 0
+            && self.member(a.lobby, self.me) && !self.member(a.lobby, peer))
+    }
+
     fn request_data(&self, lobby: u64) {
         // SAFETY: only called for checked lobby IDs received from Steam.
         unsafe {
@@ -338,7 +420,7 @@ impl Lobby {
         // The pending notification is now consumed. Keeping a reported
         // entry here used to suppress a second invitation to the same world
         // for up to 10 s after the player had already left it.
-        if let Request::Join(lobby) = &request {
+        if let Request::Join(lobby, _) = &request {
             self.invites.remove(lobby);
         }
         self.calls.insert(
@@ -368,21 +450,24 @@ impl Lobby {
         };
         self.track(handle, Request::Host(info, private))
     }
-    pub(crate) fn join(&mut self, lobby: u64) -> Result<()> {
+    pub(crate) fn join(&mut self, lobby: u64, inviter: Option<Peer>) -> Result<()> {
         self.free()?;
+        if inviter.is_some_and(|sender| !self.is_friend(sender)) {
+            return Err(DENIED.into());
+        }
         if !self.valid(lobby) {
             return Err(DENIED.into());
         }
         // SAFETY: only the explicit launcher join command takes this path.
-        // The real owner is checked against friends before any P2P connect.
+        // The real owner and authenticated inviter are checked before P2P.
         let handle = unsafe { s::SteamAPI_ISteamMatchmaking_JoinLobby(self.matchmaking, lobby) };
-        self.track(handle, Request::Join(lobby))
+        self.track(handle, Request::Join(lobby, inviter))
     }
     pub(crate) fn invite(&mut self, lobby: u64, peer: Option<Peer>, repeat: bool) -> Result<()> {
-        if !self
-            .active
-            .is_some_and(|a| a.lobby == lobby && a.owner == self.me)
-            || self.owner(lobby) != self.me
+        let active = self.active.ok_or(DENIED)?;
+        if active.lobby != lobby || self.owner(lobby) != active.owner
+            || !self.member(lobby, self.me)
+            || (active.owner != self.me && (repeat || peer.is_none() || self.referral_epoch(lobby) == 0))
         {
             return Err(DENIED.into());
         }
@@ -484,7 +569,11 @@ impl Lobby {
                 );
             }
         }
+        // Old clients ignore this key. If Steam refuses it, direct friend
+        // invitations and ordinary play remain available.
+        self.announce_invitations(lobby, true);
         self.active = Some(Active {
+            delegated: false,
             lobby,
             owner: self.me,
             count: 0,
@@ -502,7 +591,7 @@ impl Lobby {
             || self
                 .calls
                 .values()
-                .any(|c| !c.cancelled && matches!(c.request, Request::Join(id) if id == lobby))
+                .any(|c| !c.cancelled && matches!(c.request, Request::Join(id, _) if id == lobby))
     }
 
     fn incoming(&mut self, lobby: u64, sender: u64, accepted: bool) {
@@ -511,15 +600,12 @@ impl Lobby {
         }
         // An unsolicited LobbyInvite is notification only. The user's later
         // join click upgrades a previously reported notification exactly once.
+        if !self.valid(lobby) || (sender != 0 && !self.is_friend(sender)) { return; }
         if let Some(old) = self.invites.get_mut(&lobby) {
-            if accepted && !old.accepted && old.sender == sender {
-                old.accepted = true;
-                old.reported = false;
-                old.since = Instant::now();
-            }
+            old.notice(sender, accepted);
             return;
         }
-        if !self.valid(lobby) || !self.is_friend(sender) || self.invites.len() >= MAX_INVITES {
+        if sender == 0 || self.invites.len() >= MAX_INVITES {
             return;
         }
         self.request_data(lobby);
@@ -530,6 +616,7 @@ impl Lobby {
                 accepted,
                 since: Instant::now(),
                 reported: false,
+                ambiguous: false,
             },
         );
     }
@@ -603,10 +690,10 @@ impl Lobby {
                     out.push(Event::Error(code))
                 }
             },
-            Request::Join(expected) => {
+            Request::Join(expected, inviter) => {
                 let owner = self.owner(lobby);
                 if expected != lobby
-                    || !self.is_friend(owner)
+                    || !self.valid_inviter(lobby, owner, inviter)
                     || !self.member(lobby, owner)
                     || !self.member(lobby, self.me)
                 {
@@ -616,6 +703,7 @@ impl Lobby {
                 }
                 self.invites.remove(&lobby);
                 self.waiting = Some(AwaitingData {
+                    inviter,
                     lobby,
                     owner,
                     since: Instant::now(),
@@ -625,14 +713,23 @@ impl Lobby {
         }
     }
 
+    fn valid_inviter(&self, lobby: u64, owner: Peer, inviter: Option<Peer>) -> bool {
+        if owner == 0 || owner == self.me { return false; }
+        match inviter {
+            Some(peer) if peer != owner => self.is_friend(peer) && self.member(lobby, peer),
+            _ => self.is_friend(owner),
+        }
+    }
+
     fn verify_join(&mut self, waiting: &AwaitingData) -> Result<Option<Event>> {
         let AwaitingData {
+            inviter,
             lobby,
             owner,
             since,
         } = *waiting;
         if self.owner(lobby) != owner
-            || !self.is_friend(owner)
+            || !self.valid_inviter(lobby, owner, inviter)
             || !self.member(lobby, owner)
             || !self.member(lobby, self.me)
         {
@@ -647,7 +744,16 @@ impl Lobby {
             return Err(VERSION.into());
         }
         let (info, virtual_port) = metadata::session(&json, &self.read(lobby, SLOT_KEY))?;
+        let delegated = inviter.is_some_and(|p| p != owner);
+        if delegated {
+            let policy = self.read(lobby, REFERRAL_KEY);
+            // Steam may deliver the owner's session and permissions in
+            // separate updates. Only a *missing* value can still be in flight.
+            if policy.is_empty() && since.elapsed() < JOIN_TTL { return Ok(None); }
+            if policy.parse::<u64>().unwrap_or_default() == 0 { return Err(DENIED.into()); }
+        }
         self.active = Some(Active {
+            delegated,
             lobby,
             owner,
             virtual_port,
@@ -680,7 +786,7 @@ impl Lobby {
             let lobby = active.lobby;
             if self.owner(lobby) != active.owner
                 || !self.member(lobby, self.me)
-                || (active.owner != self.me && !self.is_friend(active.owner))
+                || (active.owner != self.me && !self.candidate(active.owner))
             {
                 self.leave();
                 out.push(Event::Error("HOST_CLOSED".into()));
@@ -693,7 +799,8 @@ impl Lobby {
         }
         let mut invites = std::mem::take(&mut self.invites);
         invites.retain(|&lobby, item| {
-            if item.since.elapsed() > INVITE_TTL {
+            let ttl = if item.reported && !item.accepted { OFFER_TTL } else { INVITE_TTL };
+            if item.since.elapsed() >= ttl {
                 return false;
             }
             if !item.reported

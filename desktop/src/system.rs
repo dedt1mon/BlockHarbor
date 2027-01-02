@@ -1,5 +1,6 @@
 //! Native desktop actions. The renderer cannot supply links or filesystem paths.
 mod caption;
+mod geometry;
 mod icon_schedule;
 mod install_files;
 pub(crate) mod relocation;
@@ -48,6 +49,8 @@ use windows_sys::{
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Op {
     Ready {},
+    WardrobeRevision {},
+    LauncherSize { width: u32, height: u32 },
     Interactive { data: u32, controls: u32, frame: u32, turn: u32 },
     Icon {
         season: String,
@@ -216,6 +219,20 @@ pub fn perform(
     match op {
         Op::Interactive { data, controls, frame, turn } => {
             crate::startup::interactive(window, worker, [data, controls, frame, turn]);
+        }
+        Op::WardrobeRevision {} => return Ok(json!(worker.wardrobe_revision())),
+        Op::LauncherSize { width, height } => {
+            const FAIL:&str="Не удалось изменить размер окна.";
+            let monitor=window.current_monitor().map_err(|_|FAIL)?.or_else(||window.primary_monitor().ok().flatten()).ok_or(FAIL)?;
+            let area=monitor.work_area();
+            let (w,h,min_w,min_h)=geometry::fit(width,height,area.size.width,area.size.height,monitor.scale_factor()).ok_or(FAIL)?;
+            let x=area.position.x.saturating_add(((area.size.width-w)/2) as i32);
+            let y=area.position.y.saturating_add(((area.size.height-h)/2) as i32);
+            if window.is_maximized().map_err(|_|FAIL)? {window.unmaximize().map_err(|_|FAIL)?;}
+            window.set_min_size(Some(tauri::PhysicalSize::new(min_w,min_h))).map_err(|_|FAIL)?;
+            window.set_size(tauri::PhysicalSize::new(w,h)).map_err(|_|FAIL)?;
+            window.set_position(tauri::PhysicalPosition::new(x,y)).map_err(|_|FAIL)?;
+            return Ok(json!({"width":w,"height":h}));
         }
         Op::Ready {} => {
             crate::startup::ui_ready();

@@ -4,7 +4,7 @@ use crate::{disk, ensure_real, packs::native, profiles::one_link, safe_part};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-const FILE: &str = "Выбери обычный PNG на локальном диске.";
+const FILE: &str = "Выбери PNG, BMP или TGA на локальном диске.";
 const DAMAGED: &str = "Файл скина отсутствует или повреждён. Удали запись и добавь его заново.";
 
 #[cfg(windows)]
@@ -55,7 +55,7 @@ fn check_path(path: &Path) -> Result<()> {
         })
         || !path
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+            .is_some_and(|e| ["png", "bmp", "tga"].iter().any(|ext| e.eq_ignore_ascii_case(ext)))
     {
         return Err(FILE.into());
     }
@@ -69,7 +69,7 @@ pub(super) fn pick_cape() -> Result<Option<bh_skin::Imported>> {
     let Some(path) = choice else { return Ok(None) };
     check_path(&path)?;
     let bytes = read(&path, bh_skin::MAX_IMPORT).map_err(|_| super::store::CAPE_FORMAT)?;
-    bh_skin::with_preview(&bytes).map(Some).map_err(|_| super::store::CAPE_FORMAT.into())
+    bh_skin::local(bytes, true).map(Some).map_err(|_| super::store::CAPE_FORMAT.into())
 }
 
 pub(super) fn load(path: &Path) -> Result<(String, bh_skin::Imported)> {
@@ -78,7 +78,7 @@ pub(super) fn load(path: &Path) -> Result<(String, bh_skin::Imported)> {
         return Err(super::validation_error("SKIN_TOO_LARGE".into()));
     }
     let bytes = read(path, bh_skin::MAX_IMPORT)?;
-    let normalized = bh_skin::with_preview(&bytes).map_err(super::validation_error)?;
+    let normalized = bh_skin::local(bytes, false).map_err(super::validation_error)?;
     let name = path.file_stem().and_then(|v| v.to_str()).unwrap_or("Скин");
     Ok((super::store::suggestion(name), normalized))
 }

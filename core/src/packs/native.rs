@@ -152,13 +152,13 @@ fn picker(mode: Dialog<'_>) -> Result<Option<PathBuf>> {
         ),
         Dialog::Cape => (
             windows_sys::w!("Выбрать плащ Minecraft"),
-            "Плащ Minecraft (*.png)\0*.png\0\0",
+            "Плащ Minecraft (PNG, BMP, TGA)\0*.png;*.bmp;*.tga\0\0",
             windows_sys::w!("png"),
             None,
         ),
         Dialog::Skin(write) => (
             if write {windows_sys::w!("Сохранить скин в новый файл")}else{windows_sys::w!("Выбрать скин Minecraft")},
-            "Скин Minecraft (*.png)\0*.png\0\0",
+            if write { "Скин Minecraft (*.png)\0*.png\0\0" } else { "Скин Minecraft (PNG, BMP, TGA)\0*.png;*.bmp;*.tga\0\0" },
             windows_sys::w!("png"),
             write.then_some(("BlockHarbor-Skin", "png")),
         ),

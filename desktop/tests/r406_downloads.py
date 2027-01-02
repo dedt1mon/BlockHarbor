@@ -112,7 +112,7 @@ def exercise(browser):
     expect(clear).to_be_disabled()
 
     # The active launcher update is not part of the clearable session list.
-    switch, toast = q("#maintAutomatic"), q("#updateStart")
+    switch, task = q("#maintAutomatic"), q("#task")
     switch.focus()
     ev("""() => {
         mock.transfers = [{state:"done", title:"BlockHarbor.bhupdate"}];
@@ -120,15 +120,15 @@ def exercise(browser):
         updaterEvent("start", "4.1.9");
     }""")
     expect(switch).to_be_focused()
-    expect(toast).to_be_visible()
-    expect(toast).to_contain_text("BlockHarbor 4.1.9")
-    assert toast.evaluate("n => getComputedStyle(n).pointerEvents === 'none'")
+    expect(task).to_be_visible()
+    expect(task).to_contain_text("BlockHarbor 4.1.9")
+    expect(q("#updateStart")).to_have_count(0)
     expect(entries.locator("bdi")).to_have_count(0)
     expect(entries.locator("strong")).to_have_text("BlockHarbor 4.1.9")
     expect(entries.locator(".pill")).to_have_text("Загрузка…")
     expect(clear).to_be_disabled()
     ev('updaterEvent("start", "")')
-    expect(toast).to_be_hidden()
+    expect(task).to_be_hidden()
     expect(entries.locator(".empty")).to_be_visible()
 
     ev("""() => {
@@ -145,7 +145,7 @@ def exercise(browser):
     expect(entries.locator("strong")).to_have_count(1)
     expect(q("#maintEmbedded")).not_to_contain_text("Автообновление подготовлено.")
     expect(clear).to_be_disabled()
-    expect(toast).to_be_hidden(timeout=5500)
+    expect(q("#downloadToggle")).to_have_attribute("aria-expanded","false",timeout=5500)
 
     # A different installed version is visible even after dismissing its predecessor.
     ev("""async () => {
@@ -157,12 +157,12 @@ def exercise(browser):
     ev("BlockHarborLanguage.set('en')")
     expect(clear).to_have_text("Clear")
     expect(q("#updateExplanation")).to_contain_text("downloads stable updates in the background and verifies their signatures")
-    expect(q("#updateStart span")).to_have_text("Downloading update")
+    expect(q("#updateStart")).to_have_count(0)
     clear.click()
     expect(entries.locator(".empty")).to_have_text("Your download history is empty.")
     assert not errors, errors
     p.close()
-    print("PASS launcher-only history, separate game journal, displayed clear, persistence, update toast and pending state")
+    print("PASS launcher-only history, separate game journal, displayed clear, persistence, update dock and pending state")
 
 
 if __name__ == "__main__":

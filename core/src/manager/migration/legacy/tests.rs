@@ -236,7 +236,7 @@ fn explicit_primary_wardrobe_reencodes_hash_bound_skins_without_consent() {
     let wardrobe =
         manager::skins::local_wardrobe(&dev, &Player::read(&dev, 1024).unwrap()).unwrap();
     assert_eq!(wardrobe.view()["items"][0]["name"], "Мой скин");
-    assert_eq!(wardrobe.view()["consent"], false);
+    assert!(wardrobe.view().get("consent").is_none());
     assert!(wardrobe.sharing()["skin"].is_null());
     let (png, model) = wardrobe.active().unwrap().unwrap();
     assert_eq!(png, bh_skin::normalize(&buffer).unwrap());

@@ -825,16 +825,17 @@ impl Manager {
     }
 
     pub fn observe_desktop(self: &Arc<Self>) {
-        self.observe_updates(|_| {}, |_| {});
+        self.observe_updates(|_| {}, |_| {}, |_,_,_,_| {});
     }
 
     /// Runs after the window has been acknowledged. Callbacks run on the
-    /// updater thread with no manager locks. An empty version clears a failed
+    /// updater thread. Progress sinks must only enqueue events. An empty version clears a failed
     /// download indication. The same ready version may be offered again.
     pub fn observe_updates(
         self: &Arc<Self>,
         downloading: impl Fn(&str) + Send + 'static,
         ready: impl Fn(&str) + Send + 'static,
+        progress: impl Fn(&str,u64,u64,&str) + Send + 'static,
     ) {
         let weak = Arc::downgrade(self);
         let _ = std::thread::Builder::new()
@@ -845,6 +846,7 @@ impl Manager {
                 let (send, changes) = sync_channel(1);
                 if manager.updater.set(send).is_err() { return }
                 drop(manager);
+                crate::maintenance::reporting(progress);
                 let mut poll = crate::maintenance::online::Poll::default();
                 let mut cached = None;
                 // Let the webview finish mounting the notification listener.
@@ -860,7 +862,8 @@ impl Manager {
                     let Some(m) = weak.upgrade() else { break };
                     delay = match m.check_online_update(&mut poll, &mut cached, &downloading, &ready) {
                         Ok(delay) => delay,
-                        Err(_) => {
+                        Err(error) => {
+                            crate::maintenance::report("error",0,0,&error);
                             cached = None;
                             downloading("");
                             poll.failed()
@@ -1028,8 +1031,7 @@ mod tests {
             let data = m.data.clone();
             m.preferences("HarborFox".into(), 2048).unwrap();
             let wardrobe = m.skins(Skins::Status {}).unwrap();
-            assert_eq!(wardrobe["send"], true);
-            assert_eq!(wardrobe["receive"], true);
+            assert!(wardrobe.get("send").is_none() && wardrobe.get("receive").is_none());
             profiles::save_key(&data, "uiSeason", "winter").unwrap();
             let expected = json!({
                 "layout":"classic","language":"pt-BR","scale":85,

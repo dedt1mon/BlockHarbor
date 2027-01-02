@@ -20,7 +20,7 @@ MEASURE = """field=>{
         gutter:list.offsetWidth-list.clientWidth,
         arrows:part("-button").display, track:["","-track","-track-piece"].map(
             name=>part(name).backgroundColor),
-        thumb:[part("").width,thumb.borderLeftWidth,thumb.backgroundClip],
+        thumb:[part("").width,thumb.display,getComputedStyle(list).scrollbarWidth],
         color:thumb.backgroundColor, reference:getComputedStyle(
             document.querySelector("main"),"::-webkit-scrollbar-thumb").backgroundColor
     };
@@ -41,10 +41,10 @@ def check(browser):
         assert style["icon"]=="matrix(-1, 0, 0, -1, 0, 0)" and style["rotation"]=="none", (name,style)
         assert style["open"] and style["sameWidth"] and style["singleScroll"], (name, style)
         assert abs(style["rows"] - min(style["count"], 5)) < 0.01, (name, style)
-        assert style["gutter"] == (9 if style["count"] > 5 else 0), (name, style)
+        assert style["gutter"] == 0, (name, style)
         assert style["arrows"] == "none" and set(style["track"]) == {"rgba(0, 0, 0, 0)"}, style
-        assert style["thumb"] == ["9px", "2px", "padding-box"], style
-        assert style["color"] == style["reference"] != "rgba(0, 0, 0, 0)", style
+        assert style["thumb"] == ["0px", "none", "none"], style
+        assert style["color"] == style["reference"] == "rgba(0, 0, 0, 0)", style
         assert field.input_value() == value
         snapshot(p, "picker-" + name)
         return field
@@ -120,7 +120,7 @@ def check(browser):
         dismiss("dataCategory")
         dismiss("dataOrder")
         assert not errors, errors
-        print("PASS native picker scrollbars, keyboard, wheel, editor, filters and settings")
+        print("PASS hidden picker scrollbars, keyboard, wheel, editor, filters and settings")
     finally:
         p.close()
 

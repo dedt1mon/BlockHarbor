@@ -78,8 +78,8 @@ def seasonal_assets(directory, version, season):
 
 def generate(directory, compiler, season=None):
     version = tomllib.loads((ROOT / "core/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-    if not re.fullmatch(r"4\.[01]\.(?:0|[1-9][0-9]{0,4})", version) or int(version.split(".")[2]) > 65535:
-        raise ValueError("This installer is only for stable 4.0.x and 4.1.x versions")
+    if not re.fullmatch(r"4\.[012]\.(?:0|[1-9][0-9]{0,4})", version) or int(version.split(".")[2]) > 65535:
+        raise ValueError("This installer is only for stable 4.0.x, 4.1.x and 4.2.x versions")
     seasonal_assets(directory, version, season)
     theme(directory, compiler)
     (directory / "version.nsh").write_text(

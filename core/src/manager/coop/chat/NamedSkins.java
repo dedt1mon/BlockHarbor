@@ -90,29 +90,37 @@ final class NamedSkins {
             info=player;
             key=nextKey();
             capeKey=pixels.cape==null ? null : nextKey();
-            Object original=getSkin.invoke(info);
+            // Preview entries belong to this temporary widget, never to PlayerInfo.
+            Object original=info==null ? null : getSkin.invoke(info);
+            Object wings=original==null ? null : elytra.invoke(original);
             // Apply only the cape assigned to this player. Retain the original
             // cape for other players and preserve independent elytra assets.
-            Object back=capeKey==null ? cape.invoke(original) : directRecord!=null
+            Object back=capeKey==null ? (original==null ? null : cape.invoke(original)) : directRecord!=null
                     ? capeKey : body.newInstance(capeKey,capeKey);
             Object model="slim".equals(pixels.type) ? slim : wide;
             Object custom=directRecord!=null
-                    ? directRecord.newInstance(key,null,back,elytra.invoke(original),model,false)
-                    : makeSkin.invoke(null,body.newInstance(key,key),back,elytra.invoke(original),model);
+                    ? directRecord.newInstance(key,null,back,wings,model,false)
+                    : makeSkin.invoke(null,body.newInstance(key,key),back,wings,model);
             selection=()->custom;
             resources=upload(key,pixels.pixels,pixels.width);
             try {
-                capeResources=capeKey==null ? null : upload(capeKey,pixels.cape,pixels.capeWidth);
+                if (info==null && capeKey!=null) {
+                    // Vanilla's player widget draws only the body. The separate
+                    // cape swatch shows the actual back panel (UV 1..11,1..17).
+                    int[] panel=new int[10*16];
+                    for (int y=0;y<16;y++) System.arraycopy(pixels.cape,(y+1)*64+1,panel,y*10,10);
+                    capeResources=upload(capeKey,panel,10);
+                } else capeResources=capeKey==null ? null : upload(capeKey,pixels.cape,pixels.capeWidth);
             } catch (ReflectiveOperationException | RuntimeException err) {
                 free(key,resources);
                 throw err;
             }
-            try { bind(); }
+            try { if (info!=null) bind(); }
             catch (IllegalAccessException err) { releaseTexture(); throw err; }
         }
 
         private Object nextKey() throws ReflectiveOperationException {
-            String path="player/"+(++serial);
+            String path=(info==null?"wardrobe/":"player/")+(++serial);
             return id!=null ? id.invoke(null,"blockharbor",path) : oldKey.newInstance("blockharbor",path);
         }
 
@@ -145,6 +153,8 @@ final class NamedSkins {
             }
         }
 
+        Supplier<Object> preview() { return selection; }
+        Object previewCape() { return capeKey; }
         void bind() throws IllegalAccessException {
             Object current=lookup.get(info);
             if (current!=selection) {
@@ -161,7 +171,7 @@ final class NamedSkins {
             finally { dispose(resources); }
         }
         void close() throws ReflectiveOperationException {
-            try { if (lookup.get(info)==selection) lookup.set(info,previous); }
+            try { if (info!=null && lookup.get(info)==selection) lookup.set(info,previous); }
             finally { releaseTexture(); }
         }
     }

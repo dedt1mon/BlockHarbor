@@ -152,11 +152,18 @@ impl Sockets {
                     return;
                 }
                 let Some(peer) =
-                    net::peer(info.m_identityRemote).filter(|&p| p != me && lobby.is_friend(p))
+                    net::peer(info.m_identityRemote).filter(|&p| p != me)
                 else {
                     self.net.close(conn, reason_code("NOT_ALLOWED"));
                     return;
                 };
+                if !lobby.candidate(peer) {
+                    let reason = if lobby.awaiting_membership(peer) {
+                        "DISCONNECTED"
+                    } else { "NOT_ALLOWED" };
+                    self.net.close(conn, reason_code(reason));
+                    return;
+                }
                 if self.links.len() >= MAX_CONNECTIONS {
                     self.net.close(conn, reason_code("FULL"));
                     return;
@@ -177,7 +184,7 @@ impl Sockets {
                 let Some(link) = self.links.get_mut(&conn) else {
                     return;
                 };
-                if !link.accepts_connected(&info) || !lobby.is_friend(link.peer) {
+                if !link.accepts_connected(&info) || !lobby.candidate(link.peer) {
                     self.fail(conn, "NOT_ALLOWED", out);
                     return;
                 }
@@ -328,7 +335,16 @@ impl Transport for Sdk {
         self.lobby.host(info, private)
     }
     fn join(&mut self, lobby: u64) -> Result<()> {
-        self.lobby.join(lobby)
+        self.lobby.join(lobby, None)
+    }
+    fn join_invited(&mut self, lobby: u64, sender: Peer) -> Result<()> {
+        self.lobby.join(lobby, Some(sender))
+    }
+    fn referral_epoch(&self, lobby: u64) -> u64 {
+        self.lobby.referral_epoch(lobby)
+    }
+    fn set_invitations(&mut self, lobby: u64, open: bool) -> Result<()> {
+        self.lobby.set_invitations(lobby, open)
     }
     fn leave(&mut self) {
         self.contacts.get_mut().take();
@@ -350,7 +366,7 @@ impl Transport for Sdk {
     }
 
     fn connect(&mut self, peer: Peer) -> Result<Conn> {
-        if !net::is_player(peer) || peer == self.me() || !self.is_friend(peer) {
+        if !net::is_player(peer) || peer == self.me() || !self.lobby.candidate(peer) {
             return Err("NOT_ALLOWED".into());
         }
         if self.sockets.links.len() >= MAX_CONNECTIONS {
@@ -375,7 +391,7 @@ impl Transport for Sdk {
         if link.phase != Phase::Incoming {
             return Err("NOT_ALLOWED".into());
         }
-        if !self.lobby.is_friend(link.peer) {
+        if !self.lobby.candidate(link.peer) {
             self.sockets.close(conn, "NOT_ALLOWED");
             return Err("NOT_ALLOWED".into());
         }

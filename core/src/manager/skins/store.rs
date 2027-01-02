@@ -17,9 +17,9 @@ const INDEX:&str="Не удалось проверить индекс гарде
 const NONE: &str = "Скин больше не найден. Открой гардероб заново.";
 const DAMAGED: &str = "Файл скина изменён или повреждён. Добавь его заново.";
 pub(super) const CAPE_FORMAT: &str =
-    "Для плаща нужен статичный PNG 64×32 с целым масштабом до 32× или шириной 1000 или 2000 пикселей, до 32 МиБ.";
-const CAPE_READ: &str = "Не удалось прочитать плащ. Выбери другой PNG.";
-const DUPLICATE: &str = "Этот скин с такой моделью уже есть в гардеробе.";
+    "Для плаща выбери PNG, BMP или TGA до 32 МиБ. Подходит формат 2:1 шириной 16–2048 пикселей или 22×17 с целым масштабом до 32×.";
+const CAPE_READ: &str = "Не удалось прочитать плащ. Выбери другой PNG, BMP или TGA.";
+const NO_CAPE: &[u8] = b"none";
 fn valid_id(id: &str) -> bool {
     id.len() == 32
         && id
@@ -104,7 +104,7 @@ impl Wardrobe {
         let path = dir.join("index-v1.json");
         ensure_real(&path)?;
         let index: Index = if path.try_exists().map_err(disk)? {
-            serde_json::from_slice(&io::read(&path, 128 * 1024)?).map_err(|_| INDEX)?
+            serde_json::from_slice(&io::read(&path, 4 * 1024 * 1024)?).map_err(|_| INDEX)?
         } else {
             Index::default()
         };
@@ -230,9 +230,19 @@ impl Wardrobe {
             None => Ok(()),
         }
     }
-    // Keep an old cape recoverable until both files have been published.
-    // Validate before touching either file, especially on a square PNG or
-    // failed native picker. The small cape is still the compatibility slot.
+    // Originals never become textures, UI payloads or network offers. Only
+    // locally imported bytes that differ from both published PNGs need this.
+    fn optional_blob(path: &Path) -> Result<Option<Vec<u8>>> {
+        ensure_real(path)?;
+        if path.try_exists().map_err(disk)? {
+            io::read_detail(path).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    // Stage both sidecars under the wardrobe lock. The 64px slot commits
+    // last. A failed operation puts back the previous appearance intact.
     pub(super) fn replace_cape(&self, imported: Option<&bh_skin::Imported>) -> Result<Option<&'static str>> {
         use crate::mods::journal::move_new;
         let path = self.dir.join("cape-v1.png");
@@ -243,35 +253,42 @@ impl Wardrobe {
         if !legacy(&imported.canonical) {
             return Err(CAPE_FORMAT.into());
         }
-        let target = path.with_extension("bhpreview");
-        ensure_real(&target)?;
         fs::create_dir_all(&self.dir).map_err(disk)?;
-        let backup = if target.try_exists().map_err(disk)? {
-            io::read_detail(&target)?;
-            let temp = self.dir.join(format!(".cape-{}.part", uuid::Uuid::new_v4().simple()));
-            move_new(&target, &temp).map_err(disk)?;
-            Some(temp)
-        } else {
-            None
-        };
-        let mut wrote = false;
+        let mut backups = Vec::new();
+        let mut written = Vec::new();
         let replace = (|| {
-            if let Some(hd) = imported.preview.as_deref() {
-                io::write_detail(&target, hd)?;
-                wrote = true;
+            for (ext, bytes) in [
+                ("bhpreview", &imported.preview),
+                ("bhsource", &imported.original),
+            ] {
+                let target = path.with_extension(ext);
+                if Self::optional_blob(&target)?.is_some() {
+                    let temp = self.dir.join(format!(".cape-{}.part", uuid::Uuid::new_v4().simple()));
+                    move_new(&target, &temp).map_err(disk)?;
+                    backups.push((temp, target.clone()));
+                }
+                if let Some(raw) = bytes {
+                    io::write_detail(&target, raw)?;
+                    written.push(target);
+                }
             }
             self.set_cape(Some(&imported.canonical))
         })();
         if let Err(error) = replace {
-            if wrote {
-                Self::remove_detail(&path)?;
+            for target in written {
+                io::read_detail(&target)?;
+                fs::remove_file(target).map_err(disk)?;
             }
-            if let Some(temp) = backup {
+            for (temp, target) in backups {
                 move_new(&temp, &target).map_err(disk)?;
             }
             return Err(error);
         }
-        Ok(backup.and_then(|temp| fs::remove_file(temp).err()).map(|_| CAPE_READ))
+        let mut warning = None;
+        for (temp, _) in backups {
+            if fs::remove_file(temp).is_err() { warning = Some(CAPE_READ); }
+        }
+        Ok(warning)
     }
     // Called under the wardrobe lock. The v1 cape and skin index are separate
     // files. Retain the cape until the new selection has been committed so an
@@ -304,8 +321,11 @@ impl Wardrobe {
         }
         Ok(None)
     }
-    // A room enables both directions, including after an upgrade. Do not
-    // rewrite legacy preferences or the old opt-out marker on disk.
+    // Only the transient wardrobe bound by room creation or a live bridge
+    // can stage an outfit. Historical switches stay on disk for rollback.
+    pub(super) fn may_share(&self) -> bool {
+        self.in_room() && bh_skin::valid_nick(&self.key.name)
+    }
     pub(super) fn exchange_in_room(&mut self) {
         self.room_exchange = true;
     }
@@ -313,7 +333,7 @@ impl Wardrobe {
         self.room_exchange
     }
     pub fn sharing(&self) -> Value {
-        let skin = if self.in_room() && bh_skin::valid_nick(&self.key.name) {
+        let skin = if self.may_share() {
             self.active().ok().flatten().map(|(bytes, model)| {
                 let mut value = json!({"png":STANDARD.encode(bytes),"model":model});
                 if let Ok(Some(cape)) = self.cape() {
@@ -324,7 +344,8 @@ impl Wardrobe {
         } else {
             None
         };
-        json!({"nick":self.key.name,"receive":self.in_room(),"skin":skin})
+        let nick = if self.may_share() { self.key.name.as_str() } else { "" };
+        json!({"nick":nick,"receive":self.in_room(),"skin":skin})
     }
     pub(super) fn detail_sources(&self) -> (Option<PathBuf>, PathBuf) {
         (self.index.active.as_ref().map(|id|self.file(id).with_extension("bhpreview")),
@@ -365,15 +386,15 @@ impl Wardrobe {
             .unwrap_or(Value::Null))
     }
     fn remove_detail(path: &Path) -> Result<()> {
-        let target = path.with_extension("bhpreview");
-        ensure_real(&target)?;
-        if !target.try_exists().map_err(disk)? {
-            return Ok(());
+        for ext in ["bhpreview", "bhsource"] {
+            let target = path.with_extension(ext);
+            if Self::optional_blob(&target)?.is_some() {
+                fs::remove_file(target).map_err(disk)?;
+            }
         }
-        io::read_detail(&target)?;
-        fs::remove_file(target).map_err(disk)
+        Ok(())
     }
-    // Status stays bounded even with 128 large skins. Only attach small,
+    // Status stays bounded even with large skins. Only attach small,
     // active images eagerly. Cards and larger active textures fetch by ID.
     fn show_detail(path: &Path, png: &[u8], active: bool, out: &mut Value, cape: bool) {
         let Ok(Some((id, len))) = io::detail_info(&path.with_extension("bhpreview")) else {
@@ -397,6 +418,13 @@ impl Wardrobe {
         let items: Vec<_> = self.index.items.iter().map(|item| {
             let mut value = json!(item);
             value["currentOnly"] = json!(current == Some(item.id.as_str()));
+            if item.created!=CURRENT {
+                match self.saved_cape(&item.id) {
+                    Ok(Some(cape)) => value["cape"]=json!(cape.map(|png|STANDARD.encode(png))),
+                    Ok(None) => (),
+                    Err(_) => {value["invalid"]=json!(true);error=Some(CAPE_READ);return value}
+                }
+            }
             if let Ok((png, _)) = self.bytes(&item.id) {
                 value["legacy"] = json!(legacy(&png));
                 let active = self.index.active.as_deref() == Some(item.id.as_str());
@@ -411,8 +439,7 @@ impl Wardrobe {
             value
         }).collect();
         let mut state = json!({"capeDetail":null,"cape":null,"wearModel":true,
-            "account":self.key.account,"name":self.key.name,"active":self.index.active,
-            "consent":self.index.consent,"send":self.index.send,"receive":self.index.receive});
+            "account":self.key.account,"name":self.key.name,"active":self.index.active});
         state["items"] = Value::Array(items);
         state["defaultModel"] = json!(self.default_model());
         match self.cape() {
@@ -452,14 +479,17 @@ impl Wardrobe {
     // v1 indexes intentionally keep the canonical hash. Two different HD
     // textures can have identical sampled pixels. Compare the independent
     // preview identity before reusing a saved card or rejecting a duplicate.
-    fn matching(&self, hash: &str, model: Model, hd: Option<&str>, except: Option<&str>) -> Option<String> {
+    fn matching(&self, hash: &str, model: Model, hd: Option<&str>, original: Option<&[u8]>) -> Option<String> {
         self.index.items.iter().find_map(|item| {
-            if item.hash != hash || item.model != model || Some(item.id.as_str()) == except {
+            if item.hash != hash || item.model != model {
                 return None;
             }
             let path = self.file(&item.id);
             let meta = io::detail_info(&path.with_extension("bhpreview")).ok()?;
             if meta.as_ref().map(|(key,_)| key.as_str()) != hd {
+                return None;
+            }
+            if Self::optional_blob(&path.with_extension("bhsource")).ok()?.as_deref() != original {
                 return None;
             }
             let (png, _) = self.bytes(&item.id).ok()?;
@@ -485,28 +515,101 @@ impl Wardrobe {
         } else {
             None
         };
-        self.insert(&name, &png, hd.as_deref(), model, true)
+        let original = Self::optional_blob(&path.with_extension("bhsource"))?;
+        self.insert(&name, &png, hd.as_deref(), original.as_deref(), model, true)
     }
     pub(super) fn import(&mut self, name: &str, input: &bh_skin::Imported, model: Model, wear: bool) -> Result<()> {
-        self.insert(name, &input.canonical, input.preview.as_deref(), model, wear)
+        self.insert(name, &input.canonical, input.preview.as_deref(), input.original.as_deref(), model, wear)
+    }
+    // Per-entry snapshots are independent of the currently worn cape. Keep
+    // v1 indexes readable. A missing sidecar means an old skin-only card;
+    // an explicit "none" is a saved outfit without a cape.
+    fn snapshot(&self, id: &str) -> Result<()> {
+        let path = self.dir.join(format!("{id}.bhcape"));
+        let cape = self.cape()?;
+        let current = self.dir.join("cape-v1.png");
+        let mut created = Vec::new();
+        let result = (|| {
+            if let Some(png) = &cape {
+                if let Some(detail) = Self::detail_bytes(&current, png) {
+                    let dest = path.with_extension("bhcoat");
+                    io::write_detail(&dest, &detail)?;
+                    created.push(dest);
+                }
+                if let Some(source) = Self::optional_blob(&current.with_extension("bhsource"))? {
+                    let dest = path.with_extension("bhcoat-source");
+                    io::write_detail(&dest, &source)?;
+                    created.push(dest);
+                }
+            }
+            io::write_detail(&path, cape.as_deref().unwrap_or(NO_CAPE))
+        })();
+        if result.is_err() {
+            for file in created { let _ = fs::remove_file(file); }
+        }
+        result
+    }
+    fn remove_snapshot(&self, id: &str) {
+        for ext in ["bhcape","bhcoat","bhcoat-source"] {
+            let path=self.dir.join(format!("{id}.{ext}"));
+            if io::read_detail(&path).is_ok() { let _=fs::remove_file(path); }
+        }
+    }
+    fn saved_cape(&self,id:&str)->Result<Option<Option<Vec<u8>>>> {
+        let path=self.dir.join(format!("{id}.bhcape"));
+        ensure_real(&path)?;
+        if !path.try_exists().map_err(disk)? { return Ok(None) }
+        if fs::symlink_metadata(&path).map_err(disk)?.len()>MAX_BYTES as u64+256 { return Err(CAPE_READ.into()) }
+        let raw=io::read_detail(&path)?;
+        if raw==NO_CAPE { return Ok(Some(None)) }
+        if !legacy(&raw) || normalize(&raw).as_deref()!=Ok(raw.as_slice()) {return Err(CAPE_READ.into())}
+        Ok(Some(Some(raw)))
+    }
+    fn saved_import(&self, id:&str,png:Vec<u8>)->Result<bh_skin::Imported>{
+        let path=self.dir.join(format!("{id}.bhcoat"));
+        let preview = if let Some(bytes) = Self::optional_blob(&path)? {
+            let item = bh_skin::with_preview(&bytes).map_err(|_| CAPE_READ)?;
+            if item.canonical != png { return Err(CAPE_READ.into()); }
+            item.preview
+        } else { None };
+        let original = Self::optional_blob(&path.with_extension("bhcoat-source"))?;
+        Ok(bh_skin::Imported { canonical: png, preview, original })
+    }
+    #[allow(clippy::type_complexity)]
+    pub(super) fn game_outfit(&self, requested:Option<usize>)->Result<Option<(Option<String>,String,usize,usize,Vec<u8>,Model,Option<Vec<u8>>)>> {
+        let saved=||self.index.items.iter().filter(|v|v.created!=CURRENT);
+        let count=saved().count();
+        if let Some(i)=requested {
+            let v=saved().nth(i).ok_or(NONE)?;
+            let (png,model)=self.bytes(&v.id)?;
+            let cape=match self.saved_cape(&v.id)? {Some(c)=>c,None=>self.cape()?};
+            return Ok(Some((Some(v.id.clone()),v.name.clone(),i,count,png,model,cape)));
+        }
+        let Some((png,model))=self.active()? else {return Ok(None)};
+        let current=self.index.active.as_deref().and_then(|id|self.item(id).ok());
+        let index=current.and_then(|v|saved().position(|s|s.id==v.id));
+        Ok(Some((index.and(self.index.active.clone()),current.map(|v|v.name.clone()).unwrap_or_else(||self.key.name.clone()),
+            index.unwrap_or(usize::MAX),count,png,model,self.cape()?)))
     }
     pub fn keep(&mut self, id: &str, name: &str) -> Result<()> {
-        if self.index.active.as_deref() != Some(id) {
-            return Err(NONE.into());
+        if self.index.active.as_deref() != Some(id) { return Err(NONE.into()); }
+        let name=checked(name)?;
+        let (png,model)=self.bytes(id)?;
+        if self.current_only()!=Some(id) {
+            let path=self.file(id);
+            let detail=if path.with_extension("bhpreview").try_exists().map_err(disk)? {
+                Some(Self::detail_bytes(&path,&png).ok_or(DAMAGED)?)
+            } else {None};
+            let original = Self::optional_blob(&path.with_extension("bhsource"))?;
+            return self.insert(&name, &png, detail.as_deref(), original.as_deref(), model, false)
         }
-        if self.current_only() != Some(id) {
-            return Err(DUPLICATE.into());
-        }
-        self.bytes(id)?;
-        let item = self
-            .index
-            .items
-            .iter_mut()
-            .find(|i| i.id == id)
-            .ok_or(NONE)?;
-        item.name = checked(name)?;
-        item.created = timestamp();
-        self.commit()
+        self.snapshot(id)?;
+        let item=self.index.items.iter_mut().find(|i|i.id==id).ok_or(NONE)?;
+        item.name=name;
+        item.created=timestamp();
+        let result=self.commit();
+        if result.is_err() {self.remove_snapshot(id)}
+        result
     }
     // In the 3.x layout the worn texture and its saved card are independent.
     // Removing the latter must not clear the player's skin or their sharing.
@@ -522,23 +625,28 @@ impl Wardrobe {
                 .ok_or(NONE)?
                 .created = CURRENT;
             self.commit()?;
+            self.remove_snapshot(id);
             return Ok(None);
         }
         self.delete(id)
     }
     pub fn add(&mut self, name: &str, png: &[u8], model: Model) -> Result<()> {
-        self.insert(name, png, None, model, false)
+        self.insert(name, png, None, None, model, false)
     }
-    fn insert(&mut self, name: &str, png: &[u8], detail: Option<&[u8]>, model: Model, wear: bool) -> Result<()> {
+    fn insert(&mut self, name: &str, png: &[u8], detail: Option<&[u8]>, original: Option<&[u8]>, model: Model, wear: bool) -> Result<()> {
         check_model(model, png)?;
         let name = checked(name)?;
         let hash = digest(png);
         let hd = detail.map(digest);
-        if let Some(id) = self.matching(&hash, model, hd.as_deref(), None) {
-            return if wear { self.select(Some(id)) } else { Err(DUPLICATE.into()) };
+        // Wearing a file is not a request to create a new card. Preserve the
+        // worn cape when changing arms or dropping a previously used skin.
+        if wear {
+            if let Some(id) = self.matching(&hash, model, hd.as_deref(), original) {
+                return self.select_texture(Some(id));
+            }
         }
         if self.index.items.len() >= MAX_ITEMS && !(wear && self.current_only().is_some()) {
-            return Err("В гардеробе уже 128 скинов. Удали ненужный и повтори.".into());
+            return Err("Слишком много записей для безопасного открытия гардероба.".into());
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
         let path = self.file(&id);
@@ -553,6 +661,16 @@ impl Wardrobe {
                 return Err(error);
             }
         }
+        if let Some(source) = original {
+            if let Err(error) = io::write_detail(&path.with_extension("bhsource"), source) {
+                if detail.is_some() { let _ = fs::remove_file(path.with_extension("bhpreview")); }
+                let _ = fs::remove_file(path);
+                return Err(error);
+            }
+        }
+        if !wear {
+            if let Err(e)=self.snapshot(&id){Self::cleanup(Some(path));return Err(e)}
+        }
         let mut retired = None;
         let created = if wear {
             retired = self.release_current();
@@ -561,6 +679,7 @@ impl Wardrobe {
         } else {
             timestamp()
         };
+        let new_id=id.clone();
         self.index.items.insert(
             0,
             Item {
@@ -572,6 +691,7 @@ impl Wardrobe {
             },
         );
         if let Err(e) = self.commit() {
+            if !wear {self.remove_snapshot(&new_id)}
             Self::cleanup(Some(path));
             return Err(e);
         }
@@ -581,12 +701,6 @@ impl Wardrobe {
     pub fn edit(&mut self, id: &str, name: &str, model: Model) -> Result<()> {
         let (png, _) = self.bytes(id)?;
         check_model(model, &png)?;
-        let item = self.item(id)?;
-        let meta = io::detail_info(&self.file(id).with_extension("bhpreview"))?;
-        let hd = meta.as_ref().map(|(key,_)| key.as_str());
-        if self.matching(&item.hash, model, hd, Some(id)).is_some() {
-            return Err(DUPLICATE.into());
-        }
         let target = self
             .index
             .items
@@ -601,6 +715,23 @@ impl Wardrobe {
         self.commit()
     }
     pub fn select(&mut self, id: Option<String>) -> Result<()> {
+        let Some(key)=id.as_deref() else {return self.select_texture(None)};
+        self.bytes(key)?;
+        let Some(saved)=self.saved_cape(key)? else {return self.select_texture(id)};
+        let cape=saved.map(|png|self.saved_import(key,png)).transpose()?;
+        let previous = if let Some(png) = self.cape()? {
+            let preview = Self::detail_bytes(&self.dir.join("cape-v1.png"), &png);
+            let original = Self::optional_blob(&self.dir.join("cape-v1.bhsource"))?;
+            Some(bh_skin::Imported { canonical: png, preview, original })
+        } else { None };
+        self.replace_cape(cape.as_ref())?;
+        if let Err(e)=self.select_texture(id) {
+            self.replace_cape(previous.as_ref())?;
+            return Err(e);
+        }
+        Ok(())
+    }
+    fn select_texture(&mut self, id: Option<String>) -> Result<()> {
         if let Some(id) = &id {
             self.bytes(id)?;
         }
@@ -622,6 +753,7 @@ impl Wardrobe {
         }
         self.index.items.retain(|i| i.id != id);
         self.commit()?;
+        self.remove_snapshot(id);
         if removable && ensure_real(&path).is_ok() && fs::remove_file(&path).is_ok() {
             let _ = Self::remove_detail(&path);
             return Ok(None);

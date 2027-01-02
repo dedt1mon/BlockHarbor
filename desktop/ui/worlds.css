@@ -114,7 +114,7 @@ main.map-browser > #maps:not([hidden]) {
 main.map-browser > #maps > :not(#mapRows) {flex:none}
 main.map-browser > #maps #mapRows:not(:empty) {
   flex:1 1 0px;min-height:calc(var(--catalog-art) + 40px);
-  contain:strict;overflow:auto;scrollbar-gutter:stable;scroll-behavior:auto
+  contain:strict;overflow:auto;scroll-behavior:auto
 }
 /* Let the browser lay out wrapped labels as they approach the scrollport.
    The art and text still belong to the real card. The estimate is only for

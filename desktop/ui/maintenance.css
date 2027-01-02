@@ -149,15 +149,7 @@
 #transferPanel {margin-bottom:16px}
 #transferPanel .transfer-heading {gap:12px}
 #transferPanel #clearTransfers {flex:0 0 auto;max-width:50%;min-width:0;overflow-wrap:anywhere}
-#transferList {max-block-size:clamp(120px,30vh,260px);overflow:auto;scrollbar-gutter:stable}
-#updateStart:not([hidden]) {
-  position:fixed;top:48px;inset-inline-end:16px;z-index:950;pointer-events:none;
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:calc(100vw - 32px);
-  border:1px solid var(--line);border-radius:var(--control-radius);padding:12px 16px;
-  color:var(--text);background:var(--card2);box-shadow:0 6px 20px #0003;overflow-wrap:anywhere;
-}
-#updateStart i {color:var(--lime)}
-#updateStart bdi {font-weight:650}
+#transferList {max-block-size:clamp(120px,30vh,260px);overflow:auto;}
 #transferPanel h2 {font-size:1.18rem;margin:0}
 #transferPanel .btn {font-size:.87rem;flex-shrink:1;white-space:normal;max-width:100%;height:auto;min-height:var(--control-compact)}
 #transferPanel .transfer-history-actions {display:flex;flex-wrap:wrap;min-width:0}

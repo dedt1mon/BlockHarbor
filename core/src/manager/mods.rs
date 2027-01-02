@@ -9,10 +9,19 @@ use std::sync::{
     Arc,
 };
 
+#[path = "inventory_revision.rs"]
+mod inventory_revision;
+
 impl Manager {
     /// Catalog reads have their own cancellation flag. Mutating work reserves
     /// the same writer slot as installing Minecraft, signing in or launching.
     pub fn mods(&self, id: &str, op: Op) -> Result<Value> {
+        // Metadata only. Like artwork reads, this must not reserve a writer
+        // or disturb an unrelated search, download or pending confirmation.
+        if matches!(&op, Op::InventoryRevision {}) {
+            profiles::lookup(&self.data, id)?;
+            return inventory_revision::read(&self.data.join("instances").join(id));
+        }
         // Visible local artwork is read-only. It must not cancel catalog
         // searches, acquire the writer slot or invalidate an install plan.
         if let Op::LocalIcon { kind, file, edge, world } = &op {

@@ -173,7 +173,6 @@ html[data-native-host] #mediaViewer { inset-block-start:36px; }
   min-height:72px;
   overflow:auto;
   padding-inline-end:var(--space-2);
-  scrollbar-gutter:stable;
   overscroll-behavior:contain;
 }
 

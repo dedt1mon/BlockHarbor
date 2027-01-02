@@ -339,8 +339,16 @@ final class LegacySkins {
         });
     }
 
-    private static String[] mapping(String version) {
+    static String[] mapping(String version) {
         switch (version) {
+            case "loader": return new String[]{"loader"};
+            case "srg": return new String[]{"net.minecraft.client.Minecraft","m_91087_","m_91403_",
+                "m_104938_","f_105299_","f_105303_","m_91097_",
+                "net.minecraft.client.renderer.texture.DynamicTexture","com.mojang.blaze3d.platform.NativeImage",
+                "m_84988_","m_118490_","m_118513_"};
+            case "intermediary": return new String[]{"net.minecraft.class_310","method_1551","method_1562",
+                "method_2874","field_3742","field_3745","method_1531","net.minecraft.class_1043",
+                "net.minecraft.class_1011","method_4305","method_4617","method_4615"};
             case "named": return new String[]{"net.minecraft.client.Minecraft","getInstance","getTextureManager"};
             case "1.8": return new String[]{"bsu","z","t","N","ctp"};
             case "1.8.1": return new String[]{"bss","z","t","O","ctp"};
@@ -418,10 +426,29 @@ final class LegacySkins {
                 next = Collections.emptyMap();
                 before = null;
             }
+            if (map.length==1) {
+                // Don't resolve client classes before the game loader has installed its mappings.
+                // The launcher opts in per JVM only if the independent provider is absent.
+                if (next.isEmpty()) continue;
+                for (StackTraceElement frame : launch.getStackTrace()) {
+                    String game = frame.getClassName();
+                    if (game.equals("net.minecraft.class_310")) {
+                        map=mapping("intermediary");
+                        break;
+                    }
+                    if (game.equals("net.minecraft.client.Minecraft")) {
+                        Class<?> actual=ChatButton.clientLoader(launch).loadClass(game);
+                        try { actual.getMethod("m_91087_"); map=mapping("srg"); }
+                        catch (NoSuchMethodException namedClient) { map=mapping("named"); }
+                        break;
+                    }
+                }
+                if (map.length==1) continue;
+            }
             if (map.length==12 || map.length==18 || map.length==3) {
                 if (modern == null) {
                     if (next.isEmpty()) continue;
-                    Class<?> game = launch.getContextClassLoader().loadClass(map[0]);
+                    Class<?> game = ChatButton.clientLoader(launch).loadClass(map[0]);
                     Object client = game.getMethod(map[1]).invoke(null);
                     if (client == null || game.getMethod(map.length==3 ? map[2] : map[6]).invoke(client) == null) continue;
                     modern = new Skins1201(game, client, map);
@@ -431,7 +458,7 @@ final class LegacySkins {
             }
             if (ui == null) {
                 if (next.isEmpty()) continue;
-                Class<?> game = launch.getContextClassLoader().loadClass(map[0]);
+                Class<?> game = ChatButton.clientLoader(launch).loadClass(map[0]);
                 Object client = game.getMethod(map[1]).invoke(null);
                 if (client == null || game.getMethod(map[3]).invoke(client) == null) continue;
                 ui = new LegacySkins(game, client, map);

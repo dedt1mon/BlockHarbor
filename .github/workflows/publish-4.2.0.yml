@@ -1,0 +1,418 @@
+name: BlockHarbor 4.2.0 stable release
+on:
+  push:
+    branches: ['release/v4.2.0']
+    paths: ['.release/v4.2.0.json', '.release/*-4.2.0.py', '.release/scroll-4.2.0.ps1', '.github/workflows/publish-4.2.0.yml']
+permissions:
+  contents: read
+concurrency: publish-blockharbor-v4-2-0
+env:
+  PYTHONUTF8: '1'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  win-gate:
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a64bb54b2b0ade358261920797f4a4d09ede4283
+          path: legacy301
+          persist-credentials: false
+          sparse-checkout: launcher
+      - name: Verify the exact staged installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .release/stage-4.2.0.py --setup
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Test inventories, scrolling, sidebar alignment, release history and dropdowns
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: --disable-pip-version-check playwright==1.56.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROMIUM = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          python desktop/tests/r402_bulk.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r404_inventory.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r404_sidebar.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r405_notices.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r405_scrollbars.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r406_downloads.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r406_restart.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r408_history.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/r408_pickers.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/d9_status.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/d9_map_status.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/development420.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/tests/d420_steam.py
+      - name: Test setup, two 3.0.1 profiles and scrolling in the installed launcher
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+        run: python .release/windows-4.2.0.py
+  preflight301:
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a64bb54b2b0ade358261920797f4a4d09ede4283
+          path: legacy301
+          persist-credentials: false
+          sparse-checkout: launcher
+      - name: Verify the exact staged installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .release/stage-4.2.0.py --setup
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Prepare the stock 3.0.1 certificate bundle
+        run: 'python -m pip install --only-binary=:all: --disable-pip-version-check certifi==2026.10.23 pillow==13.0.0'
+      - name: Test the stock 3.0.1 default installation and exact signed candidate
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+        run: python .release/upgrade-301-4.2.0.py --offline
+  bridge:
+    strategy:
+      fail-fast: false
+      matrix:
+        previous: ['fresh', '4.0.0', '4.0.1', '4.0.2']
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the exact staged installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .release/stage-4.2.0.py --setup
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Verify wizard name, destination, shortcuts, installed version and profile
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+          BH_PREVIOUS: ${{ matrix.previous }}
+        run: python .release/bridge-4.2.0.py
+  stock-offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        route: ['4.1.0', '4.0.8', '4.0.7', '4.0.6', '4.0.5', '4.0.4', '4.0.3', 'chain']
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the exact staged package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .release/stage-4.2.0.py --package
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Verify signed inbox and restart from stock 4.x
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+          BH_ROUTE: ${{ matrix.route }}
+        run: python .release/auto-4.2.0.py --offline
+  publish:
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    needs: [win-gate, preflight301, bridge, stock-offline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a64bb54b2b0ade358261920797f4a4d09ede4283
+          path: legacy301
+          persist-credentials: false
+          sparse-checkout: launcher
+      - name: Compare assets, test the 3.0.1 contract and publish stable 4.2.0
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/dedt1mon/BlockHarbor/git/ref/heads/release/v4.2.0 --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api repos/dedt1mon/BlockHarbor/releases/latest --jq .tag_name)" = v4.1.0
+          if gh release view v4.2.0 >/dev/null 2>&1 || gh api repos/dedt1mon/BlockHarbor/git/ref/tags/v4.2.0 >/dev/null 2>&1; then
+            echo "v4.2.0 already exists."
+            exit 1
+          fi
+          python3 .release/stage-4.2.0.py
+          DIST="$RUNNER_TEMP/dist420"
+          (cd "$DIST" && sha256sum -c SHA256SUMS.txt)
+          python3 -IB tools/test_update_from_301.py legacy301 "$DIST"
+          test "$(gh api repos/dedt1mon/BlockHarbor/git/ref/heads/release/v4.2.0 --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api repos/dedt1mon/BlockHarbor/releases/latest --jq .tag_name)" = v4.1.0
+          gh release create v4.2.0 "$DIST"/* --target "$GITHUB_SHA" --title 'BlockHarbor 4.2.0' --notes-file docs/releases/v4.2.0.md --latest
+          gh release view v4.2.0 --json url,assets,isDraft,isPrerelease
+  win-live:
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a64bb54b2b0ade358261920797f4a4d09ede4283
+          path: legacy301
+          persist-credentials: false
+          sparse-checkout: launcher
+      - name: Prepare the stock 3.0.1 certificate bundle
+        run: 'python -m pip install --only-binary=:all: --disable-pip-version-check certifi==2026.10.23 pillow==13.0.0'
+      - name: Wait for the public Latest manifest, without credentials or seeding launcher caches
+        shell: pwsh
+        run: |
+          $uri = 'https://github.com/dedt1mon/BlockHarbor/releases/latest/download/BlockHarbor-update.json'
+          $want = (Get-Content .release/v4.2.0.json -Raw | ConvertFrom-Json).'BlockHarbor-update.json'.sha256
+          $out = Join-Path $env:RUNNER_TEMP 'latest-validation.json'
+          for ($i=0; $i -lt 30; $i++) {
+            curl.exe -fsSL --max-time 12 $uri -o $out
+            if ($LASTEXITCODE -eq 0 -and (Get-FileHash $out).Hash -eq $want) { break }
+            Start-Sleep 7
+          }
+          if ($i -eq 30) { throw 'Public Latest has no verified 4.2.0 metadata' }
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Check public channel, automatic download, installation and player data
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+        run: python .release/windows-4.2.0.py --live
+  online301:
+    needs: publish
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Wait for the public Latest manifest, without credentials or seeding launcher caches
+        shell: pwsh
+        run: |
+          $uri = 'https://github.com/dedt1mon/BlockHarbor/releases/latest/download/BlockHarbor-update.json'
+          $want = (Get-Content .release/v4.2.0.json -Raw | ConvertFrom-Json).'BlockHarbor-update.json'.sha256
+          $out = Join-Path $env:RUNNER_TEMP 'latest-validation.json'
+          for ($i=0; $i -lt 30; $i++) {
+            curl.exe -fsSL --max-time 12 $uri -o $out
+            if ($LASTEXITCODE -eq 0 -and (Get-FileHash $out).Hash -eq $want) { break }
+            Start-Sleep 7
+          }
+          if ($i -eq 30) { throw 'Public Latest has no verified 4.2.0 metadata' }
+      - name: Check legacy release discovery before starting the installed client
+        shell: pwsh
+        run: |
+          $uri = 'https://api.github.com/repos/dedt1mon/BlockHarbor/releases?per_page=30'
+          for ($i=0; $i -lt 24; $i++) {
+            try {
+              $rows = Invoke-RestMethod -Uri $uri -TimeoutSec 15
+              $published = @($rows | Where-Object { !$_.draft -and !$_.prerelease -and $_.tag_name -eq 'v4.2.0' })
+              if ($published.Count -eq 1 -and $published[0].assets.name -contains 'BlockHarbor-Setup-4.2.0.exe' -and $published[0].assets.name -contains 'SHA256SUMS.txt') { break }
+            } catch {
+              if ([int]$_.Exception.Response.StatusCode -in 403,429) {
+                Write-Host 'API rate-limited. Verified Latest is available for the stock fallback.'
+                break
+              }
+            }
+            Start-Sleep 8
+          }
+          if ($i -eq 24) { throw 'Legacy discovery endpoint did not refresh' }
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Run stock 3.0.1 in a fresh user profile and check the unattended upgrade to 4.2.0
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+          PYTHONUTF8: '1'
+          PYTHONUNBUFFERED: '1'
+        run: python .release/upgrade-301-4.2.0.py
+
+  stock-live:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        route: ['4.1.0', '4.0.8', '4.0.7', '4.0.6', '4.0.5', '4.0.4', '4.0.3', 'chain']
+    if: github.repository == 'dedt1mon/BlockHarbor' && github.ref == 'refs/heads/release/v4.2.0'
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Wait for the public Latest manifest, without credentials or seeding launcher caches
+        shell: pwsh
+        run: |
+          $uri = 'https://github.com/dedt1mon/BlockHarbor/releases/latest/download/BlockHarbor-update.json'
+          $want = (Get-Content .release/v4.2.0.json -Raw | ConvertFrom-Json).'BlockHarbor-update.json'.sha256
+          $out = Join-Path $env:RUNNER_TEMP 'latest-validation.json'
+          for ($i=0; $i -lt 30; $i++) {
+            curl.exe -fsSL --max-time 12 $uri -o $out
+            if ($LASTEXITCODE -eq 0 -and (Get-FileHash $out).Hash -eq $want) { break }
+            Start-Sleep 7
+          }
+          if ($i -eq 30) { throw 'Public Latest has no verified 4.2.0 metadata' }
+      - name: Ensure WebView2 Runtime is present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wvKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          function Get-InstalledWebViewVersion {
+            foreach ($base in @('HKCU:\Software', 'HKLM:\Software\WOW6432Node')) {
+              $v = Get-ItemPropertyValue -LiteralPath "$base\$wvKey" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and $v -ne '0.0.0.0') { return $v }
+            }
+          }
+          if (-not (Get-InstalledWebViewVersion)) {
+            $bootstrap = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+            $sig = Get-AuthenticodeSignature -FilePath $bootstrap
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Untrusted WebView2 bootstrapper' }
+            Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -Wait
+          }
+          if (-not (Get-InstalledWebViewVersion)) { throw 'WebView2 unavailable' }
+          Get-InstalledWebViewVersion
+      - name: Verify discovery, public download and restart from stock 4.x
+        env:
+          BH_RUNNER: ${{ runner.environment }}
+          BH_ROUTE: ${{ matrix.route }}
+        run: python .release/auto-4.2.0.py

@@ -4,12 +4,12 @@ const Skins = (() => {
   const panel = document.querySelector("#skins");
   const dialog = document.querySelector("#skinDialog");
   const codes = {
-    INVALID_SKIN: "PNG повреждён или имеет неподдерживаемый формат.",
+    INVALID_SKIN: "Не удалось прочитать скин. Выбери статичный PNG либо несжатый BMP или TGA до 2048×2048.",
     SKIN_TOO_LARGE: "Размер скина больше 32 МиБ.",
-    SKIN_DIMENSIONS: "Размер скина должен быть 64×64 или 64×32, допустим целый масштаб до 32×, а также ширина 1000 или 2000 пикселей.",
+    SKIN_DIMENSIONS: "Нужна развёртка скина шириной 16–2048 пикселей. Квадратная подходит для Classic и Slim, 2:1 только для Classic.",
     ANIMATED_SKIN: "Анимированный PNG не подходит. Выбери статичный скин."
   };
-  const hints = {pick: "Выбери PNG…", input: "Проверяем PNG…", profile: "Загружаем профиль Minecraft…",
+  const hints = {pick: "Выбери PNG, BMP или TGA…", input: "Проверяем текстуру…", profile: "Загружаем профиль Minecraft…",
     upload: "Загружаем скин в Minecraft…", reset: "Сбрасываем скин…", cape: "Обновляем плащ…"};
   const worn = () => library?.items.find(i => i.id === library.active && !i.invalid);
   let library, scope = "", running = "", fitting;
@@ -130,7 +130,6 @@ const Skins = (() => {
 
   function keep(item) {
     if (!item) return DownloadDock.warn("Сначала выбери скин игрока.","skin");
-    if (!item.currentOnly) return DownloadDock.warn("Скин уже сохранён в гардеробе.","skin");
     const input = el("input", "", "field", "Name");
     input.value = "Мой скин";
     input.dir = "auto";
@@ -320,7 +319,11 @@ const Skins = (() => {
     const gallery = block("wardrobe-grid");
     const save = button("Save", "Сохранить текущий скин", () => keep(item), "plus", "btn", !item);
     const heading = block("wardrobe-heading", el("h3", "Гардероб"), save);
-    const wardrobe = block("panel wardrobe-panel", heading, gallery);
+    const scroll = block("wardrobe-scroll",gallery);
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role","region");
+    scroll.setAttribute("aria-label",heading.querySelector("h3").textContent);
+    const wardrobe = block("panel wardrobe-panel", heading, scroll);
     panel.append(wardrobe);
     if (!library) {
       for (const entry of previous.values()) entry.stop?.();
@@ -332,7 +335,7 @@ const Skins = (() => {
       const empty = el("p", "", "empty");
       empty.append(el("span","В гардеробе пока пусто."), el("span",
         item ? "Сохрани скин, чтобы быстро надеть его снова." :
-          "Перетащи PNG в гардероб или выбери скин выше.", "wardrobe-guide"));
+          "Перетащи PNG, BMP или TGA в гардероб или выбери скин выше.", "wardrobe-guide"));
       gallery.append(empty);
     }
     for (const skin of saved.slice(0, limit)) {
@@ -360,7 +363,7 @@ const Skins = (() => {
       gallery.append(cell);
     }
     for (const [id,entry] of previous) if (portraits.get(id)!==entry) entry.stop?.();
-    if (limit < saved.length) wardrobe.append(button("More", "Показать ещё", () => { limit += 16; draw(); }, "down"));
+    if (limit < saved.length) scroll.append(button("More", "Показать ещё", () => { limit += 16; draw(); }, "down"));
 
   }
 
@@ -383,12 +386,30 @@ const Skins = (() => {
     const focused = document.activeElement;
     const id = !dialog.open && (panel.contains(focused)
       || $("#characterCard").contains(focused)) ? focused.id : "";
+    const previous = panel.querySelector(".wardrobe-scroll")?.scrollTop || 0;
     panel.replaceChildren();
     character();
+    const scroll = panel.querySelector(".wardrobe-scroll");
+    if (scroll) scroll.scrollTop = previous;
     if (!library && !running) panel.prepend(button("Retry", "Повторить", () => send("status"), "refresh"));
     focus(id);
   }
 
+  // Desktop clients and the in-game picker share the same account index.
+  // Read only a change number while visible, never poll decoded textures.
+  let seenRevision, reading = false;
+  if (window.__BH_DESK) setInterval(async () => {
+    if (reading || running || page !== "skins" || dialog.open || document.hidden) return;
+    reading = true;
+    const before = revision;
+    try {
+      const now = await invoke("desk",{op:{kind:"wardrobeRevision"}});
+      if (before !== revision || page !== "skins" || running || dialog.open || now == null) return;
+      if (now !== seenRevision && library?.wardrobeRevision !== now) await send("status");
+      seenRevision = now;
+    } catch { /* Launcher shutdown. Reopening the profile always reads status. */ }
+    finally { reading = false; }
+  }, 850);
   let blocked = false;
   function sync() {
     const key = page === "skins" ? context() : "";
@@ -416,11 +437,11 @@ const Skins = (() => {
   // consume a file event targeting the active wardrobe and leave other
   // import surfaces intact.
   const allowed = cape => page === "skins" && !dialog.open && !ProfileClassic.locked() &&
-    !running && library?.name && (cape || library.items.length < 128 || worn()?.currentOnly);
+    !running && library?.name;
   // A 2:1 file can be a legacy skin. Only an explicit drop on Choose Cape
   // targets the cape; the stage and wardrobe continue to accept both skins.
   const capeTarget = event => !!event.target.closest?.("#pickCape");
-  const capeError = "Для плаща нужен статичный PNG 64×32 с целым масштабом до 32× или шириной 1000 или 2000 пикселей, до 32 МиБ.";
+  const capeError = "Для плаща выбери PNG, BMP или TGA до 32 МиБ. Подходит формат 2:1 шириной 16–2048 пикселей или 22×17 с целым масштабом до 32×.";
   let dropId=0;
   for (const target of [panel, document.getElementById("characterCard")]) {
     target.addEventListener("dragover", dragover);
@@ -452,14 +473,14 @@ const Skins = (() => {
     const ticket=revision, id=++dropId;
     const active=()=>current(ticket) && id===dropId && allowed(cape);
     const warn=text=>DownloadDock.warn(text,"skin");
-    if (files.length!==1 || !file.name.toLowerCase().endsWith(".png") || !file.size ||
+    if (files.length!==1 || !/\.(png|bmp|tga)$/i.test(file.name) || !file.size ||
         file.size>SkinPreview.maxBytes) {
-      return warn("Перетащи один файл PNG размером до 32 МиБ.");
+      return warn("Перетащи один файл PNG, BMP или TGA размером до 32 МиБ.");
     }
     try {
-      const bytes=new Uint8Array(await file.slice(0,24).arrayBuffer());
+      const bytes=new Uint8Array(await file.slice(0,54).arrayBuffer());
       if (!active()) return;
-      const error=SkinPreview.header(bytes,cape,true);
+      const error=SkinPreview.header(bytes,cape,true,file.name.slice(-3).toLowerCase());
       if (error) return warn(cape ? capeError : codes[error]);
       // Read one bounded file, without building a 32 MiB intermediate
       // binary string. Rust verifies chunks, CRC, alpha and dimensions.

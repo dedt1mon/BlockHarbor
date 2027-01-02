@@ -15,7 +15,7 @@ const DownloadDock = (() => {
   let gameFolded = true;
   // A transfer can own several native jobs (inspect, dependencies, commit).
   // Persist the deadline and the user's choice until the writer queue is idle.
-  const transfers = new Set(["install","mods","visual","packs","worlds"]);
+  const transfers = new Set(["install","mods","visual","packs","worlds","launcherUpdate"]);
   let batch, foldTimer;
   function finishBatch() {
     clearTimeout(foldTimer);
@@ -105,6 +105,7 @@ const DownloadDock = (() => {
     title.hidden = playing;
     const label = kind === "install" || kind === "launch" ? "Подготовка сборки"
       : kind === "mods" || kind === "visual" ? "Установка дополнений"
+      : kind === "launcherUpdate" ? "Обновление BlockHarbor"
       : kind === "packs" ? "Импорт сборки"
       : kind === "worlds" ? "Миры" : kind === "diagnostics" ? "Диагностика" : "Загрузка файлов";
     if (title.dataset.label !== label) {
@@ -127,7 +128,61 @@ const DownloadDock = (() => {
     current = status;
     paint();
   }
+  // Only the native updater owns verification, installation and the idle
+  // gate. Keep the latest transfer while an interactive job owns the dock.
+  let update;
+  const updateLabels={
+    read:"Получаем пакет обновления",download:"Скачиваем обновление",
+    verify:"Проверяем подпись и файлы",install:"Устанавливаем обновление",
+    ready:"Ожидаем безопасного перезапуска"
+  };
+  function showUpdate() {
+    if (!update || current && current.kind!=="launcherUpdate") return;
+    const {stage,done,total,version}=update;
+    dock.hidden=false;
+    dock.classList.remove("playing","warning");
+    id("playingHint").hidden=true;
+    id("cancel").hidden=id("cancel").disabled=true;
+    id("taskName").textContent=version ? "BlockHarbor "+version : "BlockHarbor";
+    id("stage").textContent=updateLabels[stage];
+    bar.hidden=false;
+    if (total>0) {
+      bar.max=total; bar.value=done;
+      id("metric").textContent=(done/1048576).toFixed(1)+" / "+(total/1048576).toFixed(1)+" МиБ";
+    } else {
+      bar.removeAttribute("value");
+      id("metric").textContent="";
+    }
+    render({kind:"launcherUpdate",stage:updateLabels[stage]});
+  }
+  function updateEvent(stage,text="",done=0,total=0) {
+    if (stage==="error" || stage==="clear") {
+      update=undefined;
+      if (current?.kind==="launcherUpdate") {
+        dock.hidden=true;
+        finishBatch(); reset();
+      }
+      if(stage==="error") warn(text||"Не удалось проверить обновление.","launcherUpdate");
+      return;
+    }
+    if (!Object.hasOwn(updateLabels,stage) || !Number.isSafeInteger(done) ||
+        !Number.isSafeInteger(total) || done<0 || total<done) return;
+    if(stage==="read" && !done || stage==="download" && !done) clearAlert("launcherUpdate");
+    const version=/^4\.\d+\.\d+$/.test(text) ? text : update?.version;
+    if (stage==="ready" && update?.stage===stage && version===update.version) return;
+    update={stage,version,done,total};
+    showUpdate();
+  }
+  window.addEventListener("bh-update-progress",({detail:d})=>{if(d) updateEvent(d.stage,d.text,d.done,d.total);});
+  window.addEventListener("bh-update-start",({detail:d})=>{
+    if(d?.version==="") updateEvent("clear");
+    else if(/^4\.\d+\.\d+$/.test(d?.version)) updateEvent("download",d.version);
+  });
+  window.addEventListener("bh-update-ready",({detail:d})=>{
+    if(/^4\.\d+\.\d+$/.test(d?.version)) updateEvent("ready",d.version);
+  });
   function reset() {
+    if (update) queueMicrotask(showUpdate);
     clearTimeout(foldTimer);
     foldTimer = undefined;
     current = previousMode = null;

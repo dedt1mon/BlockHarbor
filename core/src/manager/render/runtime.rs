@@ -96,6 +96,17 @@ fn installed(root: &Path) -> Result<bool> {
     Ok(found)
 }
 
+// A mapped, local player can be drawn directly. Never supersede a user
+// provider, a disabled display preference, or an unverified configuration.
+pub(in crate::manager) fn direct_available(root: &Path) -> bool {
+    if !matches!(installed(root), Ok(false)) { return false; }
+    match State::load(root) {
+        Ok(None) => files::empty(&root.join("CustomSkinLoader")).is_ok(),
+        Ok(Some(state)) => state.enabled && files::check_config(root).is_ok(),
+        Err(_) => false,
+    }
+}
+
 fn download(m: &Manager) -> Result<Vec<u8>> {
     let base = m.data.join("game").join("blockharbor-client");
     ensure_real(&base)?;

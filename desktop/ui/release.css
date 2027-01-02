@@ -403,7 +403,6 @@ html[data-layout=classic] #dataWorldInfo {grid-column:1/-1}
 html[data-layout=classic] main {
   --page-inset:clamp(16px,2.5vw,38px);
   padding:var(--page-inset);
-  scrollbar-gutter:stable;
 }
 html[data-layout=classic] #settingsPanel [data-pref-panel] > .panel,
 html[data-layout=classic] #settingsPanel :is(.settings-grid,.support-grid) > .panel {

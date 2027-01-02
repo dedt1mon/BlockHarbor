@@ -443,3 +443,120 @@ fn hd_16bit_validation_handles_expansion_larger_than_import_bytes() {
     let image = complete(header, &z.finish().unwrap());
     assert_eq!(pixels(&import(&image).unwrap()), [1, 2, 3, 4].repeat(4096));
 }
+
+#[test]
+fn local_d2_any_scale_preserves_alpha_and_original_but_not_wire_policy() {
+    for w in [16u32, 24, 31, 32, 48, 63, 64, 65, 80, 96, 100, 160, 224, 500, 999, 1128, 2000, 2047, 2048] {
+        for cape in [false, true] {
+            if cape && w % 2 != 0 { continue; }
+            let h = if cape { w / 2 } else { w };
+            let source = hd_fixture(w, h);
+            let image = local(source.clone(), cape).unwrap();
+            let artwork = image.preview.as_ref().unwrap_or(&image.canonical);
+            let target = w.next_multiple_of(64);
+            assert_eq!(u32::from_be_bytes(artwork[16..20].try_into().unwrap()), target);
+            assert_eq!(legacy(&image.canonical), cape);
+            assert_eq!(normalize(&image.canonical).unwrap(), image.canonical);
+            assert_eq!(image.original.as_ref().unwrap_or(artwork), &source);
+            if w != 64 { assert!(normalize(&source).is_err()); }
+            let rgba = pixels(artwork);
+            let nearest = |p| ((2 * p + 1) * w / (2 * target)) as u8;
+            for x in 0..target {
+                let y = x % (if cape { target / 2 } else { target });
+                let i = ((y * target + x) * 4) as usize;
+                assert_eq!(&rgba[i..i+4], &[nearest(x), nearest(y), 177, nearest(x) ^ nearest(y)]);
+            }
+        }
+    }
+}
+
+#[test]
+fn local_d2_padded_cape_preserves_net_without_stretching() {
+    for scale in [1, 2, 5, 16, 32] {
+        let w = 22 * scale;
+        let h = 17 * scale;
+        let source = hd_fixture(w, h);
+        assert!(local(source.clone(), false).is_err());
+        let image = local(source.clone(), true).unwrap();
+        assert_eq!(image.original, Some(source));
+        let rgba = pixels(image.preview.as_ref().unwrap_or(&image.canonical));
+        assert_eq!(rgba.len(), (64 * scale * 32 * scale * 4) as usize);
+        let x = w - 1;
+        let y = h - 1;
+        let i = ((64 * scale * y + x) * 4) as usize;
+        assert_eq!(&rgba[i..i+4], &[x as u8, y as u8, 177, (x ^ y) as u8]);
+        assert_eq!(&rgba[i+4..i+8], &[0;4]);
+        assert_eq!(rgba.last(), Some(&0));
+    }
+}
+
+#[test]
+fn local_d2_bmp_tga_orientation_padding_limits_and_corruption() {
+    let mut bmp = vec![0u8; 54];
+    bmp[..2].copy_from_slice(b"BM");
+    bmp[2..6].copy_from_slice(&(54u32+52*17).to_le_bytes());
+    bmp[10] = 54;
+    bmp[14] = 40;
+    bmp[18] = 17;
+    bmp[22] = 17;
+    bmp[26] = 1;
+    bmp[28] = 24;
+    for y in 0..17 {
+        bmp.extend([19, 13, y].repeat(17));
+        bmp.push(0);
+    }
+    let skin = local(bmp.clone(), false).unwrap();
+    let rgba = pixels(&skin.canonical);
+    assert_eq!(&rgba[..4], &[16, 13, 19, 255]);
+    assert_eq!(&rgba[rgba.len()-4..], &[0, 13, 19, 255]);
+    assert_eq!(skin.original, Some(bmp.clone()));
+    assert!(normalize(&bmp).is_err());
+    bmp[30] = 1;
+    assert!(local(bmp, false).is_err());
+
+    let mut tga = vec![0u8;18];
+    tga[2] = 2;
+    tga[12] = 48;
+    tga[14] = 24;
+    tga[16] = 32;
+    tga[17] = 40;
+    tga.extend([91, 73, 85, 33].repeat(48*24));
+    let cape = local_base64(&STANDARD.encode(&tga), true).unwrap();
+    assert_eq!(pixels(&cape.canonical), [85, 73, 91, 33].repeat(64*32));
+    assert_eq!(cape.original, Some(tga.clone()));
+    for n in 0..tga.len() {
+        assert!(local(tga[..n].to_vec(), true).is_err());
+    }
+    tga.push(0);
+    assert!(local(tga, true).is_err());
+    for (w, h) in [(0,0), (15,15), (33,16), (100,49), (22,16), (2049,2049), (726,561), (u32::MAX,u32::MAX)] {
+        assert!(local(hd_header(w,h,8,6,false), true).is_err());
+        assert!(local(hd_header(w,h,8,6,false), false).is_err());
+    }
+    assert!(local(hd_fixture(64,64), true).is_err());
+    let mut damaged = hd_fixture(112,56);
+    damaged[45] ^= 0x20;
+    assert!(local(damaged, true).is_err());
+}
+
+#[test]
+fn local_d2_peak_near_limit() {
+    let mut raw = vec![0u8; 18];
+    raw[2] = 2;
+    raw[12..14].copy_from_slice(&2047u16.to_le_bytes());
+    raw[14..16].copy_from_slice(&2047u16.to_le_bytes());
+    raw[16] = 32;
+    raw[17] = 40;
+    let mut seed = 53u32;
+    for _ in 0..2047 * 2047 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        raw.extend_from_slice(&seed.to_le_bytes());
+    }
+    let start = std::time::Instant::now();
+    let image = local(raw, false).unwrap();
+    let preview = image.preview.unwrap();
+    assert_eq!(&preview[16..20], &2048u32.to_be_bytes());
+    assert!(preview.len() <= MAX_IMPORT);
+    println!("TGA 2047×2047 → PNG 2048×2048 + compact 64². {} + {} + {} bytes in {:?}",
+        image.original.unwrap().len(), preview.len(), image.canonical.len(), start.elapsed());
+}

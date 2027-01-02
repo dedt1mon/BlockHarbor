@@ -143,6 +143,20 @@ def exercise(layout, entry="net.minecraft.client.main.Main", gui=False):
             client.pump();
             if(!page.buttons().isEmpty())client.pump();
             assert page.buttons().isEmpty() && page.{children}().isEmpty();
+            java.nio.file.Path guest=folder.resolve("guest-invite");
+            client.hosting=false;
+            java.nio.file.Files.writeString(guest,"109775245000000011");
+            client.pump();if(page.buttons().isEmpty())client.pump();
+            assert page.buttons().size()==1;
+            {btn} pick=({btn})page.buttons().get(0);
+            pick.press();
+            java.nio.file.Path targeted=folder.resolve("invite.109775245000000011");
+            assert java.nio.file.Files.deleteIfExists(targeted);
+            java.nio.file.Files.delete(guest);
+            pick.press();
+            assert !java.nio.file.Files.exists(targeted);
+            client.pump();if(!page.buttons().isEmpty())client.pump();
+            assert page.buttons().isEmpty() && page.{children}().isEmpty();
         }}}}"""
     }
     if old_text != "-":

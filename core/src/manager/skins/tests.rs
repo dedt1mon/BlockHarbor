@@ -9,7 +9,15 @@ fn game() -> (TempDir, Arc<Manager>) {
     (temp, m)
 }
 fn call(m: &Manager, v: Value) -> Result<Value> {
-    m.skins(serde_json::from_value(v).map_err(|e| e.to_string())?)
+    let mut result=m.skins(serde_json::from_value(v).map_err(|e| e.to_string())?)?;
+    // This notification cursor resets on restart. Compare all persisted
+    // fields exactly, validating the per-process cursor separately.
+    if let Some(obj)=result.as_object_mut() {
+        if let Some(rev)=obj.remove("wardrobeRevision") {
+            assert_eq!(rev.as_u64(),Some(m.wardrobe_revision()));
+        }
+    }
+    Ok(result)
 }
 fn status(m: &Manager) -> Value {
     call(m, json!({"action":"status"})).unwrap()
@@ -39,7 +47,8 @@ fn active_persists_and_room_payload_belongs_to_one_local_uuid() {
     let (_temp, m) = game();
     let data = m.data.clone();
     let (a, id) = add(&m);
-    assert_eq!(status(&m)["send"], true);
+    assert!(status(&m).get("send").is_none());
+    assert_eq!(m.room_skins(&room_profile()).0["skin"]["model"], "slim");
     assert!(call(
         &m,
         json!({"action":"privacy","account":a,"send":true,"receive":false,"consent":false})
@@ -64,11 +73,11 @@ fn active_persists_and_room_payload_belongs_to_one_local_uuid() {
     drop(m);
     let m = Manager::open(data).unwrap();
     assert_eq!(status(&m)["active"], id);
-    assert_eq!(status(&m)["send"], true);
+    assert_eq!(m.room_skins(&room_profile()).0["skin"]["png"], STANDARD.encode(image(64,27)));
     m.preferences("Skipper".into(), 2048).unwrap();
     let other = status(&m);
     assert_ne!(other["account"], a);
-    assert_eq!(other["send"], true);
+    assert!(other.get("send").is_none());
     assert_eq!(other["items"], json!([]));
     assert!(call(&m, json!({"action":"delete","account":a,"id":id})).is_err());
     m.preferences("HarborFox".into(), 3072).unwrap();
@@ -88,7 +97,10 @@ fn edit_revoke_and_delete_do_not_publish_inactive_skins() {
         m.room_skins(&room_profile()).0["skin"]["model"],
         "classic"
     );
-    assert!(call(&m,json!({"action":"add","account":a,"name":"Дубль","model":"classic","png":STANDARD.encode(image(64,27))})).is_err());
+    let cloned = call(&m,json!({"action":"add","account":a,"name":"Дубль","model":"classic","png":STANDARD.encode(image(64,27))})).unwrap();
+    let another=cloned["items"][0]["id"].clone();
+    assert_ne!(another,cloned["items"][1]["id"]);
+    call(&m,json!({"action":"delete","account":a,"id":another})).unwrap();
     let clear = call(&m, json!({"action":"select","account":a,"id":null})).unwrap();
     assert!(clear["active"].is_null());
     assert!(m.room_skins(&room_profile()).0["skin"].is_null());
@@ -288,7 +300,10 @@ fn classic_skin_choice_survives_restart_before_wardrobe_save() {
     let saved = call(&m, keep.clone()).unwrap();
     assert_eq!(saved["items"][0]["currentOnly"], false);
     assert_eq!(saved["items"][0]["name"], "Океан");
-    assert!(call(&m, keep).is_err());
+    let cloned = call(&m, keep).unwrap();
+    let another=cloned["items"][0]["id"].clone();
+    assert_ne!(another,cloned["items"][1]["id"]);
+    call(&m,json!({"action":"delete","account":account,"id":another})).unwrap();
     let changed = call(
         &m,
         json!({"action":"wear","account":account,"name":"Океан","png":png,"model":"classic"}),
@@ -311,7 +326,7 @@ fn classic_skin_choice_survives_restart_before_wardrobe_save() {
 }
 
 #[test]
-fn classic_wear_validates_before_replacing_current_and_never_switches_consent() {
+fn classic_wear_validates_before_replacing_current_without_room_settings() {
     let (_d, m) = game();
     let key = status(&m)["account"].clone();
     let png = STANDARD.encode(image(32, 42));
@@ -335,8 +350,7 @@ fn classic_wear_validates_before_replacing_current_and_never_switches_consent() 
     )
     .unwrap();
     assert_eq!(data["items"].as_array().unwrap().len(), 1);
-    assert_eq!(data["consent"], false);
-    assert_eq!(data["send"], true);
+    assert!(data.get("consent").is_none() && data.get("send").is_none());
     assert_ne!(data["active"], active);
     assert!(call(
         &m,
@@ -361,9 +375,7 @@ fn invited_room_exchanges_only_the_active_skin_and_keeps_legacy_index_intact() {
     let path = m.data.join("skins").join(&a).join("index-v1.json");
     let before = fs::read(&path).unwrap();
     let state = status(&m);
-    assert_eq!(state["send"], true);
-    assert_eq!(state["receive"], true);
-    assert_eq!(state["consent"], false);
+    assert!(["send", "receive", "consent"].iter().all(|k|state.get(*k).is_none()));
     assert!(!m.bridge().in_room());
     let (wire, _projection) = m.room_skins(&p);
     assert_eq!(wire["receive"], true);
@@ -745,7 +757,7 @@ fn hd_previews_survive_restart_and_stay_out_of_room_packets() {
     ] {
         assert!(call(&m, bad).is_err());
     }
-    assert_eq!(reset["consent"], false);
+    assert!(reset.get("consent").is_none());
     assert!(m.wardrobe(None).unwrap().sharing()["skin"].is_null());
     drop(m);
     let m = Manager::open(root.clone()).unwrap();
@@ -859,7 +871,10 @@ fn identical_small_textures_keep_distinct_hd_cards_and_arm_models() {
     assert_ne!(a, b);
     assert_eq!(two["items"][0]["hash"], two["items"][1]["hash"]);
     assert_ne!(two["items"][0]["detailId"], two["items"][1]["detailId"]);
-    assert!(call(&m, add(&first)).is_err());
+    let cloned = call(&m, add(&first)).unwrap();
+    let another=cloned["items"][0]["id"].clone();
+    assert_ne!(another,cloned["items"][1]["id"]);
+    call(&m,json!({"action":"delete","account":account,"id":another})).unwrap();
     let active = call(&m, json!({"action":"dropWear","name":"B","account":account,
         "model":"classic","png":STANDARD.encode(&second)})).unwrap();
     assert_eq!(active["active"], b);
@@ -902,10 +917,7 @@ fn big_wardrobe_previews_are_lazy_bound_to_owner_and_safe_after_restart() {
     assert_eq!(worn["items"][0]["legacy"], true);
     assert_eq!(worn["items"][0]["hasDetail"], true);
     assert!(worn["items"][0]["detail"].is_null());
-    let before = m.skins(Op::SetCape {
-        account: key.as_str().unwrap().into(),
-        png: Value::String(STANDARD.encode(&cape)),
-    }).unwrap();
+    let before=call(&m,json!({"action":"setCape","account":key,"png":STANDARD.encode(&cape)})).unwrap();
     assert_eq!(before["hasCapeDetail"], true);
     assert!(before["capeDetail"].is_null());
     assert_eq!(before["capeDetailId"], digest(&cape));
@@ -925,6 +937,7 @@ fn big_wardrobe_previews_are_lazy_bound_to_owner_and_safe_after_restart() {
     let mut wardrobe = m.wardrobe(None).unwrap();
     wardrobe.exchange_in_room();
     let wire = wardrobe.sharing().to_string();
+    assert!(wardrobe.sharing()["skin"].is_object());
     assert!(wire.len() < 65_536 && !wire.contains("detail") && !wire.contains("Detail"));
     assert!(call(&m,json!({"action":"setCape","account":key,"png":STANDARD.encode(image(64,8))})).is_err());
     assert_eq!(before, status(&m));
@@ -1012,7 +1025,7 @@ fn r725_local_hd_staged_in_private_room_and_revoke_while_preparing() {
 }
 
 #[test]
-fn r742_only_room_activates_both_directions_for_every_legacy_preference() {
+fn d3_automatic_room_outfit_ignores_legacy_flags_and_keeps_stored_bytes() {
     let (_temp, m) = game();
     let (account, _) = add(&m);
     let cape = STANDARD.encode(image(32, 63));
@@ -1039,21 +1052,25 @@ fn r742_only_room_activates_both_directions_for_every_legacy_preference() {
         if !consent {
             fs::write(&marker, b"BlockHarbor room privacy v1").unwrap();
         }
+        let flag = dir.join("room-outfit-v2");
+        let v2 = if send { &b"share"[..] } else { &b"private"[..] };
+        fs::write(&flag, v2).unwrap();
         let m = Manager::open(data.clone()).unwrap();
         let state = status(&m);
-        assert!(state["send"] == true && state["receive"] == true);
-        assert_eq!(state["consent"], consent);
+        assert!(["send", "receive", "consent"].iter().all(|k|state.get(*k).is_none()));
+        assert!(call(&m, json!({"action":"roomShare","account":account,"enable":true})).is_err());
         assert!(call(&m, json!({"action":"privacy","account":account,
             "send":false,"receive":false,"consent":false})).is_err());
 
         for _ in 0..2 {
             let local = m.wardrobe(None).unwrap().sharing();
-            assert!(local["skin"].is_null() && local["receive"] == false);
+            assert_eq!(local, json!({"nick":"","skin":null,"receive":false}));
             let (cfg, _room) = m.room_skins(&room_profile());
             assert_eq!(cfg["skin"]["png"], STANDARD.encode(image(64, 27)));
             assert_eq!(cfg["skin"]["cape"], cape);
             assert_eq!(cfg["receive"], true);
         }
+        assert_eq!(fs::read(&flag).unwrap(), v2);
         assert_eq!(fs::read(&index).unwrap(), saved);
         if !consent {
             assert_eq!(fs::read(&marker).unwrap(), b"BlockHarbor room privacy v1");
@@ -1230,4 +1247,232 @@ fn d3_offline_client_presets_drive_profile_room_and_vanilla_lease() {
             }
         }
     }
+}
+
+#[test]
+fn independent_outfit_copies_survive_removal_and_restart() {
+    let (_temp, m) = game();
+    let (a, id) = add(&m);
+    let bind = |seed| json!({"action":"setCape","account":a,"png":STANDARD.encode(image(32,seed))});
+    let keep = || json!({"action":"keep","account":a,"id":id,"name":"Море"});
+    call(&m,bind(88)).unwrap();
+    let first=call(&m,keep()).unwrap()["items"][0]["id"].clone();
+    let second=call(&m,keep()).unwrap()["items"][0]["id"].clone();
+    assert_ne!(first,second);
+    call(&m,bind(77)).unwrap();
+    let third=call(&m,keep()).unwrap()["items"][0]["id"].clone();
+    call(&m,json!({"action":"delete","account":a,"id":second})).unwrap();
+    let data=m.data.clone();
+    drop(m);
+    let m=Manager::open(data).unwrap();
+    let sprite=m.wardrobe(None).unwrap().game_outfit(Some(0)).unwrap().unwrap();
+    assert_eq!(sprite.3,3);
+    assert_eq!(sprite.6,Some(image(32,77)));
+    for (entry,expected) in [(first,json!(STANDARD.encode(image(32,88)))),(json!(id),Value::Null),(third,json!(STANDARD.encode(image(32,77))))] {
+        let v=call(&m,json!({"action":"select","account":a,"id":entry})).unwrap();
+        assert_eq!(v["cape"],expected);
+        assert_eq!(v["active"],entry);
+    }
+}
+
+#[test]
+fn d3_local_art_reopen_copy_delete_and_automatic_room_exchange() {
+    let (tmp, m) = game();
+    let account = status(&m)["account"].as_str().unwrap().to_owned();
+    let base = m.data.clone();
+    let dir = base.join("skins").join(&account);
+    let skin = hd_fixture(101, 101, 173, true);
+    let cape = hd_fixture(66, 51, 189, true);
+    let input = tmp.path().join("original.png");
+    fs::write(&input, &skin).unwrap();
+    let (_, prepared) = io::load(&input).unwrap();
+    assert_eq!(prepared.original.as_ref(), Some(&skin));
+    let worn = call(&m, json!({"action":"dropWear","name":"Smaller","model":"slim",
+        "account":account,"png":STANDARD.encode(&skin)})).unwrap();
+    let slim = worn["active"].as_str().unwrap();
+    let classic = call(&m, json!({"action":"wearModel", "account":account,"id":slim,"model":"classic"})).unwrap();
+    let id = classic["active"].as_str().unwrap();
+    assert_eq!(classic["items"][0]["model"], "classic");
+    assert_eq!(io::read_detail(&dir.join(format!("{id}.bhsource"))).unwrap(), skin);
+    let selected = call(&m, json!({"action":"setCape","account":account,"png":STANDARD.encode(&cape)})).unwrap();
+    assert!(selected["hasCapeDetail"].as_bool().unwrap());
+    assert_eq!(io::read_detail(&dir.join("cape-v1.bhsource")).unwrap(), cape);
+    for _ in 0..2 {
+        call(&m, json!({"action":"keep","account":account,"id":id,"name":"Copy"})).unwrap();
+    }
+    let saved = status(&m);
+    let copy = saved["items"][0]["id"].as_str().unwrap();
+    assert_ne!(copy, id);
+    assert_eq!(io::read_detail(&dir.join(format!("{copy}.bhsource"))).unwrap(), skin);
+    assert_eq!(io::read_detail(&dir.join(format!("{copy}.bhcoat-source"))).unwrap(), cape);
+    assert!(call(&m, json!({"action":"setCape","account":account,"png":STANDARD.encode(&skin)})).is_err());
+    assert_eq!(saved, status(&m));
+    assert_eq!(m.room_skins(&room_profile()).0["skin"]["cape"], saved["cape"]);
+    assert!(!dir.join("room-outfit-v2").exists());
+    drop(m);
+    let m = Manager::open(base).unwrap();
+    let wire = m.room_skins(&room_profile()).0;
+    assert_eq!(wire["skin"]["png"], STANDARD.encode(&prepared.canonical));
+    assert_eq!(wire["skin"]["cape"], saved["cape"]);
+    assert!(!wire.to_string().contains(&STANDARD.encode(&skin)));
+    assert!(!wire.to_string().contains(&STANDARD.encode(&cape)));
+    assert!(m.wardrobe(None).unwrap().sharing()["skin"].is_null());
+    call(&m, json!({"action":"resetAppearance","account":account})).unwrap();
+    assert!(m.room_skins(&room_profile()).0["skin"]["cape"].is_null());
+    assert!(!dir.join("cape-v1.bhsource").exists());
+    let state = call(&m, json!({"action":"select","account":account,"id":copy})).unwrap();
+    assert_eq!(state["cape"], saved["cape"]);
+    assert_eq!(state["capeDetail"], saved["capeDetail"]);
+    assert_eq!(io::read_detail(&dir.join("cape-v1.bhsource")).unwrap(), cape);
+    call(&m, json!({"action":"delete","account":account,"id":id})).unwrap();
+    assert!(!dir.join(format!("{id}.bhsource")).exists());
+    assert!(!dir.join(format!("{id}.bhcoat-source")).exists());
+    assert_eq!(io::read_detail(&dir.join(format!("{copy}.bhsource"))).unwrap(), skin);
+    assert_eq!(fs::read(input).unwrap(), skin);
+    let mut w = m.wardrobe(None).unwrap();
+    w.exchange_in_room();
+    let outfit = w.game_outfit(None).unwrap().unwrap();
+    assert_eq!(outfit.4, prepared.canonical);
+    assert_eq!(outfit.5, Model::Classic);
+    assert_eq!(outfit.6.unwrap(), bh_skin::local(cape, true).unwrap().canonical);
+    assert!(w.may_share());
+    assert!(!m.wardrobe(None).unwrap().may_share());
+}
+
+// External, disposable test only. The client must be started by the tester using
+// this lease. No network access, production paths or game downloads in the test.
+#[test]
+#[ignore = "requires an external Forge test client, native UI interaction and fixture directory"]
+fn development_real_wardrobe_session() {
+    let dir = std::path::PathBuf::from(std::env::var_os("BH_OUTFIT_QA").unwrap());
+    assert!(dir.is_absolute() && dir.is_dir());
+    let (_temp, m) = game();
+    let data = m.data.clone();
+    let account = status(&m)["account"].clone();
+    let lib=m.library(Some(profiles::Op::Create{
+        optimize:false,name:"Development Test".into(),version:"1.20.1".into(),
+        loader:"forge".into(),loader_version:Some("47.4.32".into()),
+    })).unwrap();
+    let p=profiles::get(&m.data,&lib.active).unwrap();
+    let mut ids=vec![];
+    for (name,model) in [("Azure","classic"), ("Amber","slim")] {
+        let png=fs::read(dir.join(format!("{name}.png"))).unwrap();
+        let state=call(&m,json!({"action":"add","account":account,"name":name,"png":STANDARD.encode(png),"model":model})).unwrap();
+        ids.push(state["items"].as_array().unwrap().iter().find(|r| r["name"]==name).unwrap()["id"].clone());
+    }
+    call(&m,json!({"action":"select","account":account,"id":ids[0]})).unwrap();
+    call(&m,json!({"action":"setCape","account":account,"png":STANDARD.encode(fs::read(dir.join("cape.png")).unwrap())})).unwrap();
+    let root=m.data.join("instances").join(&p.id);
+    let ctx=crate::Ctx::new(m.data.join("game")).unwrap();
+    let mut args=vec!["-cp".into(),"libs".into(),"cpw.mods.bootstraplauncher.BootstrapLauncher".into()];
+    let lease=crate::manager::coop::chat::attach(&m,&p,&root,&mut args).unwrap();
+    let (render,error)=m.prepare_skins(&ctx,&p,&root,true).unwrap();
+    assert!(render.is_none() && error.is_none(),"{error:?}");
+    assert!(lease.skin_dir().join("local-player").is_file());
+    let player=Player::read(&m.data,2048).unwrap();
+    { let mut work=m.job(); work.playing=true;work.id=p.id.clone(); }
+    m.start_outfits(&p,&player,Some(&lease),None);
+    let mut notice=fs::File::create_new(dir.join("lease")).unwrap();
+    std::io::Write::write_all(&mut notice,lease.skin_dir().to_str().unwrap().as_bytes()).unwrap();
+    drop(notice);
+    let mut seen=false;
+    let mut before=0;
+    for _ in 0..12000 {
+        if m.wardrobe_revision()!=before {
+            let state=status(&m);
+            before=m.wardrobe_revision();
+            let index=ids.iter().position(|v|v==&state["active"]);
+            eprintln!("revision {before} selected {index:?}, room={}",m.bridge().in_room());
+            assert!(!m.bridge().in_room() && !m.wardrobe(None).unwrap().may_share());
+            seen |= index==Some(1);
+        }
+        if lease.skin_dir().join("done").exists() {break;}
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(seen);
+    let current=status(&m)["active"].clone();
+    drop(lease);
+    drop(m);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let reopened=Manager::open(data).unwrap();
+    assert_eq!(status(&reopened)["active"],current);
+    assert_eq!(status(&reopened)["items"].as_array().unwrap().len(),2);
+    eprintln!("Selection persisted after reopening the test profile.");
+}
+
+// The editor advertises loader previews, not installations. This test exercises
+// the actual version gates and attach path without invoking a game download.
+#[test]
+fn development_routes_match_the_editor() {
+    use crate::manager::coop::chat;
+    let (_temp, m)=game();
+    let mut total=0usize;
+    let mut menus=0usize;
+    for game in crate::manager::versions().unwrap() {
+        for (loader,entry) in [
+            ("vanilla","net.minecraft.client.main.Main"),
+            ("forge","cpw.mods.bootstraplauncher.BootstrapLauncher"),
+            ("fabric","net.fabricmc.loader.impl.launch.knot.KnotClient"),
+            ("neoforge","net.neoforged.fml.startup.Client"),
+        ] {
+            let Ok(options)=m.loader_preview(&game.id,loader) else { continue; };
+            if loader!="vanilla" && options.is_empty(){continue}
+            let p=Profile{version:game.id.clone(),loader:loader.into(),loader_version:options.first().cloned(),..room_profile()};
+            let menu=menu_version(&p);
+            let player=projection::mapped_player(&p);
+            let vanilla=loader=="vanilla" && widget_version(&game.id);
+            let pack=loader=="vanilla" && render::supports_vanilla(&game.id);
+            let csl=projection::allowed(&p);
+            let mut args=vec!["-cp".into(),"libraries".into(),entry.into(),"--width".into(),"640".into()];
+            let original=args.clone();
+            let lease=chat::isolated_skin(&p,&mut args);
+            assert_eq!(lease.is_some(), menu || vanilla, "{loader} {}",game.id);
+            if let Some(lease)=lease {
+                assert!(args[0].starts_with("-Dblockharbor.steam.chat="));
+                assert_eq!(args[3],"org.blockharbor.widget.ChatButton");
+                assert_eq!(args[4],entry);
+                assert_eq!(args[6..],original[3..]);
+                assert!(lease.outfit_channel().is_some());
+            } else {
+                assert_eq!(args,original);
+            }
+            if player { assert!(menu); }
+            if loader=="forge" && game.id=="1.20.1" {assert!(player && menu && csl);}
+            if let Some(path)=std::env::var_os("BH_REPORT_ROUTES") {
+                use std::io::Write;
+                let mut out=std::fs::OpenOptions::new().append(true).open(path).unwrap();
+                writeln!(out,"{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",game.id,loader,game.kind,options.len(),
+                    options.first().map(String::as_str).unwrap_or(""),menu,player,vanilla,pack,csl).unwrap();
+            }
+            menus+=usize::from(menu);
+            total+=1;
+        }
+    }
+    assert!(menus>=80 && total>=1400,"{menus}/{total}");
+    eprintln!("Verified {total} catalog routes, {menus} wardrobe bindings");
+}
+
+#[test]
+fn development_forge_player_display_respects_provider_and_isolates_the_jvm() {
+    let (_temp,m)=game();
+    let _=add(&m);
+    let ctx=crate::Ctx::new(m.data.join("game")).unwrap();
+    let p=Profile{loader:"forge".into(),loader_version:Some("47.4.32".into()),..room_profile()};
+    let root=m.data.join("instances").join(&p.id);
+    fs::create_dir_all(root.join("mods")).unwrap();
+    let other=root.join("mods/CustomSkinLoader.jar.disabled");
+    fs::write(&other,b"leave disabled").unwrap();
+    assert!(!render::direct_available(&root));
+    fs::remove_file(other).unwrap();
+    let mut args=vec!["-cp".into(),"libs".into(),"cpw.mods.bootstraplauncher.BootstrapLauncher".into()];
+    let lease=crate::manager::coop::chat::attach(&m,&p,&root,&mut args).unwrap();
+    let (render,error)=m.prepare_skins(&ctx,&p,&root,true).unwrap();
+    assert!(render.is_none() && error.is_none(),"{error:?}");
+    let dir=lease.skin_dir().to_owned();
+    assert!(dir.join("local-player").is_file());
+    assert!(fs::read(dir.join("skins")).unwrap().starts_with(b"BHS1\x01\x09HarborFox"));
+    assert_eq!(fs::read_dir(root.join("mods")).unwrap().count(),0);
+    assert!(!root.join("CustomSkinLoader").exists());
+    drop(lease);
+    assert!(!dir.exists());
 }

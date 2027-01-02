@@ -5,6 +5,44 @@ use super::*;
 mod direct;
 type GuestChannel = (std::sync::Weak<chat::Channel>, String, Option<u16>);
 
+// Guest invitations need an exact recipient. The host can use Steam's
+// overlay, but a guest must open the targeted list for *this* room.
+#[derive(Debug, PartialEq, Eq)]
+struct GuestScope {
+    token: String,
+    lobby: String,
+    pid: u32,
+}
+
+impl GuestScope {
+    fn from_activity(activity: &Value, pid: Option<u32>) -> Option<Self> {
+        if activity["host"] != false || activity["phase"] != "ready"
+            || activity["canInvite"] != true || activity["guestPlaying"] != true
+        {
+            return None;
+        }
+        Some(Self {
+            token: activity["token"].as_str().filter(|s| !s.is_empty())?.into(),
+            lobby: lobby_id(activity)?.to_string(),
+            pid: pid.filter(|p| *p != 0)?,
+        })
+    }
+}
+
+struct GuestPicker {
+    scope: GuestScope,
+    channel: Option<std::sync::Weak<chat::Channel>>,
+    shortcut: shortcut::Shortcut,
+}
+
+impl Drop for GuestPicker {
+    fn drop(&mut self) {
+        if let Some(channel) = self.channel.as_ref().and_then(|weak| weak.upgrade()) {
+            let _ = channel.poll_guest(None);
+        }
+    }
+}
+
 // Bind a one-shot menu request to the LAN endpoint that triggered Host.
 // A slow Steam callback may still open the invitation panel, but should
 // not interrupt a game that has moved on since the player shared a world.
@@ -37,6 +75,7 @@ struct Observer {
     pending_overlay: Option<String>,
     pending_host: Option<Publication>,
     guest: Option<GuestChannel>,
+    guest_picker: Option<GuestPicker>,
     waiting: bool,
     armed_chat: Option<(std::sync::Weak<chat::Channel>, String)>,
 }
@@ -68,7 +107,53 @@ impl Observer {
         }
     }
 
+    fn poll_guest_picker(
+        &mut self,
+        m: &Manager,
+        profile: &str,
+        activity: &Value,
+        channel: Option<&Arc<chat::Channel>>,
+        present: &impl Fn(u64),
+    ) {
+        let current_pid = || m.job().game_for(profile).filter(|g| g.id == profile).and_then(|g| g.pid);
+        let Some(scope) = GuestScope::from_activity(activity, current_pid()) else {
+            self.guest_picker = None;
+            return;
+        };
+        if self.guest_picker.as_ref().is_some_and(|p| p.scope != scope ||
+            match (&p.channel, channel) {
+                (Some(old), Some(new)) => !old.ptr_eq(&Arc::downgrade(new)),
+                (None,None) => false,
+                _ => true,
+            }) {
+            self.guest_picker = None;
+        }
+        let picker = self.guest_picker.get_or_insert_with(|| GuestPicker {
+            shortcut: shortcut::Shortcut::for_game(scope.pid),
+            scope,
+            channel: channel.map(Arc::downgrade),
+        });
+        let clicked = channel.is_some_and(|c| c.poll_guest(Some(&picker.scope.lobby)).unwrap_or(false));
+        if !(picker.shortcut.take() || clicked)
+            || self.last_click.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+            return;
+        }
+        let pid = current_pid();
+        let mut b = m.bridge_for(profile);
+        if !b.using_profile(profile) || b.host.is_some() || b.token != picker.scope.token
+            || b.lobby != picker.scope.lobby {
+            return;
+        }
+        let Ok(current) = b.send(json!({"action":"activity"})) else { return };
+        drop(b);
+        if GuestScope::from_activity(&current, pid).as_ref() == Some(&picker.scope) {
+            self.last_click = Some(Instant::now());
+            if let Some(id) = lobby_id(&current) { present(id); }
+        }
+    }
+
     fn disarm_chat(&mut self) {
+        self.guest_picker = None;
         self.clear_guest();
         self.pending_overlay = None;
         self.last_click = None;
@@ -220,7 +305,8 @@ impl Observer {
         let channel = m.chat_for(route);
         let room = activity["lobby"]
             .as_str()
-            .filter(|_| host && channel.as_ref().is_some_and(|c| c.profile == profile));
+            .filter(|_| host && activity["canInvite"] == true
+                && channel.as_ref().is_some_and(|c| c.profile == profile));
         if self
             .armed_chat
             .as_ref()
@@ -259,6 +345,13 @@ impl Observer {
             self.clear_guest();
         }
         self.direct.drive(m, &activity, &profile, guest, launched)?;
+        // A ready tunnel with no game traffic is enough for the launcher's
+        // friends list, but must not inject a button into an unrelated game.
+        if !host && activity["guestPlaying"] == true && profile == route {
+            self.poll_guest_picker(m, &profile, &activity, guest, present);
+        } else {
+            self.guest_picker = None;
+        }
         self.waiting |= activity["acceptedJoin"].is_u64() && self.direct.waiting();
         let clicked = channel.zip(room).is_some_and(|(c, id)| {
             if self.armed_chat.is_none() {
@@ -267,6 +360,7 @@ impl Observer {
             c.poll(Some(id)).unwrap_or(false)
         });
         if host
+            && activity["canInvite"] == true
             && (clicked || shortcut)
             && self
                 .last_click
@@ -463,6 +557,24 @@ impl Manager {
 #[cfg(test)]
 mod presentation_tests {
     use super::*;
+
+    #[test]
+    fn picker_is_scoped_to_ready_guest_playing_with_admission_open() {
+        let ready = json!({"token":"r","host":false,"phase":"ready","canInvite":true,
+            "guestPlaying":true,"lobby":"109775245000000011"});
+        let valid = GuestScope::from_activity(&ready, Some(101)).unwrap();
+        assert_eq!(valid.lobby, "109775245000000011");
+        assert!(GuestScope::from_activity(&ready,None).is_none());
+        assert!(GuestScope::from_activity(&ready,Some(0)).is_none());
+        assert_ne!(GuestScope::from_activity(&ready,Some(102)).unwrap(),valid);
+        for (key,bad) in [("canInvite",json!(false)),("guestPlaying",json!(false)),
+                          ("host",json!(true)),("token",json!("")),("phase",json!("compare")),
+                          ("lobby",json!("0")),("lobby",json!("wrong"))] {
+            let mut changed = ready.clone();
+            changed[key] = bad;
+            assert!(GuestScope::from_activity(&changed,Some(101)).is_none());
+        }
+    }
 
     #[test]
     fn busy_job_does_not_consume_guest_verification() {

@@ -40,10 +40,12 @@ fn chunk<'a>(input: &mut &'a [u8]) -> Result<Chunk<'a>> {
 
 // Do not allocate an image, collect compressed chunks, or touch any ancillary
 // data until both the texture dimensions and PNG layout have been checked.
-fn expected(header: &[u8], importing: bool) -> Result<usize> {
+fn expected(header: &[u8], importing: bool, local_cape: Option<bool>) -> Result<usize> {
     let width = u32::from_be_bytes(header[..4].try_into().map_err(|_| INVALID)?) as usize;
     let height = u32::from_be_bytes(header[4..8].try_into().map_err(|_| INVALID)?) as usize;
-    if !(width == 64 || (importing && super::import_grid(width).is_some()))
+    if let Some(cape) = local_cape {
+        if !super::local::allowed(width, height, cape) { return Err("SKIN_DIMENSIONS"); }
+    } else if !(width == 64 || (importing && super::import_grid(width).is_some()))
         || !(height == width || height == width / 2)
     {
         return Err("SKIN_DIMENSIONS");
@@ -124,6 +126,10 @@ impl Stream {
 }
 
 pub(super) fn image(bytes: &[u8], importing: bool) -> Result<Cow<'_, [u8]>> {
+    checked_image(bytes, importing, None)
+}
+
+pub(super) fn checked_image(bytes: &[u8], importing: bool, local_cape: Option<bool>) -> Result<Cow<'_, [u8]>> {
     if bytes.len() > if importing { MAX_IMPORT } else { MAX_BYTES } {
         return Err(TOO_LARGE);
     }
@@ -132,7 +138,7 @@ pub(super) fn image(bytes: &[u8], importing: bool) -> Result<Cow<'_, [u8]>> {
     if first.tag != b"IHDR" || first.data.len() != 13 {
         return Err(INVALID);
     }
-    let size = expected(first.data, importing)?;
+    let size = expected(first.data, importing, local_cape)?;
     let color = first.data[9];
     let depth = first.data[8];
 

@@ -142,8 +142,7 @@ window.ProfileClassic = (() => {
     panel.hidden = false;
     blocked = room;
     render();
-    const full = library && library.items.length >= 128 && !item?.currentOnly;
-    pickerBlocked = !library || running || full;
+    pickerBlocked = !library || running;
     capeBlocked = !library?.name || running;
     pickCape.onclick = () => { if (!locked() && !capeBlocked) chooseCape(); };
     resetAppearance.hidden = !(library?.active || library?.cape);
@@ -201,8 +200,8 @@ window.ProfileClassic = (() => {
     // Re-renders while a game is running must not extend the five-second
     // timer. Only a new warning or a new character can start it again.
     const hint = item?.invalid ? "Этот PNG повреждён или отсутствует. Удали запись и добавь файл снова." :
-      library?.renderError || (full ? "В гардеробе уже 128 скинов." :
-      item?.legacy ? "Для формата 64 × 32 доступна только классическая модель." :
+      library?.renderError || (
+      item?.legacy ? "Для формата 2:1 доступна только классическая модель." :
       valid && library.renderAvailable === false && model.profiles.find(p=>p.id === model.active)?.loader === "vanilla"
         ? "Для этой версии Vanilla локальный скин недоступен." : "");
     if (hint !== lastHint) {

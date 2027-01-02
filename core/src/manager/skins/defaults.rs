@@ -16,12 +16,14 @@ const ALEX: &str = "83cee5ca6afcdb171285aa00e8049c297b2dbeba0efb8ff970a5677a1b64
 const MODELS:[Model;2]=[Model::Classic,Model::Slim];
 
 fn hashes(model:Model) -> &'static [&'static str] {
-    // Also accept the installed 26.1.2, 1.21.1 and 1.8.9 client variants.
+    // Also accept the installed 26.1.2, 1.21.1, 1.20.1 and 1.8.9 client variants.
     match model {
         Model::Classic => &[STEVE,
+            "090da8d92c9f54fcbea87e6a2fb94125604a5a92a9ed6a52c10ee61c3b84bb79",
             "06628f9cef88520da742ab280a01677ce17c99717f964ed89ed791673121094c",
             "d876e0c88f4b3de71040966ed94a614f315b888592b520b993399fd2738418d0"],
         Model::Slim => &[ALEX,
+            "052f3084767df1d22b45850ca9668d7263106b619c79f932f539cd314f93a0fd",
             "99391ed9dff9581ec88daf23b9b028adc9ac91f52889edcff1c982d0923c0cff",
             "df8ed96c557d441a63e7b6a4a911ab84fa453b42fc2ae6b01c3e1b02e138168c"],
     }

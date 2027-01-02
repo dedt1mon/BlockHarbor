@@ -22,6 +22,12 @@
     document.removeEventListener("readystatechange", begin);
     if (!api?.invoke || window.__BH_OPENING) return;
     const read=(command,args)=>Promise.resolve().then(()=>api.invoke(command,args)).then(value=>({value}),()=>null);
+    // The launcher has its own WebView data directory and size preference.
+    // Send no profile or game settings. Native code clamps on the current monitor.
+    try {
+      const size=JSON.parse(localStorage.getItem("bh.launcherSize.420"));
+      if (size?.width && size.height) read("desk",{op:{kind:"launcherSize",width:size.width,height:size.height}});
+    } catch {}
     window.__BH_OPENING={
       state:read("state"),
       preferences:read("hub",{op:{kind:"preferences"}}),

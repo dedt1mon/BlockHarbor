@@ -315,6 +315,7 @@ const Maps = (() => {
           if (visible(id)) syncLocks();
         }
         if (ok && op==="restoreWorld") {
+          AddonInventory.reset();
           if (visible(id)) {
             await loadWorlds(id,state);
             window.Classic?.refreshDatapacks(id);
@@ -995,6 +996,11 @@ const Maps = (() => {
     $("#mapCount").textContent=Authors.count.format(folders.size);
     window.Classic?.inventoryCount(id,"maps",folders.size);
   }
+  AddonInventory.listen((id,changes)=>{
+    if (!visible(id) || !changes.has("worlds")) return;
+    if (edit || shelf || writing.has(id)) return false;
+    loadWorlds(id,null,true);
+  });
   async function loadWorlds(id,keepShelf,entering=false) {
     const snapshot=data, stamp=++snapshot.saves;
     const valid=()=>snapshot===data && stamp===snapshot.saves && visible(id);
@@ -1020,7 +1026,6 @@ const Maps = (() => {
       }
       picked.clear();
       data.worldMessage="";
-      previews.clear();
       setCount(id);
     } catch(e) {
       if (!valid()) return;
@@ -1127,7 +1132,6 @@ const Maps = (() => {
         online.close();
         watch.disconnect();
         waiting.clear();
-        previews.clear();
         $("#maps").parentElement.classList.remove("map-browser");
         current=null;
         shelf?.close();
@@ -1147,7 +1151,6 @@ const Maps = (() => {
     sheets.delete($("#mapRows"));
     cancelWarm();
     current=id;
-    previews.clear();
     $("#mapCount").textContent="";
     data={version:profile.version,loader:profile.loader,shelf:0,committed:0,saves:0,keys:new Set(),files:new Map(),recent:new Map(),added:new Set(),worldMessage:"",catalogMessage:""};
     toggle(false);

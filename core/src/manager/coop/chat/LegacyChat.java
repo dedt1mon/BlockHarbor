@@ -62,9 +62,9 @@ final class LegacyChat {
         schedule.invoke(client, task);
     }
 
-    Object active() throws ReflectiveOperationException {
+    Object active(boolean guest) throws ReflectiveOperationException {
         Object current = screen.get(client);
-        return chat.isInstance(current) && server.invoke(client) != null ? current : null;
+        return chat.isInstance(current) && (server.invoke(client) != null) != guest ? current : null;
     }
 
     void notice(String id) throws ReflectiveOperationException {
@@ -72,7 +72,7 @@ final class LegacyChat {
             announced = "";
             return;
         }
-        if (id.equals(announced) || server.invoke(client) == null) return;
+        if (id.equals(announced) || (server.invoke(client) == null) != id.startsWith("g")) return;
         // Local HUD only. No chat command, network packet or server-side text.
         try {
             Object hud = client.getClass().getField("q").get(client);

@@ -57,6 +57,7 @@ pub enum Op {
         token: String,
     },
     List {},
+    InventoryRevision {},
     LocalIcon {
         kind: String,
         file: String,
